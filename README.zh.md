@@ -22,7 +22,7 @@
 
 - **薄协调器（控制面）**：专注理解意图、任务拆解、证据裁判与最终交付。高熵执行工具（`pwsh`、`bash`、`edit`、`write`、`grep`、`read_image`、`web_search`、`web_fetch`）仅挂载在 Worker 上，主上下文不会被冗长的命令行试错和搜索日志稀释；纯问答与轻量 `read`/`glob` 仍由主协调器 1 步零开销直答。
 - **四类正交专家（执行面）**：`moa_dispatch` 可并行调度最多 20 个干净上下文的持久化 Worker——`Investigator`（只读查证与诊断）、`Executor`（代码修改、构建与测试）、`Critic`（独立审阅与可复现核查）、`Researcher`（联网与文档检索）；`moa_branch` 支持从已提交历史分叉，进行反事实方案对比。
-- **自适应工作区与算力路由**：`workspace` 默认 `auto`——只读角色和非 Git 目录直接以 `shared` 模式零摩擦运行，Git 仓库内的 `Executor` 自动使用独立 Git worktree 隔离并行写入（显式 `isolated` 保持严格校验）。每次派发可独立配置 `effort`（`low` / `medium` / `high`，通过原生 `agent.model.select()` 路由）、可选 `model`、`evidence_required` 与 `constraints`。
+- **自适应工作区与算力路由**：`workspace` 默认 `auto`——只读角色、非 Git 目录和单写者任务直接在 `shared` 共享工作区运行，并发启动 ≥ 2 个写任务时自动使用独立 Git worktree 隔离并行写入（显式 `isolated` 保持严格校验），并通过 `moa_workspace`（`diff` / `land`）免 shell 检视差异与安全合流。每次派发可独立配置 `effort`（`low` / `medium` / `high`，通过原生 `agent.model.select()` 路由）、可选 `model`、`evidence_required` 与 `constraints`。
 - **直接通信与干净止损**：支持同伴点对点通信（`moa_message` 提供 `steer`/`queue` 异步通知与带死锁检测的同步 `request`/`reply_to`）、状态观察（`moa_observe`）与干净销毁重派（`moa_stop(destroy=true)`）；长耗时命令自动转入原生后台任务并在完成后回流。
 - **会话隔离记忆与指针回传**：每个会话的 `notes.md`、`archived.md`、`rubrics.md` 与落盘报告独立保存在 `<workspace>/.moa/sessions/<projectId>/`，通过主协调器专属 `moa_notes` 维护，消除跨会话污染；跨任务可复用的已证实事实沉淀在共享的 `context/index.md`（`moa_context`）。超过内联阈值（默认 6,000 字符）的子报告自动落盘并以有界预览 + 文件指针回传（**Pointer over Payload**）。
 - **风险触发式独立盲检**：纯对话与单次干净只读查证零额外验证开销；一旦任务涉及 `Executor` 写入、工作区变更、多 Worker 综合、异常恢复或显式 `moa_review`，系统会在交付前自动运行隔离于主线程推理链的 Rubric Builder 与 Blind Outcome Verifier，对照原始需求与一手产物核验闭环。

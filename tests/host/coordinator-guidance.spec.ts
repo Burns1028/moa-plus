@@ -114,6 +114,7 @@ it.each([true, false, "on-demand"] as const)("describes configured outcome verif
       "completion-facts-worker",
       new AbortController().signal,
     ) as { workerId: SessionId };
+    await f.ctx.agents.get(receipt.workerId)?.whenIdle();
     await agent.whenIdle();
     const worker = f.adapter.requests.find((entry) => entry.sessionId === receipt.workerId)!;
     expect(worker).toBeDefined();

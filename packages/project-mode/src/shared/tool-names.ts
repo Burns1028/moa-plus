@@ -7,6 +7,7 @@ export const moaToolNames = {
   stop: "moa_stop",
   context: "moa_context",
   notes: "moa_notes",
+  workspace: "moa_workspace",
   review: "moa_review",
   jobStatus: "moa_job_status",
   jobStop: "moa_job_stop",

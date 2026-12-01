@@ -43,8 +43,10 @@ export interface WorkerView {
     name: string;
     role?: string;
     workspaceMode?: "shared" | "isolated";
+    workspaceBranch?: string;
     effort?: "low" | "medium" | "high";
     model?: string;
+    startedAt?: number;
     lifecycle: "provisioning" | "active" | "deleting" | "deleted" | "provision-failed";
     status: "busy" | "idle" | null;
     availability: "live" | "cold" | "unavailable";
@@ -136,6 +138,8 @@ export interface VerificationStatusView {
     turn: number;
     phase: "building-rubric" | "verifying" | "passed" | "rework";
     issuesCount?: number;
+    issues?: string[];
+    rubric?: string;
     updatedAt: number;
 }
 /** Complete read model sent to Clients; never a second scheduling source. */

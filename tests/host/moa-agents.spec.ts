@@ -516,7 +516,10 @@ it("defaults moa_dispatch to an isolated current-content workspace", async () =>
     const controls = new MoAAgents(access, (f.ctx.projectMode as any).workers);
     const [receipt] = await controls.dispatch(
       agent,
-      [{ name: "worker", task: "work", role: "General-purpose" }],
+      [
+        { name: "worker", task: "work", role: "Executor" },
+        { name: "peer", task: "work peer", role: "Executor" },
+      ],
       "isolated-task",
       new AbortController().signal,
     );

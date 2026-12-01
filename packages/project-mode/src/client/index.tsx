@@ -32,7 +32,6 @@ import {
 import { bindProjectBranches } from "./branch.tsx";
 import { workerReadOnly, composerMatch } from "./tree.ts";
 import { en, zh } from "./locales.ts";
-import { styles } from "./styles.ts";
 import { useSelected } from "./hooks.ts";
 import { AgentMessage } from "./agent-message.tsx";
 export const inject = [
@@ -134,13 +133,10 @@ function applyProjectClient(ctx: Context) {
           PropsLocale<"project-mode"> &
           Omit<SharedProps, "t">,
       ) => (
-        <>
-          <style>{styles}</style>
-          <ProjectToggle
-            {...p}
-            running={p.useSession((session) => session.running)}
-          />
-        </>
+        <ProjectToggle
+          {...p}
+          running={p.useSession((session) => session.running)}
+        />
       ),
     ),
   );
@@ -267,7 +263,6 @@ function applyProjectClient(ctx: Context) {
             },
         ) => (
           <div className="pm-readonly">
-            <style>{styles}</style>
             <p>
               {p.t(
                 p.matched.reason === "deleted"

@@ -8,8 +8,10 @@ export interface WorkerCapsule {
   name: string;
   role?: string;
   workspaceMode?: "shared" | "isolated";
+  workspaceBranch?: string;
   effort?: "low" | "medium" | "high";
   model?: string;
+  startedAt?: number;
   status: WorkerView["phase"] | "completed" | "deleted" | "continued";
   text?: string;
   queueLength: number | null;
@@ -155,8 +157,10 @@ export class ProjectStore {
             name: w?.name ?? m.workerId,
             ...(w?.role ? { role: w.role } : {}),
             ...(w?.workspaceMode ? { workspaceMode: w.workspaceMode } : {}),
+            ...(w?.workspaceBranch ? { workspaceBranch: w.workspaceBranch } : {}),
             ...(w?.effort ? { effort: w.effort } : {}),
             ...(w?.model ? { model: w.model } : {}),
+            ...(w?.startedAt !== undefined ? { startedAt: w.startedAt } : {}),
             status: closed && outcome!.status !== "continued" ? outcome!.status : w.phase,
             text: closed && outcome!.status !== "continued" ? outcome!.summary : w.progressText,
             queueLength: closed && outcome!.status !== "continued" ? null : w.queueLength,

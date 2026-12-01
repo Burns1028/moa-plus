@@ -536,4 +536,199 @@ export class MoAWorkspaceManager {
     );
     await this.runRemove(directory, fs.processPath(marker));
   }
+
+  private async snapshotBaseCommit(
+    record: Extract<MoAWorkspaceRecord, { mode: "isolated" }>,
+    signal: AbortSignal,
+  ): Promise<string> {
+    const found = await this.git(
+      record.worktreeRoot,
+      [
+        "rev-list",
+        "--reverse",
+        "--grep=^MoA workspace snapshot$",
+        "-n",
+        "1",
+        record.branch,
+      ],
+      signal,
+    );
+    if (found) return found;
+    return this.git(record.worktreeRoot, ["rev-parse", "HEAD"], signal);
+  }
+
+  private async captureWorktreePatch(
+    record: Extract<MoAWorkspaceRecord, { mode: "isolated" }>,
+    signal: AbortSignal,
+  ): Promise<{
+    baseCommit: string;
+    stat: string;
+    files: string[];
+    patch: string;
+  }> {
+    this.restore(record);
+    const baseCommit = await this.snapshotBaseCommit(record, signal);
+    const tempIndex = join(
+      record.gitDirectory,
+      `moa-diff-index-${randomUUID()}`,
+    );
+    const env = { GIT_INDEX_FILE: tempIndex };
+    try {
+      await this.git(
+        record.worktreeRoot,
+        ["read-tree", baseCommit],
+        signal,
+        env,
+      );
+      await this.git(
+        record.worktreeRoot,
+        ["add", "-A", "--", "."],
+        signal,
+        env,
+      );
+      const stat = await this.git(
+        record.worktreeRoot,
+        ["diff", "--cached", "--stat", baseCommit],
+        signal,
+        env,
+      );
+      const namesRaw = await this.git(
+        record.worktreeRoot,
+        ["diff", "--cached", "--name-only", baseCommit],
+        signal,
+        env,
+      );
+      const patch = await this.git(
+        record.worktreeRoot,
+        ["diff", "--cached", "--binary", baseCommit],
+        signal,
+        env,
+      );
+      const files = namesRaw
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+      return { baseCommit, stat, files, patch };
+    } finally {
+      try {
+        await this.runRemove(record.worktreeRoot, tempIndex);
+      } catch {
+        /* Best-effort temp index cleanup. */
+      }
+    }
+  }
+
+  /** Inspect net changes inside a Worker's isolated worktree relative to its snapshot base. */
+  async diff(
+    record: MoAWorkspaceRecord,
+    signal: AbortSignal,
+    maxPatchChars = 12_000,
+  ): Promise<{
+    mode: "shared" | "isolated";
+    branch?: string;
+    directory: string;
+    files: string[];
+    stat: string;
+    patch: string;
+    truncated: boolean;
+  }> {
+    this.restore(record);
+    if (record.mode === "shared") {
+      return {
+        mode: "shared",
+        directory: record.directory,
+        files: [],
+        stat: "",
+        patch: "",
+        truncated: false,
+      };
+    }
+    const captured = await this.captureWorktreePatch(record, signal);
+    const truncated = captured.patch.length > maxPatchChars;
+    return {
+      mode: "isolated",
+      branch: record.branch,
+      directory: record.directory,
+      files: captured.files,
+      stat: captured.stat,
+      patch: truncated
+        ? `${captured.patch.slice(0, maxPatchChars)}\n... [patch truncated at ${maxPatchChars} chars]`
+        : captured.patch,
+      truncated,
+    };
+  }
+
+  /** Safely land an isolated worktree's net changes into the parent workspace via 3-way git apply. */
+  async land(
+    record: MoAWorkspaceRecord,
+    signal: AbortSignal,
+  ): Promise<{
+    applied: boolean;
+    mode: "shared" | "isolated";
+    branch?: string;
+    files: string[];
+    stat: string;
+    message: string;
+  }> {
+    this.restore(record);
+    if (record.mode === "shared") {
+      return {
+        applied: true,
+        mode: "shared",
+        files: [],
+        stat: "",
+        message: "Worker already operates directly in the shared workspace.",
+      };
+    }
+    const captured = await this.captureWorktreePatch(record, signal);
+    if (!captured.files.length || !captured.patch.trim()) {
+      return {
+        applied: false,
+        mode: "isolated",
+        branch: record.branch,
+        files: [],
+        stat: "",
+        message: "No changes to land from this isolated worktree.",
+      };
+    }
+    const sourceRoot = await this.git(
+      record.sourceDirectory,
+      ["rev-parse", "--show-toplevel"],
+      signal,
+    );
+    const { fs } = this.capabilities;
+    const patchPath = join(
+      record.gitDirectory,
+      `moa-land-${randomUUID()}.patch`,
+    );
+    const patchTarget = await fs.resolve(patchPath, { signal });
+    try {
+      await fs.writeText(
+        patchTarget,
+        `${captured.patch}\n`,
+        { kind: "createIfAbsent" },
+        signal,
+        this.capabilities.policy(),
+      );
+      await this.git(
+        sourceRoot,
+        ["apply", "--3way", fs.processPath(patchTarget)],
+        signal,
+      );
+      return {
+        applied: true,
+        mode: "isolated",
+        branch: record.branch,
+        files: captured.files,
+        stat: captured.stat,
+        message: `Landed ${captured.files.length} file(s) from ${record.branch} into ${sourceRoot}.`,
+      };
+    } finally {
+      try {
+        await this.runRemove(sourceRoot, fs.processPath(patchTarget));
+      } catch {
+        /* Best-effort temp patch cleanup. */
+      }
+    }
+  }
 }

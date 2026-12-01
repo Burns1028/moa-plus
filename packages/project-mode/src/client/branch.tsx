@@ -9,8 +9,22 @@ import type {
 import type { SessionTarget } from "@deepseek-ai/dsh-api-session-controller/client";
 import { StateDot } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { ProjectClient } from "./runtime.ts";
-import { useSelected } from "./hooks.ts";
+import { useSelected, useStylesheet } from "./hooks.ts";
 import { WorkerIcon } from "./worker-icon.tsx";
+
+const branchStyles = `
+.pm-project-branch{display:contents}
+.pm-project-branch [data-row-key]>span:first-child{width:16px!important}
+.pm-worker-branch>[role=treeitem]>span:first-child{width:16px!important}
+.pm-project-branch [data-row-key]>span:nth-child(2):has(>[data-slot="sidebar.session.row.leading"]:empty){display:none}
+.pm-project-branch:has([data-row-key]>span:nth-child(2)>[data-slot="sidebar.session.row.leading"]:empty)>.pm-worker-branch>[role=treeitem]>span:first-child{display:none!important}
+.pm-branch-toggle{display:flex;align-items:center;justify-content:center;width:12px;height:20px;padding:0;border:0;background:none;color:inherit;cursor:pointer;flex:none}
+.pm-branch-toggle:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px;border-radius:3px}
+.pm-worker-branch{display:flex;flex-direction:column;gap:2px;margin-top:2px}
+.pm-worker-branch .pm-worker-icon{width:16px;height:16px;display:block;flex:none}
+.pm-worker-identity{position:relative;display:inline-flex;width:16px;height:16px;flex:none}
+.pm-worker-identity .pm-worker-running{position:absolute;inset:-3px;pointer-events:none}
+`;
 
 type BranchProps = PropsRuntime<"sidebar.workspaces.session.branch"> &
   PropsLocale<"project-mode"> & {
@@ -34,6 +48,7 @@ function savedExpansion(id: string): boolean {
 
 /** Add only the disclosure and children; DSH renders every row and the browser. */
 export function ProjectBranch(p: BranchProps) {
+  useStylesheet("moa-branch", branchStyles);
   const archived = p.useWorkspaces((state) => state.archivedSessionIds);
   const workers = useSelected(p.client.store.subscribe, () =>
     (p.client.store.project(p.sessionId)?.workers ?? [])
@@ -60,20 +75,6 @@ export function ProjectBranch(p: BranchProps) {
   };
   return (
     <div className="pm-project-branch">
-      <style>{`
-        .pm-project-branch{display:contents}
-        .pm-project-branch [data-row-key]>span:first-child{width:16px!important}
-        .pm-worker-branch>[role=treeitem]>span:first-child{width:16px!important}
-        .pm-project-branch [data-row-key]>span:nth-child(2):has(>[data-slot="sidebar.session.row.leading"]:empty){display:none}
-        .pm-project-branch:has([data-row-key]>span:nth-child(2)>[data-slot="sidebar.session.row.leading"]:empty)>.pm-worker-branch>[role=treeitem]>span:first-child{display:none!important}
-
-        .pm-branch-toggle{display:flex;align-items:center;justify-content:center;width:12px;height:20px;padding:0;border:0;background:none;color:inherit;cursor:pointer;flex:none}
-        .pm-branch-toggle:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px;border-radius:3px}
-        .pm-worker-branch{display:flex;flex-direction:column;gap:2px;margin-top:2px}
-        .pm-worker-branch .pm-worker-icon{width:16px;height:16px;display:block;flex:none}
-        .pm-worker-identity{position:relative;display:inline-flex;width:16px;height:16px;flex:none}
-        .pm-worker-identity .pm-worker-running{position:absolute;inset:-3px;pointer-events:none}
-      `}</style>
       {p.renderRow(
         <button
           type="button"

@@ -220,7 +220,14 @@ it("destroys only the deleted Worker's owned isolated worktree and removes it fr
     const controls: MoAAgents = (f.ctx.projectMode as any).moa;
     const [receipt] = await controls.dispatch(
       root,
-      [{ name: "isolated", task: "work", role: "General-purpose" }],
+      [
+        {
+          name: "isolated",
+          task: "work",
+          role: "Executor",
+          workspace: "isolated",
+        },
+      ],
       "isolated",
       signal(),
     );

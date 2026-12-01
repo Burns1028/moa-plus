@@ -21,7 +21,7 @@ import type {
 import { roleLabel, type SharedProps } from "./components.tsx";
 import type { ProjectKey } from "./locales.ts";
 import { projectForSession } from "./tree.ts";
-import { useSelected } from "./hooks.ts";
+import { useElapsed, useSelected, useStylesheet } from "./hooks.ts";
 import { WorkerIcon } from "./worker-icon.tsx";
 import { panelStyles } from "./panel-styles.ts";
 
@@ -217,6 +217,7 @@ export function WorkersPanel({
     client.subscribeModes,
     () => client.connectionVersion,
   );
+  useStylesheet("moa-panel", panelStyles);
   const stopVersion = useSelected(
     client.subscribeModes,
     () => client.modeVersion,
@@ -291,16 +292,51 @@ export function WorkersPanel({
     if (current?.error && current.readyWhenFailed === false && nativeReady)
       setRetry((value) => value + 1);
   }, [worker?.workerId, current?.error, current?.readyWhenFailed, nativeReady]);
+  const selectedRunning =
+    worker?.phase === "working" ||
+    worker?.phase === "starting" ||
+    worker?.phase === "stopping";
+  const selectedElapsed = useElapsed(worker?.startedAt, Boolean(selectedRunning));
   if (!workers.length)
     return (
       <div className="pm-workers-panel pm-workers-panel-empty">
-        <style>{panelStyles}</style>
         <p className="pm-axis-empty">{t("noWorkers")}</p>
       </div>
     );
+  const activeWorkers = workers.filter(
+    (w) => w.phase === "working" || w.phase === "starting",
+  );
+  const allStopping =
+    activeWorkers.length > 0 &&
+    activeWorkers.every((w) => client.isStoppingWorker(w.workerId));
   return (
     <div className="pm-workers-panel">
-      <style>{panelStyles}</style>
+      <div className="pm-team-bar">
+        <span>
+          {activeWorkers.length > 0
+            ? t("teamSummaryRunning", {
+                running: activeWorkers.length,
+                total: workers.length,
+              })
+            : t("teamSummaryIdle", { total: workers.length })}
+        </span>
+        {activeWorkers.length >= 2 && project && (
+          <button
+            type="button"
+            disabled={allStopping}
+            onClick={() => {
+              for (const w of activeWorkers) {
+                void client.stopWorker(
+                  project.project.coordinatorSessionId,
+                  w.workerId,
+                );
+              }
+            }}
+          >
+            {t("stopAll")}
+          </button>
+        )}
+      </div>
       <nav className="pm-workers-list" aria-label={t("workers")}>
         {workers.map((w) => (
           <button
@@ -346,8 +382,10 @@ export function WorkersPanel({
               <h3>{worker.name}</h3>
               {(worker.role ||
                 worker.workspaceMode ||
+                worker.workspaceBranch ||
                 worker.effort ||
-                worker.model) && (
+                worker.model ||
+                selectedElapsed) && (
                 <div className="pm-worker-meta">
                   {worker.role && <span>{roleLabel(t, worker.role)}</span>}
                   {worker.workspaceMode && (
@@ -355,10 +393,14 @@ export function WorkersPanel({
                       {t(`workspace.${worker.workspaceMode}` as ProjectKey)}
                     </span>
                   )}
+                  {worker.workspaceBranch && (
+                    <span>{worker.workspaceBranch}</span>
+                  )}
                   {worker.effort && (
                     <span>{t(`effort.${worker.effort}` as ProjectKey)}</span>
                   )}
                   {worker.model && <span>{worker.model}</span>}
+                  {selectedElapsed && <span>{selectedElapsed}</span>}
                 </div>
               )}
             </div>

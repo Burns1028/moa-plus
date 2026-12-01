@@ -5,7 +5,13 @@ export declare const en: {
     readonly openConversation: "Open conversation ↗";
     readonly stopWorker: "Stop {name}";
     readonly stopAction: "Stop";
+    readonly stopAll: "Stop all";
     readonly stoppingAction: "Stopping…";
+    readonly teamSummaryRunning: "{running} running · {total} total";
+    readonly teamSummaryIdle: "{total} workers";
+    readonly toggleHint: "Enable MoA+ multi-agent mode (upgrade any idle conversation)";
+    readonly verificationIssues: "Gaps found";
+    readonly verificationRubric: "Checklist";
     readonly loadingTimeline: "Loading timeline…";
     readonly timelineTurn: "Turn {turn}";
     readonly timelineInputs: "Input";

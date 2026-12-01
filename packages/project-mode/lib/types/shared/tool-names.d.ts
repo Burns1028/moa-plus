@@ -7,6 +7,7 @@ export declare const moaToolNames: {
     readonly stop: "moa_stop";
     readonly context: "moa_context";
     readonly notes: "moa_notes";
+    readonly workspace: "moa_workspace";
     readonly review: "moa_review";
     readonly jobStatus: "moa_job_status";
     readonly jobStop: "moa_job_stop";

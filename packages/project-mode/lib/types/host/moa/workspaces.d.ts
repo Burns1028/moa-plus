@@ -48,4 +48,25 @@ export declare class MoAWorkspaceManager {
     private runRemove;
     restore(record: MoAWorkspaceRecord): MoAWorkspaceRecord;
     destroy(record: MoAWorkspaceRecord, signal: AbortSignal): Promise<void>;
+    private snapshotBaseCommit;
+    private captureWorktreePatch;
+    /** Inspect net changes inside a Worker's isolated worktree relative to its snapshot base. */
+    diff(record: MoAWorkspaceRecord, signal: AbortSignal, maxPatchChars?: number): Promise<{
+        mode: "shared" | "isolated";
+        branch?: string;
+        directory: string;
+        files: string[];
+        stat: string;
+        patch: string;
+        truncated: boolean;
+    }>;
+    /** Safely land an isolated worktree's net changes into the parent workspace via 3-way git apply. */
+    land(record: MoAWorkspaceRecord, signal: AbortSignal): Promise<{
+        applied: boolean;
+        mode: "shared" | "isolated";
+        branch?: string;
+        files: string[];
+        stat: string;
+        message: string;
+    }>;
 }

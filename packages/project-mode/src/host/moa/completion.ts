@@ -575,11 +575,24 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
       const testsRequired = await waitForTurn(pair.build, control);
       await pair.publish(control);
       control.throwIfAborted();
+      let rubricSummary: string | undefined;
+      try {
+        const rawRubric = (await pair.read(control)).trim();
+        if (rawRubric) {
+          rubricSummary =
+            rawRubric.length > 800
+              ? `${rawRubric.slice(0, 800).trimEnd()}…`
+              : rawRubric;
+        }
+      } catch {
+        /* Best-effort rubric preview for UI. */
+      }
       await waitForTurn(pair.verifier.agent.whenIdle(), control);
       control.throwIfAborted();
       host.setVerification?.(agent.id, {
         turn: activeTurn,
         phase: "verifying",
+        ...(rubricSummary ? { rubric: rubricSummary } : {}),
         updatedAt: Date.now(),
       });
       const offset = pair.verifier.agent.session.snapshotEvents().length;
@@ -679,6 +692,8 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
           turn: activeTurn,
           phase: "rework",
           issuesCount: issues.length,
+          issues: issues.slice(0, 8).map((item) => item.slice(0, 240)),
+          ...(rubricSummary ? { rubric: rubricSummary } : {}),
           updatedAt: Date.now(),
         });
         agent.steer(msg(`Outcome verification did not pass. ${JSON.stringify(issues)}`));
@@ -687,6 +702,7 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
         host.setVerification?.(agent.id, {
           turn: activeTurn,
           phase: "passed",
+          ...(rubricSummary ? { rubric: rubricSummary } : {}),
           updatedAt: Date.now(),
         });
       }

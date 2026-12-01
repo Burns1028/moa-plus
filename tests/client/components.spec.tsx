@@ -217,6 +217,8 @@ it("renders blind verification progress and settled phases for the matching turn
           turn: 3,
           phase: "rework",
           issuesCount: 2,
+          issues: ["Missing unit test", "Typo in CLI output"],
+          rubric: "- Run tests [human]",
           updatedAt: 20,
         },
       }),
@@ -224,16 +226,26 @@ it("renders blind verification progress and settled phases for the matching turn
     expect(screen.getByRole("status").textContent).toContain(
       "Blind review found 2 gap(s)",
     );
+    expect(screen.getByText("Missing unit test")).toBeTruthy();
+    expect(screen.getByText("Typo in CLI output")).toBeTruthy();
+    expect(screen.getByText("- Run tests [human]")).toBeTruthy();
     act(() =>
       client.store.accept({
         ...base,
         revision: 4,
-        verification: { turn: 3, phase: "passed", updatedAt: 30 },
+        verification: {
+          turn: 3,
+          phase: "passed",
+          rubric: "- Run tests [human]",
+          updatedAt: 30,
+        },
       }),
     );
     expect(screen.getByRole("status").textContent).toContain(
       en["verification.passed"],
     );
+    // Deduplicated stylesheet injection: only one style element in document.head
+    expect(document.head.querySelectorAll('style[data-moa-style="moa-core"]')).toHaveLength(1);
   } finally {
     client.dispose();
   }
