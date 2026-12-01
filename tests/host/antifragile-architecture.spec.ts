@@ -651,4 +651,137 @@ describe("First-principles antifragile MoA+ architecture", () => {
       await f.dispose();
     }
   });
+
+  it("halts blind verification cleanly after maxVerificationReworks without truncating issues and honors ask_user_question answers", async () => {
+    const f = await fixture(undefined, {
+      completionVerification: true,
+      maxVerificationReworks: 2,
+    });
+    const { mkdir } = await import("node:fs/promises");
+    const { defineTool } = await import("@deepseek-ai/dsh-tools");
+    try {
+      const extDir = join(f.root, "external-repo");
+      await mkdir(extDir, { recursive: true });
+      await writeFile(join(extDir, "spec.md"), "EXTERNAL_SPEC_CONTENT_OK\n");
+
+      f.ctx.tools.register(
+        defineTool({
+          name: "ask_user_question",
+          description: "Ask the user",
+          parameters: { question: { type: "string", required: true } },
+          output: {
+            schema: { type: "string" as const },
+            render: (_, value: string) => [{ type: "text" as const, text: value }],
+          },
+          execute: async () => "User selected: accept blocked closure without live run",
+        }),
+      );
+
+      const { agent } = await f.ctx.agents.create({
+        sessionId: SessionId("rework-halt-and-qa"),
+        meta: { cwd: f.root },
+        agentOptions: { provider: "test", model: "test" },
+      });
+      await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
+
+      const longIssue =
+        "Detailed gap explanation that exceeds 240 characters to verify we never chop issue text mid-word: " +
+        "criterion 11 requires live execution output while the environment failed with STATUS_DLL_INIT_FAILED across every attempt, " +
+        "so this exact trailing sentinel MUST_REMAIN_INTACT must stay completely intact.";
+
+      let builderPrompts: string[] = [];
+      let verifierStep = 0;
+      let coordStep = 0;
+
+      f.adapter.handler = (req) => {
+        const id = String(req.sessionId);
+        if (id.startsWith("moa-builder-")) {
+          builderPrompts.push(JSON.stringify(req.messages));
+          return call("moa_publish_checklist", {
+            rubric: "- Check spec.md [human]",
+            tests_required: false,
+          });
+        }
+        if (id.startsWith("moa-verifier-")) {
+          const stepInAttempt = verifierStep++ % 3;
+          if (stepInAttempt === 0) return call("moa_read_checklist");
+          if (stepInAttempt === 1) return call("moa_read_delivery");
+          return call("moa_submit_review", {
+            status: "Partial",
+            issues: [longIssue],
+          });
+        }
+        coordStep++;
+        if (coordStep === 1) {
+          return call("ask_user_question", { question: "How should we proceed?" });
+        }
+        return response(`Candidate response #${coordStep}`);
+      };
+
+      agent.followup(user(`请检查 ${extDir} 下的 spec.md 并完成交付`));
+      await agent.whenIdle();
+
+      // 1. Both external dir spec.md AND ask_user_question human answer reached Builder
+      const latestBuilderPrompt = builderPrompts.at(-1) ?? "";
+      expect(latestBuilderPrompt).toContain("EXTERNAL_SPEC_CONTENT_OK");
+      expect(latestBuilderPrompt).toContain(
+        "User selected: accept blocked closure without live run",
+      );
+
+      // 2. Bounded convergence: halted cleanly after maxVerificationReworks (2 reworks -> 3rd fail halts)
+      const snap = await f.ctx.projectMode.snapshot(agent.id);
+      expect(snap?.verification).toMatchObject({
+        phase: "halted",
+        issuesCount: 1,
+      });
+      expect(snap?.verification?.issues?.[0]).toContain("MUST_REMAIN_INTACT");
+    } finally {
+      await f.dispose();
+    }
+  });
+
+  it("preserves already-completed Worker outcomes when the Coordinator turn is later aborted", async () => {
+    const f = await fixture(undefined, { completionVerification: false });
+    try {
+      const { agent } = await f.ctx.agents.create({
+        sessionId: SessionId("preserve-completed-on-abort"),
+        meta: { cwd: f.root },
+        agentOptions: { provider: "test", model: "test" },
+      });
+      await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
+
+      let coordStep = 0;
+      const holdSecondStep = Promise.withResolvers<void>();
+      const enteredSecondStep = Promise.withResolvers<void>();
+      f.adapter.handler = async (req) => {
+        if (String(req.sessionId) !== agent.id) {
+          return response("Worker finished cleanly.");
+        }
+        coordStep++;
+        if (coordStep === 1) {
+          return call("moa_dispatch", {
+            tasks: [{ name: "done-worker", task: "Quick check", role: "Investigator" }],
+          });
+        }
+        if (coordStep === 2) {
+          return call("moa_observe", { wait: "all", timeout_ms: 5000 });
+        }
+        enteredSecondStep.resolve();
+        await holdSecondStep.promise;
+        return response("unreachable");
+      };
+
+      agent.followup(user("Run worker then stall"));
+      await enteredSecondStep.promise;
+      agent.cancel({ kind: "user" });
+      holdSecondStep.resolve();
+      await agent.whenIdle();
+
+      const snap = await f.ctx.projectMode.snapshot(agent.id);
+      expect(snap?.closedTurnOutcomes).toHaveLength(1);
+      expect(snap?.closedTurnOutcomes[0]?.status).toBe("completed");
+    } finally {
+      await f.dispose();
+    }
+  });
 });

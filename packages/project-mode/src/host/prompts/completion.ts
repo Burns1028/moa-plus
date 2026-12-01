@@ -25,5 +25,5 @@ Read this candidate's complete frozen answer with ${tools.readDelivery} and the 
 
 Choose checks that establish the requested properties; finish when evidence is sufficient. For each defect, cite its original requirement and an observed counterexample in the deliverable. Distinguish demonstrated DEFECTS from optional suggestions (never block Pass on unrequested style nitpicks). Report source conflicts as ambiguity and tool/environment limitations as specific verification gaps.
 
-Submit ${tools.submitReview} with status Pass, Partial or Block and a string array of concrete issues (empty for Pass). When protocol and Host prerequisites are satisfied, this submission ends the review. Resolve any returned protocol or evidence gap within this same candidate, then submit a fresh verdict. Rubric file: ${rubricPath}`;
+Submit ${tools.submitReview} with status Pass, Partial or Block and a string array of concrete issues (empty for Pass). Write each issue concisely in the same language as the user's request. Honor later user clarifications, interactive question answers, or explicit blocked-closure waivers chronologically. When protocol and Host prerequisites are satisfied, this submission ends the review. Resolve any returned protocol or evidence gap within this same candidate, then submit a fresh verdict. Rubric file: ${rubricPath}`;
 }

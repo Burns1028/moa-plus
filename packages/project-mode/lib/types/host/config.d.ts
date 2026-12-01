@@ -13,6 +13,8 @@ export interface Config {
     sessionScopedMemory: boolean;
     /** Inline char threshold for Worker final reports delivered to Coordinator; larger reports offload to disk with a pointer. */
     workerReportInlineMaxChars: number;
+    /** Maximum consecutive blind-verification rework cycles per task without new human input before halting cleanly. */
+    maxVerificationReworks: number;
     coordinatorHiddenTools: string[];
     progressTextMaxChars: number;
     retryInitialDelayMs: number;

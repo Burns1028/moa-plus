@@ -10,6 +10,7 @@ export const en = {
   teamSummaryRunning: "{running} running · {total} total",
   teamSummaryIdle: "{total} workers",
   toggleHint: "Enable MoA+ multi-agent mode (upgrade any idle conversation)",
+  toggleEnabledHint: "MoA+ multi-agent mode enabled (locks after first turn)",
   verificationIssues: "Gaps found",
   verificationRubric: "Checklist",
   loadingTimeline: "Loading timeline…",
@@ -89,6 +90,8 @@ export const en = {
   "verification.passed": "Independent blind review passed",
   "verification.rework": "Blind review found gaps · revising",
   "verification.reworkCount": "Blind review found {count} gap(s) · revising",
+  "verification.halted": "Blind review found unresolved gaps",
+  "verification.haltedCount": "Blind review found {count} unresolved gap(s)",
 } as const;
 export type ProjectKey = keyof typeof en;
 export const zh: Record<ProjectKey, string> = {
@@ -103,6 +106,7 @@ export const zh: Record<ProjectKey, string> = {
   teamSummaryRunning: "{running} 运行中 · 共 {total} 个",
   teamSummaryIdle: "共 {total} 个子智能体",
   toggleHint: "开启 MoA+ 多智能体模式（空闲时可随时升级当前会话）",
+  toggleEnabledHint: "MoA+ 多智能体模式已开启（发送消息后锁定）",
   verificationIssues: "发现缺口",
   verificationRubric: "验收标准",
   loadingTimeline: "正在加载工作轴…",
@@ -180,6 +184,8 @@ export const zh: Record<ProjectKey, string> = {
   "verification.passed": "独立盲检已通过",
   "verification.rework": "盲检发现缺口 · 主协调器正在返工",
   "verification.reworkCount": "盲检发现 {count} 处缺口 · 主协调器正在返工",
+  "verification.halted": "盲检发现未解决缺口",
+  "verification.haltedCount": "盲检发现 {count} 处未解决缺口",
 };
 declare module "@deepseek-ai/dsh-client-ui-slots" {
   interface LocaleNamespaceMap {

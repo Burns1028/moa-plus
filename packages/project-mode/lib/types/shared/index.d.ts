@@ -136,7 +136,7 @@ export interface CoordinatorTurnView {
 }
 export interface VerificationStatusView {
     turn: number;
-    phase: "building-rubric" | "verifying" | "passed" | "rework";
+    phase: "building-rubric" | "verifying" | "passed" | "rework" | "halted";
     issuesCount?: number;
     issues?: string[];
     rubric?: string;

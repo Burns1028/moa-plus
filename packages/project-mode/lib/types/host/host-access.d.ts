@@ -20,6 +20,7 @@ export interface HostAccess {
     readHistory(parentId: SessionId, workerId: SessionId, offset: number, limit: number, signal: AbortSignal): Promise<WorkerHistoryPage>;
     enqueue(parentId: SessionId, work: () => Promise<void>): void;
     notify(): void;
+    getVerification?(sessionId: SessionId): VerificationStatusView | undefined;
     setVerification?(sessionId: SessionId, status: VerificationStatusView | undefined): void;
     ingest(id: SessionId): Promise<void>;
     settledJobs(parentId: SessionId): Promise<void>;

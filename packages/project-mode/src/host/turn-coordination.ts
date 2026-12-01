@@ -204,7 +204,14 @@ export class TurnCoordination {
                 !completed.some((c) => c.assignmentIds.includes(a.id)),
             );
             const continued = parentReason === "handoff" && (pending || !last);
-            const interrupted = parentReason !== "completed" && parentReason !== "handoff" || pending;
+            // Preserve the true settled outcome of Workers that already finished
+            // cleanly in this turn; only mark still-pending (or never-settled)
+            // Workers as interrupted when the parent turn is aborted.
+            const interrupted =
+              pending ||
+              (parentReason !== "completed" &&
+                parentReason !== "handoff" &&
+                !last);
             return {
               coordinatorSessionId: parentId,
               coordinatorTurn: turn,

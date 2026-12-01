@@ -16,6 +16,8 @@ export interface Config {
   sessionScopedMemory: boolean;
   /** Inline char threshold for Worker final reports delivered to Coordinator; larger reports offload to disk with a pointer. */
   workerReportInlineMaxChars: number;
+  /** Maximum consecutive blind-verification rework cycles per task without new human input before halting cleanly. */
+  maxVerificationReworks: number;
   coordinatorHiddenTools: string[];
   progressTextMaxChars: number;
   retryInitialDelayMs: number;
@@ -44,6 +46,7 @@ export const Config: z<Config> = z.object({
     ]),
   sessionScopedMemory: z.boolean().default(true),
   workerReportInlineMaxChars: z.number().min(500).step(1).default(6000),
+  maxVerificationReworks: z.number().min(1).step(1).default(3),
   coordinatorHiddenTools: z
     .array(z.string())
     .default([

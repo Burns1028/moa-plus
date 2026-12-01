@@ -171,6 +171,21 @@ it("shows worker role pill, rich tooltip, and inline stop button on active capsu
     expect(capsule.textContent).toContain("Investigator");
     expect(capsule.getAttribute("title")).toContain("Shared workspace");
     expect(capsule.getAttribute("title")).toContain("Medium effort");
+    // Markdown table noise is stripped from capsule progress preview
+    act(() =>
+      client.store.accept({
+        ...data,
+        revision: 2,
+        workers: [
+          {
+            ...data.workers[0],
+            progressText: "| Col | Val |\n| --- | --- |\n| OK | 42 |",
+          },
+        ],
+      }),
+    );
+    expect(capsule.textContent).not.toContain("|");
+    expect(capsule.textContent).toContain("OK 42");
     const stopBtn = screen.getByRole("button", { name: "Stop Builder" });
     fireEvent.click(stopBtn);
     await vi.waitFor(() =>
@@ -233,6 +248,22 @@ it("renders blind verification progress and settled phases for the matching turn
       client.store.accept({
         ...base,
         revision: 4,
+        verification: {
+          turn: 3,
+          phase: "halted",
+          issuesCount: 2,
+          issues: ["Unresolved blocker"],
+          updatedAt: 25,
+        },
+      }),
+    );
+    expect(screen.getByRole("status").textContent).toContain(
+      "Blind review found 2 unresolved gap(s)",
+    );
+    act(() =>
+      client.store.accept({
+        ...base,
+        revision: 5,
         verification: {
           turn: 3,
           phase: "passed",

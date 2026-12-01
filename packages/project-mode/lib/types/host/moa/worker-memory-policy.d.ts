@@ -10,6 +10,7 @@ export interface WorkerMemoryPolicyBinding {
     policy: SandboxPolicyService;
     notes: string;
     archived: string;
+    restricted: boolean;
     dispose: () => void;
 }
 /** Bind the native session policy; keep it until this activation's work joins. */
