@@ -5,6 +5,7 @@ import type {
   ProjectSnapshot,
   WorkerView,
   CoordinatorTurnView,
+  VerificationStatusView,
 } from "../shared/index.ts";
 import type { RecordState } from "./state.ts";
 
@@ -16,6 +17,7 @@ interface SnapshotInput {
   boundary: SessionProjectionStateMap["turnBoundary"] | undefined;
   waiting: boolean;
   pendingSteerCount: number;
+  verification?: VerificationStatusView;
   streamEpoch: string;
 }
 /** Assemble a transport view from already-observed native and durable facts. */
@@ -27,6 +29,7 @@ export function buildProjectSnapshot({
   boundary,
   waiting,
   pendingSteerCount,
+  verification,
   streamEpoch,
 }: SnapshotInput): ProjectSnapshot {
   const turn = boundary?.lastTurn ?? 0;
@@ -94,6 +97,7 @@ export function buildProjectSnapshot({
         workerId: SessionId(o.workerId),
       })),
     coordinatorTurn,
+    ...(verification ? { verification } : {}),
     streamEpoch,
     revision: r.project.revision,
   };

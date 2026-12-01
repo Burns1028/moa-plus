@@ -12,6 +12,7 @@ import {
 import {
   WorkerCapsuleList,
   ProjectToggle,
+  VerificationStrip,
 } from "../../packages/project-mode/src/client/components.tsx";
 import { ProjectClient } from "../../packages/project-mode/src/client/runtime.ts";
 import { en } from "../../packages/project-mode/src/client/locales.ts";
@@ -137,6 +138,102 @@ it("shows one completed label without duplicating a missing progress fallback", 
     );
     const button = screen.getByRole("button", { name: "Open worker: Builder" });
     expect(button.textContent?.match(/Completed/g)).toHaveLength(1);
+  } finally {
+    client.dispose();
+  }
+});
+
+it("shows worker role pill, rich tooltip, and inline stop button on active capsules", async () => {
+  const control = vi.fn(async () => ({ ok: true, value: { accepted: true } }));
+  const client = new ProjectClient({ control } as any);
+  const data = snapshot();
+  data.workers[0] = {
+    ...data.workers[0],
+    role: "Investigator",
+    workspaceMode: "shared",
+    effort: "medium",
+    phase: "working",
+    status: "busy",
+  };
+  client.store.accept(data);
+  try {
+    render(
+      <WorkerCapsuleList
+        client={client}
+        sessionId={sid("parent")}
+        turn={3}
+        closed={false}
+        open={vi.fn()}
+        t={t}
+      />,
+    );
+    const capsule = screen.getByRole("button", { name: "Open worker: Builder" });
+    expect(capsule.textContent).toContain("Investigator");
+    expect(capsule.getAttribute("title")).toContain("Shared workspace");
+    expect(capsule.getAttribute("title")).toContain("Medium effort");
+    const stopBtn = screen.getByRole("button", { name: "Stop Builder" });
+    fireEvent.click(stopBtn);
+    await vi.waitFor(() =>
+      expect(control).toHaveBeenCalledWith(
+        sid("parent"),
+        { action: "interrupt", worker_id: sid("child") },
+        expect.any(String),
+        expect.any(AbortSignal),
+      ),
+    );
+  } finally {
+    client.dispose();
+  }
+});
+
+it("renders blind verification progress and settled phases for the matching turn", () => {
+  const client = new ProjectClient({} as any);
+  const base = snapshot();
+  try {
+    render(
+      <VerificationStrip
+        client={client}
+        sessionId={sid("parent")}
+        turn={3}
+        t={t}
+      />,
+    );
+    expect(screen.queryByRole("status")).toBeNull();
+    act(() =>
+      client.store.accept({
+        ...base,
+        revision: 2,
+        verification: { turn: 3, phase: "building-rubric", updatedAt: 10 },
+      }),
+    );
+    expect(screen.getByRole("status").textContent).toContain(
+      en["verification.building-rubric"],
+    );
+    act(() =>
+      client.store.accept({
+        ...base,
+        revision: 3,
+        verification: {
+          turn: 3,
+          phase: "rework",
+          issuesCount: 2,
+          updatedAt: 20,
+        },
+      }),
+    );
+    expect(screen.getByRole("status").textContent).toContain(
+      "Blind review found 2 gap(s)",
+    );
+    act(() =>
+      client.store.accept({
+        ...base,
+        revision: 4,
+        verification: { turn: 3, phase: "passed", updatedAt: 30 },
+      }),
+    );
+    expect(screen.getByRole("status").textContent).toContain(
+      en["verification.passed"],
+    );
   } finally {
     client.dispose();
   }

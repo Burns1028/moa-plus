@@ -64,6 +64,7 @@ export default class ProjectMode extends TypertRemoteService {
     private get jobs();
     private listeners;
     private progress;
+    private verifications;
     private workerInputSnapshots;
     private coordinatorContextPolicy;
     private epoch;

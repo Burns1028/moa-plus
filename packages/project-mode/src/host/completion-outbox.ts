@@ -86,6 +86,7 @@ export class CompletionOutbox {
         )?.reportTo ?? parentId;
       let deliveredContent: readonly ContentBlock[] =
         finished.lastAssistant?.content ?? [];
+      let reportPath: string | undefined;
       if (targetId === parentId && deliveredContent.length > 0) {
         const textBlocks = deliveredContent.filter((b) => b.type === "text");
         const fullText = textBlocks.map((b) => String(b.text)).join("\n");
@@ -103,6 +104,7 @@ export class CompletionOutbox {
               )
             : undefined;
           if (offloadedPath) {
+            reportPath = offloadedPath;
             const headLen = Math.floor(maxInline * 0.65);
             const tailLen = Math.max(400, Math.floor(maxInline * 0.25));
             const preview = [
@@ -138,9 +140,12 @@ export class CompletionOutbox {
           ...deliveredContent,
         ],
       });
+      const recordedCompletion = reportPath
+        ? { ...completion, reportPath }
+        : completion;
       await this.host.update(parentId, (r) => settleContinuedOutcomes({
         ...r,
-        completions: [...r.completions, completion],
+        completions: [...r.completions, recordedCompletion],
         deliveries: [
           ...r.deliveries,
           {

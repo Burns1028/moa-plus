@@ -110,6 +110,7 @@ export const completionSchema = z.object({
   assignmentIds: z.array(id),
   outcome: z.enum(["completed", "aborted", "error", "max-tokens", "refusal"]),
   lastAssistant: assistantSchema.optional(),
+  reportPath: z.string().optional(),
   settledAt: z.number(),
 });
 const nativeReceiptSchema = z.object({

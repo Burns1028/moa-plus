@@ -1,16 +1,17 @@
 import * as React from "react";
 import type { Context } from "@deepseek-ai/cordis";
 import type {} from "@deepseek-ai/dsh-client-ui-sidebar-right/client";
-import type { PropsRuntime } from "@deepseek-ai/dsh-client-ui-slots";
-import type { PropsLocale } from "@deepseek-ai/dsh-client-ui-slots";
+import type { PropsRuntime, PropsLocale } from "@deepseek-ai/dsh-client-ui-slots";
 import { MenuItemButton } from "@deepseek-ai/dsh-client-ui-primitives";
 import { fileAddressFor } from "@deepseek-ai/dsh-util-workspace-path";
+import { isVisibleWorker } from "../shared/worker-membership.ts";
 import type { ProjectClient } from "./runtime.ts";
 import { useSelected } from "./hooks.ts";
 import { projectForSession } from "./tree.ts";
 import { WorkersPanel, type WorkersPanelProps } from "./worker-timeline.tsx";
 
 const WORKERS = "project-mode-workers";
+
 export function registerProjectPanels(
   ctx: Context,
   client: ProjectClient,
@@ -27,7 +28,7 @@ export function registerProjectPanels(
       id: WORKERS,
       kind: WORKERS,
       keepMounted: true,
-      title: () => "Workers",
+      title: () => ctx.locale.bind("project-mode")("workers"),
     }),
   );
   ctx.slots.inject("sidebar.right.pane.tab", () =>
@@ -69,7 +70,7 @@ export function registerProjectPanels(
                 ctx.sidebarRight.openTabIn(sessionId, WORKERS);
               }}
             >
-              Workers
+              {t("workers")}
             </MenuItemButton>
             <MenuItemButton
               onSelect={() => {
@@ -84,7 +85,7 @@ export function registerProjectPanels(
                 );
               }}
             >
-              notes.md
+              {t("notesPanel")}
             </MenuItemButton>
           </>
         );
@@ -97,12 +98,15 @@ export function registerProjectPanels(
         name: "conversation.session.header.actions",
         id: "project-mode.panels",
       },
-      function Defaults({
+      function ProgressiveWorkersPanel({
         sessionId,
         useSession,
       }: PropsRuntime<"conversation.session.header.actions">) {
         const project = useSelected(client.store.subscribe, () =>
           projectForSession(client, sessionId),
+        );
+        const hasVisibleWorkers = Boolean(
+          project?.workers.some(isVisibleWorker),
         );
         const mounted = useSelected(
           ctx.sidebarRight.mounted.subscribe,
@@ -114,9 +118,15 @@ export function registerProjectPanels(
           () => ctx.sidebarRightTabs.entries(),
         );
         React.useEffect(() => {
-          if (mounted !== sessionId || project?.project.mode !== "enabled")
+          // Progressive disclosure: never force-open empty panels on a blank or
+          // direct-reply MoA+ session; surface Workers only once collaboration starts.
+          if (
+            mounted !== sessionId ||
+            project?.project.mode !== "enabled" ||
+            !hasVisibleWorkers
+          )
             return;
-          const marker = `project-mode.panels.v1.${sessionId}`;
+          const marker = `project-mode.panels.v2.${sessionId}`;
           if (initialized.has(marker)) return;
           try {
             if (localStorage.getItem(marker)) return;
@@ -131,29 +141,18 @@ export function registerProjectPanels(
               existing.length === 1 && existing[0].kind === "guide"
                 ? existing[0]
                 : undefined;
-            const notes = fileAddressFor(
-              project.project.coordinatorSessionId,
-              project.project.workspacePath,
-              project.project.paths.notes,
-            );
-            // File viewers register independently. Wait for their native claim.
-            try {
-              ctx.sidebarRightTabs.claim(notes);
-            } catch {
-              return;
+            if (!existing.some((tab) => tab.kind === WORKERS)) {
+              ctx.sidebarRight.openTabIn(
+                sessionId,
+                WORKERS,
+                guide ? { replaceTab: guide.id } : {},
+              );
             }
-            ctx.sidebarRight.openTabIn(
-              sessionId,
-              WORKERS,
-              guide ? { replaceTab: guide.id } : {},
-            );
-            ctx.sidebarRight.openResourceIn(sessionId, notes);
             const tabs = ctx.sidebarRight.tabsIn(sessionId),
               workers = tabs.find((tab) => tab.kind === WORKERS);
-            if (!workers || !tabs.some((tab) => tab.contentId === notes))
-              return;
+            if (!workers) return;
             initialized.add(marker);
-            // Preserve an already-open user file; a fresh Project starts on Workers.
+            // Preserve an already-open user file; otherwise focus Workers.
             ctx.sidebarRight.focus(
               previous && !guide ? previous.id : workers.id,
             );
@@ -167,7 +166,7 @@ export function registerProjectPanels(
         }, [
           project?.project.id,
           project?.project.mode,
-          project?.project.paths.notes,
+          hasVisibleWorkers,
           mounted,
           openState,
           sessionId,

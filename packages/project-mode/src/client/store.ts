@@ -6,6 +6,10 @@ export interface WorkerCapsule {
   key: string;
   workerId: SessionId;
   name: string;
+  role?: string;
+  workspaceMode?: "shared" | "isolated";
+  effort?: "low" | "medium" | "high";
+  model?: string;
   status: WorkerView["phase"] | "completed" | "deleted" | "continued";
   text?: string;
   queueLength: number | null;
@@ -149,6 +153,10 @@ export class ProjectStore {
             key: `${sessionId}:${turn}:${m.segmentStartSeq === undefined ? "" : `${m.segmentStartSeq}:`}${m.workerId}`,
             workerId: m.workerId,
             name: w?.name ?? m.workerId,
+            ...(w?.role ? { role: w.role } : {}),
+            ...(w?.workspaceMode ? { workspaceMode: w.workspaceMode } : {}),
+            ...(w?.effort ? { effort: w.effort } : {}),
+            ...(w?.model ? { model: w.model } : {}),
             status: closed && outcome!.status !== "continued" ? outcome!.status : w.phase,
             text: closed && outcome!.status !== "continued" ? outcome!.summary : w.progressText,
             queueLength: closed && outcome!.status !== "continued" ? null : w.queueLength,

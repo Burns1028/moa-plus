@@ -18,7 +18,8 @@ import type {
   WorkerTimelinePage,
   WorkerTimelineTurn,
 } from "../shared/index.ts";
-import type { SharedProps } from "./components.tsx";
+import { roleLabel, type SharedProps } from "./components.tsx";
+import type { ProjectKey } from "./locales.ts";
 import { projectForSession } from "./tree.ts";
 import { useSelected } from "./hooks.ts";
 import { WorkerIcon } from "./worker-icon.tsx";
@@ -216,6 +217,11 @@ export function WorkersPanel({
     client.subscribeModes,
     () => client.connectionVersion,
   );
+  const stopVersion = useSelected(
+    client.subscribeModes,
+    () => client.modeVersion,
+  );
+  void stopVersion;
   const { tab } = useTabInfo();
   const [chosen, choose] = React.useState<SessionId>();
   const axisRef = React.useRef<HTMLElement>(null);
@@ -322,7 +328,9 @@ export function WorkersPanel({
             </span>
             <span className="pm-worker-copy">
               <span className="pm-worker-name">{w.name}</span>
-              <span className="pm-worker-phase">{t(w.phase)}</span>
+              <span className="pm-worker-phase">
+                {[roleLabel(t, w.role), t(w.phase)].filter(Boolean).join(" · ")}
+              </span>
             </span>
           </button>
         ))}
@@ -334,21 +342,61 @@ export function WorkersPanel({
       >
         {worker && (
           <header>
-            <h3>{worker.name}</h3>
-            <button
-              type="button"
-              onClick={() =>
-                open({
-                  parentSessionId:
-                    worker.parentSessionId ??
-                    project!.project.coordinatorSessionId,
-                  childSessionId: worker.workerId,
-                  mode: "continuable",
-                })
-              }
-            >
-              {t("openConversation")}
-            </button>
+            <div className="pm-worker-title-group">
+              <h3>{worker.name}</h3>
+              {(worker.role ||
+                worker.workspaceMode ||
+                worker.effort ||
+                worker.model) && (
+                <div className="pm-worker-meta">
+                  {worker.role && <span>{roleLabel(t, worker.role)}</span>}
+                  {worker.workspaceMode && (
+                    <span>
+                      {t(`workspace.${worker.workspaceMode}` as ProjectKey)}
+                    </span>
+                  )}
+                  {worker.effort && (
+                    <span>{t(`effort.${worker.effort}` as ProjectKey)}</span>
+                  )}
+                  {worker.model && <span>{worker.model}</span>}
+                </div>
+              )}
+            </div>
+            <div className="pm-worker-actions">
+              {(worker.phase === "working" || worker.phase === "starting") && (
+                <button
+                  type="button"
+                  className="pm-worker-stop"
+                  disabled={client.isStoppingWorker(worker.workerId)}
+                  onClick={() => {
+                    void client.stopWorker(
+                      project!.project.coordinatorSessionId,
+                      worker.workerId,
+                    );
+                  }}
+                >
+                  {t(
+                    client.isStoppingWorker(worker.workerId)
+                      ? "stoppingAction"
+                      : "stopAction",
+                  )}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() =>
+                  open({
+                    parentSessionId:
+                      worker.parentSessionId ??
+                      project!.project.coordinatorSessionId,
+                    childSessionId: worker.workerId,
+                    mode: "continuable",
+                  })
+                }
+              >
+                {t("openConversation")}
+              </button>
+            </div>
           </header>
         )}
         {worker && !page && !current?.error && (
@@ -369,11 +417,20 @@ export function WorkersPanel({
             turn={turn}
             t={t}
             labels={labels}
-            open={(path) =>
+            open={(path) => {
+              const isSessionReport =
+                path.includes("/.moa/sessions/") ||
+                path.includes("\\.moa\\sessions\\");
               tab.actions.openResource(
-                fileAddressFor(worker!.workerId, page.cwd, path),
-              )
-            }
+                isSessionReport && project
+                  ? fileAddressFor(
+                      project.project.coordinatorSessionId,
+                      project.project.workspacePath,
+                      path,
+                    )
+                  : fileAddressFor(worker!.workerId, page.cwd, path),
+              );
+            }}
           />
         ))}
         {page && !page.turns.length && (

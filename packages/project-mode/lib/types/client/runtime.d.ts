@@ -20,11 +20,14 @@ export declare class ProjectClient {
     private modeListeners;
     private requests;
     private stopped;
+    private stoppingWorkers;
     error: string | undefined;
     catalogState: "loading" | "ready" | "error";
     modeVersion: number;
     connectionVersion: number;
     constructor(remote: TypertClientRemote["projectMode"]);
+    isStoppingWorker: (workerId: SessionId) => boolean;
+    stopWorker(coordinatorSessionId: SessionId, workerId: SessionId): Promise<boolean>;
     followWorkerParent(workerId: SessionId, signal: AbortSignal): RemoteStreamHandle<WorkerParentReady, never>;
     subscribeModes: (listener: () => void) => () => void;
     mode: (id: SessionId) => ModeState;

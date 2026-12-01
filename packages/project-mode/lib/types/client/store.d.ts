@@ -5,6 +5,10 @@ export interface WorkerCapsule {
     key: string;
     workerId: SessionId;
     name: string;
+    role?: string;
+    workspaceMode?: "shared" | "isolated";
+    effort?: "low" | "medium" | "high";
+    model?: string;
     status: WorkerView["phase"] | "completed" | "deleted" | "continued";
     text?: string;
     queueLength: number | null;
