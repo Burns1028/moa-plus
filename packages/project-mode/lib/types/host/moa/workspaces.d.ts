@@ -39,7 +39,7 @@ export declare class MoAWorkspaceManager {
     prepare(input: {
         ownerId: string;
         sourceDirectory: string;
-        mode: "shared" | "isolated";
+        mode: "auto" | "shared" | "isolated";
         signal: AbortSignal;
     }): Promise<MoAWorkspaceRecord>;
     /** Find preparations whose caller did not receive their record before a crash. */

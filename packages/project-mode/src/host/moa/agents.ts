@@ -2,7 +2,14 @@ import type {} from "@deepseek-ai/dsh-user-approval";
 import { withManagedAgent } from "./residency.ts";
 import { randomUUID } from "node:crypto";
 import { observeForTurn } from "../native.ts";
-import { accessProjectContext, contextIndexPath, type ProjectContextInput } from "../project-memory.ts";
+import {
+  accessProjectContext,
+  accessProjectNotes,
+  contextIndexPath,
+  type ProjectContextInput,
+  type ProjectNotesInput,
+} from "../project-memory.ts";
+import { READ_ONLY_ROLES } from "./roles.ts";
 import { identityMessage, workerReportingInstructions } from "../prompts/identity.ts";
 import {
   MoAWorkspaceManager,
@@ -53,22 +60,40 @@ import type { Agent } from "@deepseek-ai/dsh-agent";
 import type { HostAccess } from "../host-access.ts";
 import type { WorkerOperations } from "../worker-operations.ts";
 
+export type WorkerRole =
+  | "Investigator"
+  | "Executor"
+  | "Critic"
+  | "Researcher"
+  | "Explorer"
+  | "Planner"
+  | "Deep Research"
+  | "General-purpose";
+
+export type WorkerEffort = "low" | "medium" | "high";
+
 export interface WorkAssignment {
   name: string;
   task: string;
-  role: "Explorer" | "Planner" | "Deep Research" | "General-purpose";
-  workspace?: "shared" | "isolated";
+  role: WorkerRole;
+  workspace?: "auto" | "shared" | "isolated";
   reportTo?: string;
   nested?: boolean;
+  evidence_required?: string;
+  constraints?: string;
+  effort?: WorkerEffort;
+  model?: string;
 }
 export interface AgentDescriptor {
   id: string;
   creatorId: string;
   reportTo: string;
-  role: WorkAssignment["role"];
+  role: WorkerRole;
   nested: boolean;
   sourceDirectory: string;
-  workspaceMode: "shared" | "isolated";
+  workspaceMode: "auto" | "shared" | "isolated";
+  effort?: WorkerEffort;
+  model?: string;
   workspace?: MoAWorkspaceRecord;
   forkOperation?: string;
   workspaceIncomplete?: boolean;
@@ -248,6 +273,9 @@ export class MoAAgents {
         | AgentDescriptor
         | undefined;
       if (!descriptor) {
+        const requestedWorkspace =
+          item.workspace ??
+          (READ_ONLY_ROLES.has(item.role) ? "shared" : "auto");
         descriptor = {
           id: childId,
           creatorId: agent.id,
@@ -255,7 +283,9 @@ export class MoAAgents {
           role: item.role,
           nested: item.nested ?? false,
           sourceDirectory: this.host.ctx.workingDirectory.get(agent.session),
-          workspaceMode: item.workspace ?? "isolated",
+          workspaceMode: requestedWorkspace,
+          ...(item.effort ? { effort: item.effort } : {}),
+          ...(item.model ? { model: item.model } : {}),
           workspaceIncomplete: true,
           ...(seed ? { forkOperation: `moa:fork:${operationId}` } : {}),
         };
@@ -322,6 +352,7 @@ export class MoAAgents {
         }
         descriptor = {
           ...descriptor,
+          workspaceMode: workspace.mode,
           workspace,
           workspaceIncomplete: undefined,
         };
@@ -340,12 +371,21 @@ export class MoAAgents {
         reportTo: descriptor.reportTo,
         reportingInstructions: workerReportingInstructions(contextIndexPath(record.project.paths), record.project.paths.notes, record.project.paths.archived),
       });
+      const taskSections = [
+        item.task,
+        ...(item.evidence_required
+          ? [`Required evidence:\n${item.evidence_required}`]
+          : []),
+        ...(item.constraints
+          ? [`Constraints & prohibitions:\n${item.constraints}`]
+          : []),
+      ];
       try {
         const result = await this.workers.spawnMoA(
           agent,
           {
             name: item.name,
-            task: item.task,
+            task: taskSections.join("\n\n"),
             childId,
             cwd: descriptor.workspace!.directory,
             identity,
@@ -800,5 +840,8 @@ export class MoAAgents {
     } finally {
       if (input.wait) this.waiting.delete(agent.id);
     }
+  }
+  notes(agent: Agent, input: ProjectNotesInput, signal: AbortSignal) {
+    return accessProjectNotes(this.host, agent, input, signal);
   }
 }

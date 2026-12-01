@@ -13,7 +13,7 @@ const repository = resolve(here, '../..');
 const args = process.argv.slice(2);
 const option = (name, fallback) => { const at = args.indexOf(name); return at < 0 ? fallback : args[at + 1]; };
 const hash = value => createHash('sha256').update(value).digest('hex');
-const sourceFiles = ['suite.mjs', 'cases-code.mjs', 'cases-analysis.mjs', 'cases-hard.mjs', 'run.mjs', 'run-case.mjs', 'outcome-observation.mjs', 'compaction-control.mjs', 'report.mjs'];
+const sourceFiles = ['suite.mjs', 'cases-code.mjs', 'cases-analysis.mjs', 'cases-hard.mjs', 'cases-antifragile.mjs', 'run.mjs', 'run-case.mjs', 'outcome-observation.mjs', 'compaction-control.mjs', 'report.mjs'];
 const fingerprints = async () => Object.fromEntries(await Promise.all(sourceFiles.map(async name => [name, hash(await readFile(join(here, name)))])));
 const planPath = resolve(option('--plan', join(option('--output', '.'), 'manifest.json')));
 async function describeBuild(directory) {
@@ -41,12 +41,17 @@ async function prepare() {
   const repetitions = Number(option('--repetitions', 2));
   assert.ok(Number.isInteger(repetitions) && repetitions >= 1 && repetitions <= 10);
   const suite = option('--suite', 'basic');
-  assert.ok(['basic', 'hard', 'all'].includes(suite), '--suite is basic, hard, or all');
+  assert.ok(['basic', 'hard', 'antifragile', 'all'].includes(suite), '--suite is basic, hard, antifragile, or all');
   if (args.includes('--cases')) assert.ok(typeof option('--cases') === 'string' && option('--cases').length, '--cases requires a comma-separated list');
   const requestedCases = option('--cases')?.split(',').map(id => id.trim());
   if (requestedCases) assert.ok(requestedCases.length && requestedCases.every(Boolean) && new Set(requestedCases).size === requestedCases.length && requestedCases.every(id => cases.some(task => task.id === id)), '--cases must list unique known case IDs');
   const selectedCases = requestedCases ? requestedCases.map(id => cases.find(task => task.id === id)) :
-    cases.filter(task => suite === 'all' || (task.difficulty === 'hard') === (suite === 'hard'));
+    cases.filter(task =>
+      suite === 'all' ||
+      (suite === 'hard' && task.difficulty === 'hard') ||
+      (suite === 'antifragile' && task.difficulty === 'antifragile') ||
+      (suite === 'basic' && !task.difficulty),
+    );
   const baselineRepository = args.includes('--baseline-repository') ? resolve(option('--baseline-repository')) : undefined;
   const compareCompaction = args.includes('--compare-compaction');
   const arms = evaluationArms({ compareCompaction, baselineRepository });

@@ -27,13 +27,18 @@ export async function makeReport(manifestPath) {
     catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
   const groups = [];
-  for (const category of ['all', 'simple', 'code', 'analysis']) {
+  for (const category of ['all', 'simple', 'code', 'analysis', 'antifragile']) {
     for (const arm of arms) {
       const runs = rows.filter(row => row.arm === arm && (category === 'all' || row.category === category));
       const knownTokenRuns = runs.filter(row => Number.isFinite(row.usage?.totalTokens));
       const sumUsage = key => { const known = runs.map(row => row.usage?.[key]).filter(Number.isFinite); return known.length ? known.reduce((total, value) => total + value, 0) : null; };
       const observedCompactions = runs.map(row => row.compaction?.metrics).filter(Boolean);
+      const workerCounts = runs.map(row => row.agents?.filter(agent => agent.kind === 'worker').length ?? 0);
+      const verifierCounts = runs.map(row => row.agents?.filter(agent => ['builder', 'verifier'].includes(agent.kind)).length ?? 0);
       groups.push({ category, arm, count: runs.length, meanScore: mean(runs.map(row => row.grade.score)),
+        delegationRate: runs.length ? workerCounts.filter(n => n > 0).length / runs.length : null,
+        meanWorkers: mean(workerCounts),
+        verificationRate: runs.length ? verifierCounts.filter(n => n > 0).length / runs.length : null,
         completed: runs.filter(row => row.completed).length,
         budgetStopped: runs.filter(row => row.stopReason === 'aggregate-budget-exceeded').length,
         measuredInputTokens: sumUsage('inputTokens'), measuredCacheReadTokens: sumUsage('cacheReadTokens'),

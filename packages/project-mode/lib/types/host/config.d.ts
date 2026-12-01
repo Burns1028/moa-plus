@@ -1,9 +1,18 @@
 import z from "@deepseek-ai/schemastery";
+export type CompletionVerificationMode = boolean | "on-demand" | "risk-triggered";
 export interface Config {
     backgroundStrategy: "after-seconds" | "new-message" | "llm-judge";
     backgroundAfterSeconds: number;
-    completionVerification: boolean | "on-demand";
+    completionVerification: CompletionVerificationMode;
     dataDirectory: string;
+    /** Keep Coordinator cognitively thin by suppressing heavy execution/noisy tools. */
+    thinCoordinator: boolean;
+    /** Heavy execution and high-entropy inspection tools reserved for Workers when thinCoordinator is true. */
+    coordinatorHeavyTools: string[];
+    /** Isolate per-session notes.md / archived.md / reports under .moa/sessions/<projectId> while sharing context/. */
+    sessionScopedMemory: boolean;
+    /** Inline char threshold for Worker final reports delivered to Coordinator; larger reports offload to disk with a pointer. */
+    workerReportInlineMaxChars: number;
     coordinatorHiddenTools: string[];
     progressTextMaxChars: number;
     retryInitialDelayMs: number;

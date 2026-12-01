@@ -776,9 +776,11 @@ it("does not accept another task's rubric after inspection and republishes its o
   const f = await fixture(undefined, { completionVerification: true });
   try {
     let inspected = 0;
-    f.ctx.tools.register(defineTool({ name: "inspect_artifact", description: "Inspect", parameters: {}, output: { schema: { type: "string" }, render: (_, value: string) => [{ type: "text", text: value }] }, execute: async () => { if (++inspected === 1) await writeFile(join(f.root, "rubrics.md"), "UNRELATED PROJECT RUBRIC"); return "inspected"; } }));
+    let rubricFile = join(f.root, "rubrics.md");
+    f.ctx.tools.register(defineTool({ name: "inspect_artifact", description: "Inspect", parameters: {}, output: { schema: { type: "string" }, render: (_, value: string) => [{ type: "text", text: value }] }, execute: async () => { if (++inspected === 1) await writeFile(rubricFile, "UNRELATED PROJECT RUBRIC"); return "inspected"; } }));
     const { agent } = await f.ctx.agents.create({ sessionId: SessionId("completion-rubric-generation"), meta: { cwd: f.root }, agentOptions: { provider: "test", model: "test" } });
-    await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
+    const mode = await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
+    rubricFile = join(mode.paths!.notes, "..", "rubrics.md");
     let main = 0;
     const counts = new Map<string, number>();
     f.adapter.handler = (options) => {

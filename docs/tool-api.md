@@ -2,7 +2,7 @@
 
 This describes the MoA+ v0.2.12 runtime. The published v0.1.23 preview used `control_workers`; that name remains in backend compatibility paths and historical records, but is no longer mounted as a model tool here. Native DSH still owns execution, permissions, inboxes, and Session history.
 
-The Coordinator receives `moa_dispatch`, `moa_branch`, `moa_message`, `moa_observe`, and `moa_stop`. Every managed participant receives `moa_message` and `moa_context`. A Worker gets the creation/query/kill controls only when its creator explicitly enabled `nested`. Alternative native delegation entries are suppressed in the participating scope; ordinary conversations are unaffected.
+The Coordinator receives `moa_dispatch`, `moa_branch`, `moa_message`, `moa_observe`, `moa_stop`, and `moa_notes` (and by default operates as a Thin Coordinator with heavy execution tools `pwsh`, `bash`, `edit`, `write`, `grep`, `read_image`, `web_search`, and `web_fetch` withheld). Every managed participant receives `moa_message` and `moa_context`. A Worker gets the creation/query/kill controls only when its creator explicitly enabled `nested`. Alternative native delegation entries are suppressed in the participating scope; ordinary conversations are unaffected.
 
 Fresh model schemas use only the `moa_*` names. Existing Session call names remain unchanged for history. Native interrupted-turn closers complete an old pending call during recovery without dispatching it again; historical message receipts recognize both generations. A second alias tool set is not mounted.
 
@@ -16,14 +16,17 @@ Start one to twenty clean-history native continuable Agents. A successful result
     {
       "name": "implementation",
       "task": "Implement the requested feature, run its checks, and report the evidence.",
-      "role": "General-purpose",
-      "workspace": "isolated"
+      "role": "Executor",
+      "workspace": "auto",
+      "evidence_required": "Modified file paths and test exit code 0",
+      "effort": "high"
     },
     {
-      "name": "review",
-      "task": "Review the specification independently and identify acceptance criteria.",
-      "role": "Planner",
-      "workspace": "shared"
+      "name": "investigation",
+      "task": "Inspect existing specs and verify edge cases without modifying files.",
+      "role": "Investigator",
+      "workspace": "auto",
+      "effort": "medium"
     }
   ]
 }
@@ -32,11 +35,15 @@ Start one to twenty clean-history native continuable Agents. A successful result
 | moa_dispatch item | Meaning |
 | --- | --- |
 | `name`, `task`, `role` | Required label, complete assignment, and role. |
-| `workspace` | `isolated` by default; `shared` explicitly uses the creator's cwd. |
+| `workspace` | `auto` by default (`shared` for read-only roles and non-Git directories; isolated Git worktree for `Executor` in Git repos). Explicit `isolated` stays strict; `shared` uses the creator's cwd. |
+| `evidence_required` | Optional concrete proof the worker must return (paths, commands, exit codes, raw records). |
+| `constraints` | Optional explicit prohibitions and scope boundaries. |
+| `effort` | Optional per-worker reasoning effort routing (`low`, `medium`, `high`), applied via native `agent.model.select()`. |
+| `model` | Optional model ID override when heterogeneous models are configured. |
 | `reportTo` | Optional actual Coordinator or active Worker session ID; omit it to report to the creator. Role labels such as `creator` are not IDs. |
 | `nested` | Defaults to `false`; explicitly permits this child to create/manage a further team. |
 
-Role names are exactly `Explorer`, `Planner`, `Deep Research`, and `General-purpose`. Explorer and Planner expose the native `glob`, `grep`, and `read` execution tools. Deep Research exposes `web_search` and `web_fetch` when installed. General-purpose retains native execution tools. Communication and shared-context tools remain available in each role; role selection does not grant extra filesystem authority.
+Public role names are `Investigator`, `Executor`, `Critic`, and `Researcher` (legacy role labels `Explorer`, `Planner`, `Deep Research`, and `General-purpose` remain accepted at runtime for compatibility). `Investigator` retains read/inspect/web/shell diagnostic tools without file edit/write; `Executor` retains full native execution tools; `Critic` retains read/inspect/shell verification tools without file edit/write; `Researcher` retains web and file reading tools. Communication and shared-context tools remain available in each role; role selection does not grant extra filesystem authority.
 
 An invalid `reportTo` returns `moa/invalid-report-to`, identifies the item field, and explains how to omit the field or supply an actual session ID. Recipient membership is checked for the entire batch before reserving identities, workspaces, or admitting children; this parameter error leaves no partially admitted batch. A caller outside the enabled MoA family still receives the separate `moa/not-member` error.
 

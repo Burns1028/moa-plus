@@ -30,7 +30,7 @@ export function createTeamObserver(agents: MoAAgents) {
   return defineTool({
     name: moaToolNames.observe,
     description:
-      "Inspect direct child status, optionally read a newest-relative history window or wait for completion, input or timeout.",
+      "Inspect direct child status, optionally read a newest-relative history window, or natively wait for completion, incoming messages, or timeout.",
     parameters: {
       ids: {
         type: "array",
@@ -87,7 +87,7 @@ export function createWorkStopper(agents: MoAAgents) {
   return defineTool({
     name: moaToolNames.stop,
     description:
-      "Stop and join a direct child, retaining history and workspace by default. continue_with changes direction after cleanup; destroy removes it from MoA and cleans its owned isolated workspace.",
+      "Stop and join a direct child when its premise is invalidated, a route stalls, or its work is obsolete. Retain history/workspace by default; set destroy=true to discard polluted branches cleanly and remove owned isolated worktrees; use continue_with to redirect after exit.",
     parameters: {
       id: { type: "string", required: true, description: "Direct child ID" },
       destroy: {
@@ -121,38 +121,52 @@ export function createWorkStopper(agents: MoAAgents) {
   });
 }
 
+const publicRoleEnum = [
+  "Investigator",
+  "Executor",
+  "Critic",
+  "Researcher",
+] as const;
+
+const acceptedRoleEnum = [
+  ...publicRoleEnum,
+  "Explorer",
+  "Planner",
+  "Deep Research",
+  "General-purpose",
+] as const;
+
 const assignmentSchema = z.object({
   tasks: z
     .array(
       z.object({
         name: z.string().min(1),
         task: z.string().min(1),
-        role: z.enum([
-          "Explorer",
-          "Planner",
-          "Deep Research",
-          "General-purpose",
-        ]),
-        workspace: z.enum(["shared", "isolated"]).optional(),
+        role: z.enum(acceptedRoleEnum),
+        workspace: z.enum(["auto", "shared", "isolated"]).optional(),
         reportTo: z.string().min(1).optional(),
         nested: z.boolean().optional(),
+        evidence_required: z.string().min(1).optional(),
+        constraints: z.string().min(1).optional(),
+        effort: z.enum(["low", "medium", "high"]).optional(),
+        model: z.string().min(1).optional(),
       }),
     )
     .min(1)
     .max(20),
 });
 const roleDescription =
-  "Explorer and Planner use glob, grep and read (no Bash). Deep Research uses web_search and web_fetch. General-purpose retains native execution tools for running commands, editing files, builds and tests.";
+  "Investigator: read/inspect/web/shell diagnostic evidence gathering (no file edit/write). Executor: full native execution tools for running commands, editing files, builds and tests. Critic: blind independent verification with read/inspect/shell checks (no file edit/write). Researcher: web_search, web_fetch, read, glob and grep.";
 export function createWorkDispatcher(agents: MoAAgents) {
   return defineTool({
     name: moaToolNames.dispatch,
     description:
-      "Start up to 20 clean-history agents. Isolated workspaces are the default; explicitly select shared when needed.",
+      "Start 1–20 clean-context specialist workers in parallel. Use this whenever a task needs local inspection, shell commands, file edits, image reading, web lookup, parallel hypothesis testing, or blind critique — keeping the Coordinator context clean. workspace defaults to auto (shared for read-only roles and non-Git folders; isolated Git worktree for Executor/General-purpose in Git repos).",
     parameters: {
       tasks: {
         type: "array",
         required: true,
-        description: "Agents to start",
+        description: "Agents to start in parallel",
         items: {
           type: "object",
           properties: {
@@ -161,13 +175,40 @@ export function createWorkDispatcher(agents: MoAAgents) {
             role: {
               type: "string",
               required: true,
-              enum: ["Explorer", "Planner", "Deep Research", "General-purpose"],
+              enum: [...publicRoleEnum],
               description: roleDescription,
             },
-            workspace: { type: "string", enum: ["shared", "isolated"] },
+            workspace: {
+              type: "string",
+              enum: ["auto", "shared", "isolated"],
+              description:
+                "auto (default): shared for read-only roles or non-Git directories, isolated worktree for execution roles in Git repos.",
+            },
+            evidence_required: {
+              type: "string",
+              description:
+                "Concrete proof the worker must bring back (file paths, commands/exit codes, exact records).",
+            },
+            constraints: {
+              type: "string",
+              description:
+                "Explicit prohibitions and scope boundaries (e.g., do not kill running user GUI apps or modify files).",
+            },
+            effort: {
+              type: "string",
+              enum: ["low", "medium", "high"],
+              description:
+                "Optional reasoning effort routing: low/medium for fast parallel lookups, high for deep debugging, coding, or blind critique.",
+            },
+            model: {
+              type: "string",
+              description:
+                "Optional model ID override when heterogeneous models are configured.",
+            },
             reportTo: {
               type: "string",
-              description: "Omit to report to the creating Agent. To change recipient, use an actual existing session ID, never a role label or null.",
+              description:
+                "Omit to report to the creating Agent. To change recipient, use an actual existing session ID, never a role label or null.",
             },
             nested: { type: "boolean" },
           },
@@ -194,7 +235,7 @@ export function createContextBrancher(agents: MoAAgents) {
   return defineTool({
     name: moaToolNames.branch,
     description:
-      "Create a new agent from a selected project member's committed conversation history with a fresh identity.",
+      "Fork a new specialist from a selected project member's committed conversation history with a fresh identity — ideal for testing competing counterfactual approaches from shared findings.",
     parameters: {
       source: {
         type: "string",
@@ -206,13 +247,18 @@ export function createContextBrancher(agents: MoAAgents) {
       role: {
         type: "string",
         required: true,
-        enum: ["Explorer", "Planner", "Deep Research", "General-purpose"],
+        enum: [...publicRoleEnum],
         description: roleDescription,
       },
-      workspace: { type: "string", enum: ["shared", "isolated"] },
+      workspace: { type: "string", enum: ["auto", "shared", "isolated"] },
+      evidence_required: { type: "string" },
+      constraints: { type: "string" },
+      effort: { type: "string", enum: ["low", "medium", "high"] },
+      model: { type: "string" },
       reportTo: {
         type: "string",
-        description: "Omit to report to the creating Agent. To change recipient, use an actual existing session ID, never a role label or null.",
+        description:
+          "Omit to report to the creating Agent. To change recipient, use an actual existing session ID, never a role label or null.",
       },
       nested: { type: "boolean" },
     },
@@ -242,7 +288,7 @@ export function createSharedContextAccess(agents: MoAAgents) {
   return defineTool({
     name: moaToolNames.context,
     description:
-      "Read or write a reusable project context file. For updates, read its version first and supply that version; keep index.md current.",
+      "Read or write verified, cross-task reusable workspace knowledge under context/. Never dump ephemeral task logs here. For updates, read version first and supply it; keep index.md current.",
     parameters: {
       action: { type: "string", required: true, enum: ["read", "write"] },
       path: {
@@ -277,6 +323,41 @@ export function createSharedContextAccess(agents: MoAAgents) {
   });
 }
 
+export function createCoordinatorNotesAccess(agents: MoAAgents) {
+  return defineTool({
+    name: moaToolNames.notes,
+    description:
+      "Coordinator-only access to this session's private working memory (notes.md) and archive (archived.md). Keep notes concise: goal, verified facts with pointers, disproved hypotheses, active workers, and open uncertainties.",
+    parameters: {
+      action: { type: "string", required: true, enum: ["read", "write"] },
+      file: {
+        type: "string",
+        required: true,
+        enum: ["notes", "archived"],
+        description: "Session memory file to read or write",
+      },
+      content: {
+        type: "string",
+        description: "Complete file content for write",
+      },
+    },
+    output,
+    async execute(args, exec) {
+      if (!exec.agent) throw new Error("moa/agent-required");
+      const input = z
+        .object({
+          action: z.enum(["read", "write"]),
+          file: z.enum(["notes", "archived"]),
+          content: z.string().optional(),
+        })
+        .parse(args);
+      return JSON.stringify(
+        await agents.notes(exec.agent, input, exec.signal),
+      );
+    },
+  });
+}
+
 export function createPeerMessenger(broker: MoAMessageBroker) {
   return defineTool({
     name: moaToolNames.message,
@@ -297,7 +378,8 @@ export function createPeerMessenger(broker: MoAMessageBroker) {
       mode: {
         type: "string",
         enum: ["notify", "request"],
-        description: "notify (default) sends information or a reply; request asks a new question and waits",
+        description:
+          "notify (default) sends information or a reply; request asks a new question and waits",
       },
       delivery: {
         type: "string",
@@ -308,7 +390,10 @@ export function createPeerMessenger(broker: MoAMessageBroker) {
         type: "integer",
         description: "Required request timeout in milliseconds",
       },
-      reply_to: { type: "string", description: "Request ID being answered; use mode=notify" },
+      reply_to: {
+        type: "string",
+        description: "Request ID being answered; use mode=notify",
+      },
     },
     output,
     execute: async (args, exec) => {

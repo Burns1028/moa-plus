@@ -199,7 +199,11 @@ it.each(["superseded", "unavailable"])("keeps a failed %s rubric read on the par
   try {
     let roots = 0, builders = 0, reviews = 0;
     const verifierIds = new Set<string>();
-    const rubricPath = join(f.root, "rubrics.md");
+    const rubricPath = join(
+      f.ctx.projectMode.mode(f.agent.id).paths!.notes,
+      "..",
+      "rubrics.md",
+    );
     f.adapter.handler = async request => {
       const id = String(request.sessionId);
       if (id.startsWith("moa-builder-")) { builders++; return batch(["moa_publish_checklist", { rubric: "- Original answer and tests [human 1]", tests_required: true }]); }

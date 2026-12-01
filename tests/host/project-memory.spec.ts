@@ -41,7 +41,10 @@ it("bootstraps an index for new projects and legacy context before either role's
       "Existing reusable fact",
     );
     const mode = await f.ctx.projectMode.setEnabled(agent.id, true, 0, "on");
-    expect(mode.paths!.notes).toBe(join(f.root, "notes.md"));
+    expect(mode.paths!.notes).toBe(
+      join(f.root, ".moa", "sessions", mode.projectId!, "notes.md"),
+    );
+    expect(mode.paths!.context).toBe(join(f.root, "context"));
     const index = join(mode.paths!.context, "index.md");
     expect(await readFile(index, "utf8")).toContain("# Project context");
     expect(await readFile(index, "utf8")).toContain("existing.md");

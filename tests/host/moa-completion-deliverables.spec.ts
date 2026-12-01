@@ -234,7 +234,7 @@ it("protects Coordinator records from the hidden Verifier while retaining native
       const denied = await execute(verifier, "bash", { command: `printf bad > '${paths.notes}'`, description: "Check record protection", timeoutMs: 2000 });
       expect((denied.value as { exitCode: number }).exitCode, JSON.stringify(denied)).not.toBe(0);
     }
-    expect((await execute(parent, "write", { file_path: paths.notes, content: "Coordinator update" })).isError).toBe(false);
+    expect((await execute(parent, "moa_notes", { action: "write", file: "notes", content: "Coordinator update" })).isError).toBe(false);
     expect(await readFile(paths.notes, "utf8")).toBe("Coordinator update");
     parent.cancel({ kind: "user" });
     release.resolve();

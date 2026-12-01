@@ -114,7 +114,7 @@ it("creates an owned continuable worker immediately with role context before its
 });
 
 it("returns both queued turn finals in full and consumes results inside one coordinator turn", async () => {
-  const f = await fixture();
+  const f = await fixture(undefined, { workerReportInlineMaxChars: 200_000 });
   const signal = new AbortController().signal;
   let childId: ReturnType<typeof SessionId> | undefined,
     workerCalls = 0,
@@ -1160,7 +1160,7 @@ it("treats a reused provider tool call ID in distinct native turns as distinct d
         id: ToolCallId("provider-reuses-id"),
         name: "moa_dispatch",
         arguments: JSON.stringify({
-          tasks: [{ name: "worker", task: "work", role: "General-purpose", workspace: "shared" }],
+          tasks: [{ name: "worker", task: "work", role: "Executor", workspace: "shared" }],
         }),
       };
       return [

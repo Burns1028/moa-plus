@@ -25,7 +25,7 @@ it("rejects an invalid reportTo batch before admission and guides a native retry
         { type: "finish", reason: { kind: "tool-calls" } },
       ];
     };
-    const item = { name: "worker", task: "Return REPORT_TO_CREATOR_OK", role: "Explorer", workspace: "shared" };
+    const item = { name: "worker", task: "Return REPORT_TO_CREATOR_OK", role: "Investigator", workspace: "shared" };
     let main = 0;
     f.adapter.handler = async options => {
       if (options.sessionId !== agent.id) return response("REPORT_TO_CREATOR_OK");
@@ -455,7 +455,7 @@ it("creates a shared moa_dispatch with durable identity and workspace facts befo
         {
           name: "worker",
           task: "inspect",
-          role: "Explorer",
+          role: "Investigator",
           workspace: "shared",
         },
       ],
@@ -468,7 +468,7 @@ it("creates a shared moa_dispatch with durable identity and workspace facts befo
     ).toMatchObject({
       creatorId: agent.id,
       reportTo: agent.id,
-      role: "Explorer",
+      role: "Investigator",
       nested: false,
       workspace: { mode: "shared", ownerId: receipt.workerId },
     });
@@ -564,7 +564,7 @@ it("runs moa_dispatch as a native model tool and admits a child", async () => {
         {
           name: "worker",
           task: "inspect",
-          role: "Explorer",
+          role: "Investigator",
           workspace: "shared",
         },
       ],
@@ -725,7 +725,7 @@ it("runs Fork as a native model tool", async () => {
       source: agent.id,
       name: "fork",
       task: "inspect",
-      role: "Explorer",
+      role: "Investigator",
       workspace: "shared",
     });
     f.adapter.handler = async (options) => {

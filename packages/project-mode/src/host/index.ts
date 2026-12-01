@@ -9,6 +9,7 @@ import {
   createTeamObserver,
   createWorkStopper,
   createSharedContextAccess,
+  createCoordinatorNotesAccess,
   createPeerMessenger,
 } from "./moa/tools.ts";
 import { applyRoleRestrictions } from "./moa/roles.ts";
@@ -42,7 +43,7 @@ import {
   observeForTurn,
 } from "./native.ts";
 import type {} from "@deepseek-ai/dsh-api-session-controller";
-import { assembleContextFor, type Agent } from "@deepseek-ai/dsh-agent";
+import { assembleContextFor, type Agent, type ModelSelection } from "@deepseek-ai/dsh-agent";
 import type { Domain } from "@deepseek-ai/dsh-storage-domain";
 import type {} from "@deepseek-ai/dsh-fs";
 import type {} from "@deepseek-ai/dsh-api-remote-access";
@@ -108,6 +109,21 @@ declare module "@deepseek-ai/cordis" {
     projectMode: ProjectMode;
   }
 }
+function hasNativeModelSelection(agent: Agent): agent is Agent & {
+  model: {
+    current(): ModelSelection | undefined;
+    select(selection: ModelSelection): void;
+  };
+} {
+  const model: unknown = Reflect.get(agent, "model");
+  return (
+    typeof model === "object" &&
+    model !== null &&
+    typeof Reflect.get(model, "current") === "function" &&
+    typeof Reflect.get(model, "select") === "function"
+  );
+}
+
 /** Native Project coordination; no alternative Agent driver. */
 export default class ProjectMode extends TypertRemoteService {
   static Config = Config;
@@ -133,6 +149,7 @@ export default class ProjectMode extends TypertRemoteService {
   private moa!: MoAAgents;
   private moaTools!: ReturnType<typeof defineTool>[];
   private contextTool!: ReturnType<typeof createSharedContextAccess>;
+  private notesTool!: ReturnType<typeof createCoordinatorNotesAccess>;
   private completionAttach?: (agent: Agent) => void;
   private messageTool!: ReturnType<typeof createPeerMessenger>;
   private lifecycle!: ProjectLifecycle;
@@ -208,6 +225,7 @@ export default class ProjectMode extends TypertRemoteService {
       createWorkStopper(this.moa),
     ];
     this.contextTool = createSharedContextAccess(this.moa);
+    this.notesTool = createCoordinatorNotesAccess(this.moa);
     this.turns = new TurnCoordination(this.access);
     this.messages = createNativeMessageBroker(
       this.access,
@@ -232,16 +250,24 @@ export default class ProjectMode extends TypertRemoteService {
     const hiddenToolSections = new Set(
       this.config.coordinatorHiddenTools.map((name) => `tool:${name}`),
     );
+    const heavyToolSections = new Set(
+      this.config.coordinatorHeavyTools.map((name) => `tool:${name}`),
+    );
     this.ctx.on(
       "system-prompt/assemble",
       async (_assembly, { agent }, next) => {
         const prompt = await next();
         if (!agent || !this.participant(agent))
           return prompt;
+        const hideHeavy =
+          this.config.thinCoordinator &&
+          this.record(agent.id)?.project.mode === "enabled";
         return {
           ...prompt,
           sections: prompt.sections.filter(
-            (s) => !hiddenToolSections.has(s.name),
+            (s) =>
+              !hiddenToolSections.has(s.name) &&
+              !(hideHeavy && heavyToolSections.has(s.name)),
           ),
         };
       },
@@ -253,6 +279,51 @@ export default class ProjectMode extends TypertRemoteService {
       interpolate: false,
       text: ({ agent }) => (agent ? this.roleText(agent) : ""),
     });
+    this.ctx.on(
+      "agent/request",
+      async ({ agent, signal }, next) => {
+        const config = await next();
+        // DSH 0.2.2-rc.1+ fixes model/effort before step preparation via agent.model.select().
+        // Only apply legacy agent/request overrides when native model selection is absent.
+        if (hasNativeModelSelection(agent)) return config;
+        const descriptor = this.moa.descriptor(agent.id);
+        if (!descriptor || (!descriptor.effort && !descriptor.model))
+          return config;
+        const modelId = descriptor.model ?? config.model;
+        let reasoningEffort = config.reasoningEffort;
+        const llm = this.ctx.get("llm") ?? agent.ctx.get("llm");
+        if (descriptor.effort && llm) {
+          try {
+            const info = await llm.resolveModelInfo(
+              config.provider,
+              modelId,
+              signal,
+            );
+            const efforts = info.reasoning?.efforts ?? [];
+            if (efforts.length > 0) {
+              const direct = efforts.find(
+                (e) => e.id.toLowerCase() === descriptor.effort,
+              );
+              reasoningEffort =
+                direct?.id ??
+                (descriptor.effort === "low"
+                  ? efforts[0]!.id
+                  : descriptor.effort === "high"
+                    ? efforts[efforts.length - 1]!.id
+                    : efforts[Math.floor((efforts.length - 1) / 2)]!.id);
+            }
+          } catch {
+            // Keep native reasoningEffort when model metadata is unavailable.
+          }
+        }
+        return {
+          ...config,
+          model: modelId,
+          ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
+        };
+      },
+      { prepend: true },
+    );
     this.ctx.on("agent/pre-step", async ({ agent, signal }, next) => {
       if (this.record(agent.id)?.project.mode === "enabled") {
         // Native complete-prompt ownership is enforced after the assembly
@@ -464,8 +535,53 @@ export default class ProjectMode extends TypertRemoteService {
         ))
     );
   }
+  private async applyNativeWorkerModelRouting(agent: Agent): Promise<void> {
+    if (!hasNativeModelSelection(agent)) return;
+    const descriptor = this.moa.descriptor(agent.id);
+    if (!descriptor || (!descriptor.effort && !descriptor.model)) return;
+    const current = agent.model.current();
+    if (!current) return;
+    const modelId = descriptor.model ?? current.model;
+    let reasoningEffort = current.reasoningEffort;
+    const llm = this.ctx.get("llm") ?? agent.ctx.get("llm");
+    if (descriptor.effort && llm) {
+      try {
+        const info = await llm.resolveModelInfo(
+          current.provider,
+          modelId,
+          this.closing.signal,
+        );
+        const efforts = info.reasoning?.efforts ?? [];
+        if (efforts.length > 0) {
+          const direct = efforts.find(
+            (e) => e.id.toLowerCase() === descriptor.effort,
+          );
+          reasoningEffort =
+            direct?.id ??
+            (descriptor.effort === "low"
+              ? efforts[0]!.id
+              : descriptor.effort === "high"
+                ? efforts[efforts.length - 1]!.id
+                : efforts[Math.floor((efforts.length - 1) / 2)]!.id);
+        }
+      } catch {
+        // Keep native reasoningEffort when model metadata is unavailable.
+      }
+    }
+    if (
+      modelId !== current.model ||
+      reasoningEffort !== current.reasoningEffort
+    ) {
+      agent.model.select({
+        ...current,
+        model: modelId,
+        ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
+      });
+    }
+  }
   private async prepareAgent(agent: Agent): Promise<void> {
     this.attach(agent);
+    await this.applyNativeWorkerModelRouting(agent);
     this.completionAttach?.(agent);
     if (!this.participant(agent)) {
       await this.releaseBackground(agent);
@@ -504,12 +620,23 @@ export default class ProjectMode extends TypertRemoteService {
       ? [
           ...new Set([
             ...this.config.coordinatorHiddenTools,
+            ...(enabled && this.config.thinCoordinator
+              ? this.config.coordinatorHeavyTools
+              : []),
             "send_message",
             "control_workers",
           ]),
         ].sort()
       : [];
-    const key = JSON.stringify([enabled, participant, controls, descriptor?.role, deny]);
+    const key = JSON.stringify([
+      enabled,
+      participant,
+      controls,
+      descriptor?.role,
+      descriptor?.effort,
+      descriptor?.model,
+      deny,
+    ]);
     const old = this.mounted.get(agent);
     if (old?.key === key) return;
     this.reconcilingTools = true;
@@ -525,10 +652,12 @@ export default class ProjectMode extends TypertRemoteService {
           if (controls)
             for (const tool of this.moaTools)
               tools.push(agent.ctx.tools.register(tool));
+          if (enabled) tools.push(agent.ctx.tools.register(this.notesTool));
           tools.push(agent.ctx.tools.register(this.messageTool));
           tools.push(agent.ctx.tools.register(this.contextTool));
-          if (descriptor)
+          if (descriptor) {
             tools.push(applyRoleRestrictions(this.ctx, agent, descriptor.role));
+          }
           this.mounted.set(agent, {
             key,
             dispose: () => {
@@ -558,9 +687,11 @@ export default class ProjectMode extends TypertRemoteService {
     if (own?.project.mode === "enabled") {
       const completion = this.config.completionVerification === true
         ? "MoA+ prepares the project's host-managed rubrics.md from human requirements and explicitly referenced specification snapshots. Before normal completion of your human-assigned task, MoA+ automatically runs an independent tool-backed Outcome Verifier that inspects the actual candidate answer and artifacts and runs required checks. Review gaps return to you for continued work before final delivery."
-        : this.config.completionVerification === "on-demand"
-          ? `Independent acceptance is available on demand through ${moaToolNames.review}. Request it when a separate check adds value for this task. Until then, no Builder or Verifier is created. The original human requirements and source snapshots remain authoritative. Once requested, meet the criteria and include the short natural completion promise; concrete review gaps return for rework. Completion clears the binding for the next task.`
-          : "Automatic outcome verification is not enabled in this runtime.";
+        : this.config.completionVerification === "risk-triggered"
+          ? `Independent blind verification is risk-triggered (and also available on demand through ${moaToolNames.review}). Direct chat and single clean read-only lookups complete immediately with zero overhead; once a task runs an Executor, mutates workspace state, coordinates multiple workers, recovers from worker errors, or invokes ${moaToolNames.review}, MoA+ automatically runs a hidden Rubric Builder and blind Outcome Verifier against original requirements and primary artifacts before closure.`
+          : this.config.completionVerification === "on-demand"
+            ? `Independent acceptance is available on demand through ${moaToolNames.review}. Request it when a separate check adds value for this task. Until then, no Builder or Verifier is created. The original human requirements and source snapshots remain authoritative. Once requested, meet the criteria and include the short natural completion promise; concrete review gaps return for rework. Completion clears the binding for the next task.`
+            : "Automatic outcome verification is not enabled in this runtime.";
       return `${this.coordinatorContextPolicy.has(agent) ? `${coordinatorPrompt}\n` : ""}Paths: ${JSON.stringify({ ...own.project.paths, contextIndex: contextIndexPath(own.project.paths) })}\n${completion}`;
     }
     const parent = this.owner(agent.id);

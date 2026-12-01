@@ -134,7 +134,7 @@ it("assembles role policy once with assignment constraints and actual Worker ide
       meta: { cwd: f.root },
       agentOptions: { provider: "test", model: "test" },
     });
-    await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
+    const mode = await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
     agent.followup(prompt("Continue from the existing evidence and assign the remaining work."));
     await agent.whenIdle();
     const coordinator = f.adapter.requests.find((request) => request.sessionId === agent.id)!;
@@ -170,8 +170,8 @@ it("assembles role policy once with assignment constraints and actual Worker ide
     expect(identity.text).toContain(`Workdir: ${await realpath(f.root)} (Shared)`);
     expect(identity.text).toContain(`Report to: ${agent.id}`);
     expect(identity.text).toContain(join(f.root, "context", "index.md"));
-    expect(identity.text).toContain(join(f.root, "notes.md"));
-    expect(identity.text).toContain(join(f.root, "archived.md"));
+    expect(identity.text).toContain(mode.paths!.notes);
+    expect(identity.text).toContain(mode.paths!.archived);
   } finally {
     await f.dispose();
   }
@@ -191,9 +191,10 @@ it("explains role execution capabilities and explicit reply syntax in native too
     const request = f.adapter.requests.find((entry) => entry.sessionId === agent.id)!;
     for (const name of ["moa_dispatch", "moa_branch"]) {
       const schema = JSON.stringify(request.tools!.find((tool) => tool.name === name));
-      expect(schema).toContain("glob, grep and read");
-      expect(schema).toContain("no Bash");
-      expect(schema).toContain("General-purpose");
+      expect(schema).toContain("Investigator");
+      expect(schema).toContain("Executor");
+      expect(schema).toContain("Critic");
+      expect(schema).toContain("Researcher");
       expect(schema).toContain("running commands");
     }
     const send = JSON.stringify(request.tools!.find((tool) => tool.name === "moa_message"));

@@ -54,8 +54,8 @@ export declare const assignmentSchema: z.ZodObject<{
     segmentStartSeq: z.ZodOptional<z.ZodNumber>;
     participationSeq: z.ZodOptional<z.ZodNumber>;
     participationKind: z.ZodOptional<z.ZodEnum<{
-        send: "send";
         spawn: "spawn";
+        send: "send";
     }>>;
     delivery: z.ZodEnum<{
         steer: "steer";
@@ -64,9 +64,9 @@ export declare const assignmentSchema: z.ZodObject<{
     messageId: z.ZodOptional<z.ZodString>;
     admission: z.ZodEnum<{
         unknown: "unknown";
-        rejected: "rejected";
         prepared: "prepared";
         accepted: "accepted";
+        rejected: "rejected";
     }>;
     rejection: z.ZodOptional<z.ZodObject<{
         code: z.ZodString;
@@ -113,9 +113,9 @@ export declare const deliverySchema: z.ZodObject<{
     targetId: z.ZodOptional<z.ZodString>;
     message: z.ZodPipe<z.ZodUnknown, z.ZodTransform<UserMessage, unknown>>;
     state: z.ZodEnum<{
+        consumed: "consumed";
         pending: "pending";
         admitted: "admitted";
-        consumed: "consumed";
         suppressed: "suppressed";
     }>;
     attempts: z.ZodNumber;
@@ -134,8 +134,8 @@ export declare const membershipSchema: z.ZodObject<{
     segmentStartSeq: z.ZodOptional<z.ZodNumber>;
     participationSeq: z.ZodOptional<z.ZodNumber>;
     participationKind: z.ZodOptional<z.ZodEnum<{
-        send: "send";
         spawn: "spawn";
+        send: "send";
         result: "result";
     }>>;
     completionIds: z.ZodOptional<z.ZodArray<z.ZodString>>;
@@ -151,8 +151,8 @@ export declare const outcomeSchema: z.ZodObject<{
     workerId: z.ZodString;
     status: z.ZodEnum<{
         completed: "completed";
-        failed: "failed";
         deleted: "deleted";
+        failed: "failed";
         stopped: "stopped";
         continued: "continued";
     }>;
@@ -208,8 +208,8 @@ export declare const recordSchema: z.ZodObject<{
         segmentStartSeq: z.ZodOptional<z.ZodNumber>;
         participationSeq: z.ZodOptional<z.ZodNumber>;
         participationKind: z.ZodOptional<z.ZodEnum<{
-            send: "send";
             spawn: "spawn";
+            send: "send";
         }>>;
         delivery: z.ZodEnum<{
             steer: "steer";
@@ -218,9 +218,9 @@ export declare const recordSchema: z.ZodObject<{
         messageId: z.ZodOptional<z.ZodString>;
         admission: z.ZodEnum<{
             unknown: "unknown";
-            rejected: "rejected";
             prepared: "prepared";
             accepted: "accepted";
+            rejected: "rejected";
         }>;
         rejection: z.ZodOptional<z.ZodObject<{
             code: z.ZodString;
@@ -253,9 +253,9 @@ export declare const recordSchema: z.ZodObject<{
         targetId: z.ZodOptional<z.ZodString>;
         message: z.ZodPipe<z.ZodUnknown, z.ZodTransform<UserMessage, unknown>>;
         state: z.ZodEnum<{
+            consumed: "consumed";
             pending: "pending";
             admitted: "admitted";
-            consumed: "consumed";
             suppressed: "suppressed";
         }>;
         attempts: z.ZodNumber;
@@ -274,8 +274,8 @@ export declare const recordSchema: z.ZodObject<{
         segmentStartSeq: z.ZodOptional<z.ZodNumber>;
         participationSeq: z.ZodOptional<z.ZodNumber>;
         participationKind: z.ZodOptional<z.ZodEnum<{
-            send: "send";
             spawn: "spawn";
+            send: "send";
             result: "result";
         }>>;
         completionIds: z.ZodOptional<z.ZodArray<z.ZodString>>;
@@ -291,8 +291,8 @@ export declare const recordSchema: z.ZodObject<{
         workerId: z.ZodString;
         status: z.ZodEnum<{
             completed: "completed";
-            failed: "failed";
             deleted: "deleted";
+            failed: "failed";
             stopped: "stopped";
             continued: "continued";
         }>;
@@ -351,10 +351,10 @@ export declare const domainSpec: {
                 workerId: string;
                 coordinatorTurn: number;
                 delivery: "steer" | "queue";
-                admission: "unknown" | "rejected" | "prepared" | "accepted";
+                admission: "unknown" | "prepared" | "accepted" | "rejected";
                 segmentStartSeq?: number | undefined;
                 participationSeq?: number | undefined;
-                participationKind?: "send" | "spawn" | undefined;
+                participationKind?: "spawn" | "send" | undefined;
                 messageId?: string | undefined;
                 rejection?: {
                     code: string;
@@ -379,7 +379,7 @@ export declare const domainSpec: {
             deliveries: {
                 completionId: string;
                 message: UserMessage;
-                state: "pending" | "admitted" | "consumed" | "suppressed";
+                state: "consumed" | "pending" | "admitted" | "suppressed";
                 attempts: number;
                 targetId?: string | undefined;
                 lastError?: string | undefined;
@@ -400,14 +400,14 @@ export declare const domainSpec: {
                 order: number;
                 segmentStartSeq?: number | undefined;
                 participationSeq?: number | undefined;
-                participationKind?: "send" | "spawn" | "result" | undefined;
+                participationKind?: "spawn" | "send" | "result" | undefined;
                 completionIds?: string[] | undefined;
             }[];
             outcomes: {
                 coordinatorSessionId: string;
                 coordinatorTurn: number;
                 workerId: string;
-                status: "completed" | "failed" | "deleted" | "stopped" | "continued";
+                status: "completed" | "deleted" | "failed" | "stopped" | "continued";
                 completionIds: string[];
                 segmentStartSeq?: number | undefined;
                 lastResultMessageId?: string | undefined;

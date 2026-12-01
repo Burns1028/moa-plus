@@ -62,27 +62,30 @@ For the earlier published Project Mode, follow the [v0.1.23 installation instruc
 
 ![Coordinator directs persistent Workers; peers exchange messages and share indexed knowledge on the same native DSH runtime.](docs/media/moa-collaboration.svg)
 
-### Independent work, direct communication
+### Thin Coordinator, cognitive-execution separation
 
-Coordinator and Workers use the same native Agent Loop, with different identities, tools, and delegated permissions. `moa_dispatch` starts a specialist with a fresh context; `moa_branch` branches selected committed history. Independent Git worktrees separate parallel changes, while an explicit shared workspace lets Workers use the parent's directory.
+MoA+ separates cognition from noisy execution at the capability level rather than relying on fragile prompt nudges:
 
-`moa_message` lets agents notify peers, steer work, queue instructions, or ask a blocking question that waits for an explicit reply. `moa_observe` inspects state and selected history, or waits for progress. `moa_stop` stops execution and waits for resources to exit. Slow tools can run in the background and return their results automatically.
+- **Thin Coordinator (Control Plane)**: owns user intent, decomposition, evidence arbitration, risk control, and final delivery. When MoA+ is enabled, heavy and high-entropy execution tools (`pwsh`, `bash`, `edit`, `write`, `grep`, `read_image`, `web_search`, `web_fetch`) are intentionally withheld from the Coordinator so its context never rots under raw command logs or failed trials. Pure chat and conceptual questions still complete directly in 1 step with zero overhead.
+- **Four Orthogonal Specialist Roles (Execution Plane)**: `moa_dispatch` launches up to 20 clean-context workers in parallel using four clear roles — `Investigator` (read/inspect/web/shell evidence gathering, no file writes), `Executor` (full native tools for edits, builds, and tests), `Critic` (independent blind review and reproducible checks, no file writes), and `Researcher` (web and document lookup). `moa_branch` forks committed history for counterfactual alternatives.
+- **Zero-Friction Workspaces & Heterogeneous Compute**: `workspace` defaults to `auto` — read-only roles and non-Git directories run directly in `shared` mode, while `Executor` workers in Git repositories automatically isolate parallel edits in Git worktrees (explicit `isolated` stays strict). Assignments accept `evidence_required`, `constraints`, per-worker reasoning `effort` (`low` / `medium` / `high` via native `agent.model.select()`), and optional `model` overrides.
+- **Direct Communication & Antifragile Pivoting**: `moa_message` supports `notify` (steer/queue) and blocking `request`/`reply_to` with deadlock cycle detection; `moa_observe` inspects status/history or waits natively; `moa_stop(destroy=true)` discards polluted or obsolete branches cleanly before redirecting. Slow tools move to native background jobs and return automatically.
 
-When a Worker turn finishes, its **complete final AI message** returns automatically to its designated reporting Agent. The Coordinator can review the result, continue with that Worker, or change direction. Retained conversations and workspaces let the team continue across assignments.
+When a Worker turn finishes, its final report returns automatically to `reportTo`. Reports exceeding the inline threshold (default 6,000 chars) are automatically offloaded to the session's private `reports/` directory and delivered to the Coordinator as a bounded preview plus file pointer (**Pointer over Payload**), protecting main-context signal-to-noise ratio.
 
-### 自适应协调与可选编排
+### Antifragile coordination & optional `@` packs
 
-The default Coordinator guidance keeps simple work direct. For delegated work, the Coordinator prefers `moa_message` to reuse a suitable Worker, `moa_branch` when committed history helps a new branch, and a fresh `moa_dispatch` when clean context matters. It starts independent ready branches within native capacity, unlocks dependent work as results arrive, and uses native `moa_observe` waits when waiting is useful. When no actionable goal or unfinished concrete work exists, a brief acknowledgement or ordinary chat clarification can complete the response without ceremonial tools, memory updates, or blocking questions.
+Default Coordinator guidance trades compute for intelligence cleanly: parallel `Investigator` workers test competing hypotheses on unknown problems; verified findings feed single-owner `Executor` streams; conflicting results trigger targeted factual checks instead of averaging over disagreement; user corrections immediately invalidate stale premises.
 
 An enabled MoA+ Coordinator also offers five bundled `@` prompts: **并行攻坚** for independent slices, **多方会审** for a disputed decision, **协同探索** for tangled exploration, **迭代精修** for iterative artifact review, and **统筹推进** for a task with several collaboration phases. Type `@` and select the Chinese-named candidate by click, Enter, or Tab. The prompt expands into editable composer text; add the task and send normally. Workers and ordinary conversations do not offer these packs.
 
-These are local prompt texts using the existing tools and role presets. Native sending, file references, uploads, queue, and steer retain their usual behavior. See the [orchestration guide][orchestration] for pattern boundaries and examples.
+These are local prompt texts using the existing tools and roles. Native sending, file references, uploads, queue, and steer retain their usual behavior. See the [orchestration guide][orchestration] for pattern boundaries and examples.
 
-### Shared knowledge, independent review
+### Session-isolated memory, shared knowledge, and risk-triggered blind review
 
-The Coordinator maintains `notes.md` and `archived.md`; each inference receives one current full notes snapshot. Superseded copies stay in audit history without accumulating in model input. Coordinator and Workers contribute reusable findings through `context/index.md`, then read relevant files as needed. Isolated Workers access the same shared knowledge, so later work can build on confirmed findings without copying every execution detail into the main conversation.
-
-By default, the Coordinator decides whether a task benefits from independent acceptance and requests it when useful. Ordinary conversation can finish directly, without creating acceptance helpers or making an extra model call just to classify the task. Once requested, a Rubric Builder derives criteria from original requirements and an Outcome Verifier checks actual deliverables with native tools. Verification is bound to that task; the next task starts on demand again. See [roles and common flows][roles], the [code architecture][architecture], and the [Tool API][tools] for the full contracts.
+- **Per-session working memory (`moa_notes`)**: each MoA+ session isolates its own `notes.md`, `archived.md`, `rubrics.md`, and offloaded `reports/` under `<workspace>/.moa/sessions/<projectId>/`, preventing unrelated sessions in the same workspace from contaminating one another. The Coordinator manages its own notes exclusively through `moa_notes`, receiving one current full snapshot per inference while superseded copies retire from model input.
+- **Workspace-shared verified knowledge (`moa_context`)**: Coordinator and Workers share `context/index.md` for confirmed, cross-task reusable workspace facts with optimistic versioned writes, accessible from both shared and isolated worktrees.
+- **Risk-triggered blind verification (Epistemic Gate)**: default `completionVerification: "risk-triggered"` keeps direct chat and single clean read-only lookups at zero helper overhead. Whenever a task invokes an `Executor`, mutates workspace files, coordinates multiple workers, recovers from worker errors, or explicitly calls `moa_review`, MoA+ automatically runs a hidden Rubric Builder and an independent blind Outcome Verifier (isolated from the Coordinator's internal reasoning) against original human requirements and primary artifacts before closure. See [roles and common flows][roles], the [code architecture][architecture], and the [Tool API][tools] for the full contracts.
 
 ## See it in action
 

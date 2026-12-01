@@ -187,7 +187,7 @@ export class MoAWorkspaceManager {
   async prepare(input: {
     ownerId: string;
     sourceDirectory: string;
-    mode: "shared" | "isolated";
+    mode: "auto" | "shared" | "isolated";
     signal: AbortSignal;
   }): Promise<MoAWorkspaceRecord> {
     const { fs } = this.capabilities;
@@ -225,6 +225,15 @@ export class MoAWorkspaceManager {
         input.signal,
       );
     } catch (error) {
+      if (input.mode === "auto") {
+        input.signal.throwIfAborted();
+        return {
+          mode: "shared",
+          ownerId: input.ownerId,
+          sourceDirectory: directory,
+          directory,
+        };
+      }
       throw new Error(
         "project-mode/isolated-requires-git-repository-with-commit",
         { cause: error },
@@ -243,8 +252,17 @@ export class MoAWorkspaceManager {
         (!fs.contains(policyRoot, topTarget) ||
           !fs.contains(policyRoot, perWorktreeTarget) ||
           !fs.contains(policyRoot, gitTarget)))
-    )
+    ) {
+      if (input.mode === "auto") {
+        return {
+          mode: "shared",
+          ownerId: input.ownerId,
+          sourceDirectory: directory,
+          directory,
+        };
+      }
       throw new Error("project-mode/isolated-requires-contained-git-root");
+    }
     const sourceRoot = fs.processPath(topTarget);
     gitDirectory = fs.processPath(gitTarget);
     const subdirectory = relative(sourceRoot, directory);
@@ -343,11 +361,17 @@ export class MoAWorkspaceManager {
   ): Promise<MoAWorkspaceRecord[]> {
     const { fs } = this.capabilities;
     const { directory, policyRoot } = await this.paths(sourceDirectory, signal);
-    const common = await this.git(
-      directory,
-      ["rev-parse", "--path-format=absolute", "--git-common-dir"],
-      signal,
-    );
+    let common: string;
+    try {
+      common = await this.git(
+        directory,
+        ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        signal,
+      );
+    } catch {
+      signal.throwIfAborted();
+      return [];
+    }
     const gitTarget = await fs.resolve(common, { signal });
     if (
       this.capabilities.policy().mode !== "danger-full-access" &&

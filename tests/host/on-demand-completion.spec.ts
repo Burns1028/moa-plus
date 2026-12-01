@@ -55,7 +55,8 @@ it("activates helpers only for a bound human task and rejects later internal-onl
       meta: { cwd: f.root },
       agentOptions: { provider: "test", model: "test" },
     }));
-    await f.ctx.projectMode.setEnabled(root.id, true, 0, "enable");
+    const mode = await f.ctx.projectMode.setEnabled(root.id, true, 0, "enable");
+    const rubricFile = join(mode.paths!.notes, "..", "rubrics.md");
     const candidate = "The requested complete report. EXACT PROMISE";
     let main = 0,
       verifier = 0;
@@ -143,7 +144,7 @@ it("activates helpers only for a bound human task and rejects later internal-onl
     expect(created.filter((id) => id.startsWith("moa-verifier-"))).toHaveLength(
       1,
     );
-    expect(await readFile(join(f.root, "rubrics.md"), "utf8")).toContain(
+    expect(await readFile(rubricFile, "utf8")).toContain(
       "original requested report",
     );
     await f.ctx.projectMode.snapshot(root.id);
