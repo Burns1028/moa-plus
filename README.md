@@ -20,7 +20,22 @@ MoA+ is a **Mixture of Agents collaboration plugin for DeepSeek Harness**. It co
 
 A Coordinator keeps the goal and overall direction in view. Workers investigate, build, challenge, and review in their own conversations, remaining available for the next assignment. The team can explore different approaches, work in parallel, and carry its findings into later tasks.
 
-[Quick start](#quick-start) · [How it works](#how-it-works) · [Demo](#see-it-in-action) · [Documentation][roles]
+[Why MoA+](#why-moa) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Demo](#see-it-in-action) · [Documentation][roles]
+
+## Why MoA+
+
+Single-threaded agents hit three structural ceilings on deep debugging, multi-module exploration, and high-stakes changes that prompt tweaks alone cannot fix:
+
+1. **Context rot (Entropy Isolation)**: raw shell logs, failed trials, and sprawling search output accumulate permanently in the main thread, degrading attention and compounding token cost. MoA+ isolates noisy execution inside clean-context Workers and offloads oversized reports to disk via file pointers (**Pointer over Payload**), keeping the Coordinator's signal-to-noise ratio high.
+2. **Self-confirmation bias (Independent Blind Verification)**: writing, rationalizing, and grading inside the same context hides subtle misses. Whenever a task writes files, synthesizes multiple workers, or recovers from errors, MoA+ triggers a hidden Rubric Builder and a blind Outcome Verifier isolated from the Coordinator's reasoning chain to check primary artifacts against the original human request.
+3. **Serial latency & uniform compute (True Parallelism + Compute Allocation)**: competing hypotheses and independent slices run concurrently across up to 20 specialist workers, with per-worker reasoning `effort` (`low` / `medium` / `high`) and optional `model` routing.
+
+By design, MoA+ avoids turning simple or interactive work into heavy ceremony:
+
+- **No quality regression on simple tasks**: pure Q&A, conceptual questions, and lightweight `read`/`glob` lookups finish directly in 1 step with zero worker overhead; single clean read-only investigations skip verification. Independent verification activates only when actual risk is present.
+- **Native human-in-the-loop steering**: while Workers execute, the Coordinator stays clean and responsive to native `steer`/`queue` redirections or clean branch cancellation; every Worker capsule is also a live child conversation you can open and instruct directly, with changes observed back by the Coordinator.
+
+> **Observed 3-arm benchmarks (DeepSeek-V4.1-Flash High)**: simple direct turn `acknowledge` scored 100/100 (1s, 0 workers, 5.8k tokens); multi-cause incident analysis `analysis-incident` scored 100/100 with parallel workers + blind verification (**42% faster and 28% fewer total tokens** than single-threaded 0.2.12); high-constraint `hard-journal-ledger` scored 100/100 using fewer total tokens than a single agent.
 
 ## Quick start
 
@@ -54,7 +69,7 @@ node scripts/moa.mjs start --dir /absolute/empty-moa-runtime
 
 The compatibility command backs up the changed files before extending this checkout's dependencies. Setup prepares an isolated runtime with its own home, configuration, documents, and native backups; it leaves your personal Desktop app and `~/.dsh` profile untouched. Use an empty directory outside the checkout and reuse the same `--dir` for subsequent commands.
 
-Configure the model in native settings, create a conversation, and select **MoA+** before its first message. The first-run hint points to the MoA+ button and offers an editable example after you enable the mode. Mode identity stays fixed after starting. Use a Git workspace for isolated Workers; choose `shared` when they should work directly in the parent's directory. The [first-run guide][quickstart] covers model setup, `doctor`, and recovery; [compatibility][compatibility] covers manual setup and rollback.
+Configure the model in native settings, create a conversation, and select **MoA+** before its first message. The first-run hint points to the MoA+ button and offers an editable example after you enable the mode. Mode identity stays fixed after starting. Workspaces default to `auto`: read-only roles and non-Git directories run directly in `shared` mode, while `Executor` workers in Git repositories isolate edits in Git worktrees automatically (explicit `isolated` stays strict). The [first-run guide][quickstart] covers model setup, `doctor`, and recovery; [compatibility][compatibility] covers manual setup and rollback.
 
 For the earlier published Project Mode, follow the [v0.1.23 installation instructions](https://github.com/Burns1028/moa-plus/tree/v0.1.23#quick-start). That tag uses the Project label and the earlier three-extension runtime.
 
@@ -102,7 +117,7 @@ The demo starts with the wordmark's off/on states and theme adaptation, then ope
 ## Documentation and contribution
 
 - [Roles, lifecycle, and common flows][roles]
-- [自适应协调与可选编排][orchestration]
+- [Adaptive coordination and optional `@` packs][orchestration]
 - [Code architecture][architecture] and [Tool API][tools]
 - [First-run guide][quickstart] and [compatibility / rollback][compatibility]
 - [Verification records][verification]
