@@ -330,7 +330,7 @@ describe("First-principles antifragile MoA+ architecture", () => {
         f.ctx.agents.get(fast!.workerId)?.whenIdle(),
         f.ctx.agents.get(deep!.workerId)?.whenIdle(),
       ]);
-      await f.ctx.projectMode.snapshot(agent.id);
+      const snap = await f.ctx.projectMode.snapshot(agent.id);
       await agent.whenIdle();
 
       expect({
@@ -345,6 +345,20 @@ describe("First-principles antifragile MoA+ architecture", () => {
         deepEffort: "high",
         deepModel: "critic-model",
         keys: expect.arrayContaining([fast!.workerId, deep!.workerId]),
+      });
+      // WorkerView exposes role, workspaceMode, effort, and model for the UI
+      const fastView = snap?.workers.find((w) => w.workerId === fast!.workerId);
+      const deepView = snap?.workers.find((w) => w.workerId === deep!.workerId);
+      expect(fastView).toMatchObject({
+        role: "Investigator",
+        workspaceMode: "shared",
+        effort: "low",
+      });
+      expect(deepView).toMatchObject({
+        role: "Critic",
+        workspaceMode: "shared",
+        effort: "high",
+        model: "critic-model",
       });
     } finally {
       await f.dispose();
@@ -399,9 +413,23 @@ describe("First-principles antifragile MoA+ architecture", () => {
 
       const match = deliveredText.match(/full report saved to: ([^\]]+)/);
       expect(match?.[1]).toBeTruthy();
-      const onDisk = await readFile(match![1]!.trim(), "utf8");
+      const reportPath = match![1]!.trim();
+      const onDisk = await readFile(reportPath, "utf8");
       expect(onDisk).toBe(hugeLog);
       expect(workerId).toBeTruthy();
+      // Offloaded report is surfaced as a clickable artifact in the Worker timeline
+      const timelineIter = f.ctx.projectMode.timeline(
+        agent.id,
+        receipt.workerId,
+        10,
+        new AbortController().signal,
+      );
+      const firstPage = (await timelineIter[Symbol.asyncIterator]().next()).value;
+      expect(firstPage?.turns.at(-1)?.artifacts).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ path: reportPath, kind: "presented" }),
+        ]),
+      );
     } finally {
       await f.dispose();
     }
@@ -489,12 +517,16 @@ describe("First-principles antifragile MoA+ architecture", () => {
       await agent.whenIdle();
       expect(builders).toBe(0);
       expect(verifiers).toBe(0);
+      expect((await f.ctx.projectMode.snapshot(agent.id))?.verification).toBeUndefined();
 
       // Turn 3: dispatches an Executor -> automatic Blind Verification triggers!
       agent.followup(user("帮我修改文件 X 并验证"));
       await agent.whenIdle();
       expect(builders).toBe(1);
       expect(verifiers).toBeGreaterThanOrEqual(3);
+      expect((await f.ctx.projectMode.snapshot(agent.id))?.verification).toMatchObject({
+        phase: "passed",
+      });
     } finally {
       await f.dispose();
     }

@@ -9,15 +9,18 @@ export interface SharedProps {
     open: (target: SessionTarget) => void;
     t: Translator;
 }
+export declare function roleLabel(t: Translator, role?: string): string | undefined;
+export declare function VerificationStrip({ client, sessionId, turn, t, }: Pick<SharedProps, "client" | "t"> & {
+    sessionId: SessionId;
+    turn: number;
+}): React.JSX.Element | null;
 export declare function WorkerCapsuleList({ client, sessionId, turn, closed, segmentStartSeq, open, t, }: SharedProps & {
     sessionId: SessionId;
     turn: number;
     closed: boolean;
     segmentStartSeq?: number;
 }): React.JSX.Element | null;
-export declare function ProjectToggle({ client, sessionId, running, buttonRef, guideDescriptionId, open, t, }: SharedProps & {
+export declare function ProjectToggle({ client, sessionId, running, open, t, }: SharedProps & {
     sessionId: SessionId;
     running: boolean;
-    buttonRef?: React.Ref<HTMLButtonElement>;
-    guideDescriptionId?: string;
 }): React.JSX.Element;

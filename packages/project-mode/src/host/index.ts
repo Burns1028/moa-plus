@@ -74,6 +74,7 @@ import type {
   WorkerTimelinePage,
   WorkerParentReady,
   SessionModeView,
+  VerificationStatusView,
 } from "../shared/index.ts";
 export { Config } from "./config.ts";
 export * from "../shared/index.ts";
@@ -170,6 +171,11 @@ export default class ProjectMode extends TypertRemoteService {
       readHistory: (...args) => this.readHistory(...args),
       enqueue: (id, work) => this.enqueue(id, work),
       notify: () => this.notify(),
+      setVerification: (id, status) => {
+        if (status) this.verifications.set(id, status);
+        else this.verifications.delete(id);
+        this.notify();
+      },
       ingest: (id) => this.ingest(id),
       settledJobs: (id) => this.projectJobs.get(id) ?? Promise.resolve(),
       admitWorkerMessage: (agent, request, operationId, signal, admit) =>
@@ -195,6 +201,7 @@ export default class ProjectMode extends TypertRemoteService {
   }
   private listeners = new Set<() => void>();
   private progress = new Map<SessionId, string>();
+  private verifications = new Map<SessionId, VerificationStatusView>();
   private workerInputSnapshots = new Map<SessionId, string>();
   private coordinatorContextPolicy = new WeakSet<Agent>();
   private epoch = randomUUID();
@@ -864,9 +871,27 @@ export default class ProjectMode extends TypertRemoteService {
       signal?.throwIfAborted();
       /* Unavailable stays unknown, never fabricated idle. */
     }
-    const last = this.owner(id)
+    const owner = this.owner(id);
+    const last = owner
       ?.completions.filter((c) => c.workerId === id)
       .at(-1);
+    const descriptor = owner?.operations[`moa:agent:${id}`] as
+      | {
+          role?: string;
+          workspaceMode?: string;
+          workspace?: { mode?: string };
+          effort?: "low" | "medium" | "high";
+          model?: string;
+        }
+      | undefined;
+    const resolvedWorkspace =
+      descriptor?.workspace?.mode === "isolated" ||
+      descriptor?.workspace?.mode === "shared"
+        ? descriptor.workspace.mode
+        : descriptor?.workspaceMode === "isolated" ||
+            descriptor?.workspaceMode === "shared"
+          ? descriptor.workspaceMode
+          : undefined;
     const text =
       this.progress.get(id) ??
       (status !== "busy"
@@ -880,6 +905,14 @@ export default class ProjectMode extends TypertRemoteService {
       workerId: id,
       ...(parentSessionId ? { parentSessionId } : {}),
       name: worker.name,
+      ...(typeof descriptor?.role === "string"
+        ? { role: descriptor.role }
+        : {}),
+      ...(resolvedWorkspace ? { workspaceMode: resolvedWorkspace } : {}),
+      ...(descriptor?.effort ? { effort: descriptor.effort } : {}),
+      ...(typeof descriptor?.model === "string" && descriptor.model
+        ? { model: descriptor.model }
+        : {}),
       lifecycle: worker.lifecycle,
       status,
       availability,
@@ -942,6 +975,7 @@ export default class ProjectMode extends TypertRemoteService {
       boundary,
       waiting: this.turns.waiting.has(sessionId),
       pendingSteerCount: agent?.inbox.nextStep.length ?? 0,
+      verification: this.verifications.get(sessionId),
       streamEpoch: this.epoch,
     });
   }

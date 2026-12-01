@@ -51,6 +51,10 @@ export interface WorkerView {
   /** Actual native direct parent; older direct-child snapshots omit this field. */
   parentSessionId?: SessionId;
   name: string;
+  role?: string;
+  workspaceMode?: "shared" | "isolated";
+  effort?: "low" | "medium" | "high";
+  model?: string;
   lifecycle:
     | "provisioning"
     | "active"
@@ -155,6 +159,12 @@ export interface CoordinatorTurnView {
   pendingSteerCount: number;
   revision: number;
 }
+export interface VerificationStatusView {
+  turn: number;
+  phase: "building-rubric" | "verifying" | "passed" | "rework";
+  issuesCount?: number;
+  updatedAt: number;
+}
 /** Complete read model sent to Clients; never a second scheduling source. */
 export interface ProjectSnapshot {
   project: ProjectRecord;
@@ -162,6 +172,7 @@ export interface ProjectSnapshot {
   turnMemberships: TurnWorkerMembership[];
   closedTurnOutcomes: TurnWorkerOutcomeView[];
   coordinatorTurn: CoordinatorTurnView | null;
+  verification?: VerificationStatusView;
   streamEpoch: string;
   revision: number;
 }

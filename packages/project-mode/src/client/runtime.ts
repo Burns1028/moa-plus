@@ -31,11 +31,45 @@ export class ProjectClient {
   private modeListeners = new Set<() => void>();
   private requests = new Map<SessionId, number>();
   private stopped = false;
+  private stoppingWorkers = new Set<SessionId>();
   error: string | undefined;
   catalogState: "loading" | "ready" | "error" = "loading";
   modeVersion = 0;
   connectionVersion = 0;
   constructor(private readonly remote: TypertClientRemote["projectMode"]) {}
+  isStoppingWorker = (workerId: SessionId) =>
+    this.stoppingWorkers.has(workerId);
+  async stopWorker(
+    coordinatorSessionId: SessionId,
+    workerId: SessionId,
+  ): Promise<boolean> {
+    if (this.stopped || this.stoppingWorkers.has(workerId)) return false;
+    if (typeof this.remote.control !== "function") return false;
+    this.stoppingWorkers.add(workerId);
+    this.modeVersion++;
+    for (const l of this.modeListeners) l();
+    const controller = new AbortController();
+    try {
+      const result = await this.remote.control(
+        coordinatorSessionId,
+        { action: "interrupt", worker_id: workerId },
+        crypto.randomUUID(),
+        controller.signal,
+      );
+      if (!result.ok) {
+        this.error = result.error.message;
+        return false;
+      }
+      return true;
+    } catch (e) {
+      this.error = message(e);
+      return false;
+    } finally {
+      this.stoppingWorkers.delete(workerId);
+      this.modeVersion++;
+      for (const l of this.modeListeners) l();
+    }
+  }
   followWorkerParent(workerId: SessionId, signal: AbortSignal): RemoteStreamHandle<WorkerParentReady, never> {
     const project = this.store.projects().find(project => project.project.mode === "enabled" && project.workers.some(worker => worker.workerId === workerId && worker.lifecycle === "active"));
     if (!project) throw new Error("project-mode/not-owned");

@@ -539,6 +539,13 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
     )
       return;
     if (agent.inbox.nextStep.length) return;
+    const latestTurnStart = [...agent.session.snapshotEvents()]
+      .reverse()
+      .find((event) => event.type === "turn/start");
+    const activeTurn =
+      latestTurnStart?.type === "turn/start"
+        ? latestTurnStart.data.turn
+        : current.data.turn;
     const wake = new AbortController();
     const listener = () => { if (agent.inbox.nextStep.length) wake.abort(); };
     host.listeners.add(listener);
@@ -547,8 +554,14 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
     let stopEvidence: (() => void) | undefined;
     const capabilitySuppressions: Array<() => void> = [];
     let candidateReview: ReturnType<Helpers["freezeCandidate"]> | undefined;
+    let settledPhase: "passed" | "rework" | undefined;
     try {
       listener();
+      host.setVerification?.(agent.id, {
+        turn: activeTurn,
+        phase: "building-rubric",
+        updatedAt: Date.now(),
+      });
       let pending = running.get(agent);
       if (!helpers.has(agent) && !pending) {
         const saved = inputSchema.parse(host.record(agent.id)?.operations[sourceKey]);
@@ -564,6 +577,11 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
       control.throwIfAborted();
       await waitForTurn(pair.verifier.agent.whenIdle(), control);
       control.throwIfAborted();
+      host.setVerification?.(agent.id, {
+        turn: activeTurn,
+        phase: "verifying",
+        updatedAt: Date.now(),
+      });
       const offset = pair.verifier.agent.session.snapshotEvents().length;
       const shellKind = (name: string) => ["bash", "pwsh"].includes(name.toLowerCase());
       const successfulShell = new Set<number>();
@@ -646,13 +664,31 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
         verdict = readReviewVerdict(candidateReview.readVerdict(), lastText(pair.verifier.agent, offset));
       } catch {
         if (capabilityFailure) throw capabilityFailure;
+        settledPhase = "rework";
+        host.setVerification?.(agent.id, { turn: activeTurn, phase: "rework", updatedAt: Date.now() });
         agent.steer(msg(`Outcome verification did not pass. Verifier must call ${tools.submitReview} or return a valid JSON verdict object, directly or in exactly one fenced JSON block.`));
         return;
       }
       if (capabilityFailure && (missingVerdictGap(verdict) || verdict.runtime_blocked === true)) throw capabilityFailure;
-      if (verdict.status !== "Pass" || missingReviewEvidence(facts).length) {
+      const missingEvidence = missingReviewEvidence(facts);
+      if (verdict.status !== "Pass" || missingEvidence.length) {
         if (capabilityFailure && verdict.status === "Pass") throw capabilityFailure;
-        agent.steer(msg(`Outcome verification did not pass. ${JSON.stringify(verdict.issues.length ? verdict.issues : missingReviewEvidence(facts))}`));
+        const issues = verdict.issues.length ? verdict.issues : missingEvidence;
+        settledPhase = "rework";
+        host.setVerification?.(agent.id, {
+          turn: activeTurn,
+          phase: "rework",
+          issuesCount: issues.length,
+          updatedAt: Date.now(),
+        });
+        agent.steer(msg(`Outcome verification did not pass. ${JSON.stringify(issues)}`));
+      } else {
+        settledPhase = "passed";
+        host.setVerification?.(agent.id, {
+          turn: activeTurn,
+          phase: "passed",
+          updatedAt: Date.now(),
+        });
       }
     } catch (error) {
       signal.throwIfAborted();
@@ -662,9 +698,12 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
         // that the user's deliverable needs more work. Let the native loop report
         // it instead of directing the Coordinator into repeated self-repair.
         if (error instanceof ReviewAgentFailure) throw error;
+        settledPhase = "rework";
+        host.setVerification?.(agent.id, { turn: activeTurn, phase: "rework", updatedAt: Date.now() });
         agent.steer(msg(`Outcome verification blocked: ${String(error)}. Repeat verification against the original requirements with a current rubric.`));
       }
     } finally {
+      if (!settledPhase) host.setVerification?.(agent.id, undefined);
       candidateReview?.dispose();
       stopEvidence?.();
       for (const remove of capabilitySuppressions) remove();
@@ -673,6 +712,12 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
     }
   });
   host.ctx.on("session/event", (session, event) => {
+    if (event.type === "turn/start") {
+      if (host.record(session.id)?.project.mode === "enabled") {
+        host.setVerification?.(session.id, undefined);
+      }
+      return;
+    }
     if (event.type !== "turn/end" || event.data.reason.kind !== "completed") return;
     const owner = recordFor(session.id);
     if (!owner || owner.project.mode !== "enabled") return;

@@ -127,6 +127,7 @@ const completionSchema = z.object({
 		"refusal"
 	]),
 	lastAssistant: assistantSchema.optional(),
+	reportPath: z.string().optional(),
 	settledAt: z.number()
 });
 const nativeReceiptSchema = z.object({
@@ -2058,6 +2059,8 @@ function bindDeliveryReview(host) {
 		const riskTriggered = host.config.completionVerification === "risk-triggered" && hasTaskRiskActivity(agent, ownRecord, current.data.startTurn ?? current.data.turn);
 		if (host.config.completionVerification !== true && !riskTriggered && (!gate.success || !currentTask || gateCompleted)) return;
 		if (agent.inbox.nextStep.length) return;
+		const latestTurnStart = [...agent.session.snapshotEvents()].reverse().find((event) => event.type === "turn/start");
+		const activeTurn = latestTurnStart?.type === "turn/start" ? latestTurnStart.data.turn : current.data.turn;
 		const wake = new AbortController();
 		const listener = () => {
 			if (agent.inbox.nextStep.length) wake.abort();
@@ -2072,8 +2075,14 @@ function bindDeliveryReview(host) {
 		let stopEvidence;
 		const capabilitySuppressions = [];
 		let candidateReview;
+		let settledPhase;
 		try {
 			listener();
+			host.setVerification?.(agent.id, {
+				turn: activeTurn,
+				phase: "building-rubric",
+				updatedAt: Date.now()
+			});
 			let pending = running.get(agent);
 			if (!helpers.has(agent) && !pending) {
 				const saved = inputSchema.parse(host.record(agent.id)?.operations[sourceKey]);
@@ -2093,6 +2102,11 @@ function bindDeliveryReview(host) {
 			control.throwIfAborted();
 			await waitForTurn(pair.verifier.agent.whenIdle(), control);
 			control.throwIfAborted();
+			host.setVerification?.(agent.id, {
+				turn: activeTurn,
+				phase: "verifying",
+				updatedAt: Date.now()
+			});
 			const offset = pair.verifier.agent.session.snapshotEvents().length;
 			const shellKind = (name) => ["bash", "pwsh"].includes(name.toLowerCase());
 			const successfulShell = /* @__PURE__ */ new Set();
@@ -2171,13 +2185,35 @@ function bindDeliveryReview(host) {
 				verdict = readReviewVerdict(candidateReview.readVerdict(), lastText(pair.verifier.agent, offset));
 			} catch {
 				if (capabilityFailure) throw capabilityFailure;
+				settledPhase = "rework";
+				host.setVerification?.(agent.id, {
+					turn: activeTurn,
+					phase: "rework",
+					updatedAt: Date.now()
+				});
 				agent.steer(msg(`Outcome verification did not pass. Verifier must call ${moaToolNames.submitReview} or return a valid JSON verdict object, directly or in exactly one fenced JSON block.`));
 				return;
 			}
 			if (capabilityFailure && (missingVerdictGap(verdict) || verdict.runtime_blocked === true)) throw capabilityFailure;
-			if (verdict.status !== "Pass" || missingReviewEvidence(facts).length) {
+			const missingEvidence = missingReviewEvidence(facts);
+			if (verdict.status !== "Pass" || missingEvidence.length) {
 				if (capabilityFailure && verdict.status === "Pass") throw capabilityFailure;
-				agent.steer(msg(`Outcome verification did not pass. ${JSON.stringify(verdict.issues.length ? verdict.issues : missingReviewEvidence(facts))}`));
+				const issues = verdict.issues.length ? verdict.issues : missingEvidence;
+				settledPhase = "rework";
+				host.setVerification?.(agent.id, {
+					turn: activeTurn,
+					phase: "rework",
+					issuesCount: issues.length,
+					updatedAt: Date.now()
+				});
+				agent.steer(msg(`Outcome verification did not pass. ${JSON.stringify(issues)}`));
+			} else {
+				settledPhase = "passed";
+				host.setVerification?.(agent.id, {
+					turn: activeTurn,
+					phase: "passed",
+					updatedAt: Date.now()
+				});
 			}
 		} catch (error) {
 			signal.throwIfAborted();
@@ -2187,9 +2223,16 @@ function bindDeliveryReview(host) {
 					retire(active);
 				}
 				if (error instanceof ReviewAgentFailure) throw error;
+				settledPhase = "rework";
+				host.setVerification?.(agent.id, {
+					turn: activeTurn,
+					phase: "rework",
+					updatedAt: Date.now()
+				});
 				agent.steer(msg(`Outcome verification blocked: ${String(error)}. Repeat verification against the original requirements with a current rubric.`));
 			}
 		} finally {
+			if (!settledPhase) host.setVerification?.(agent.id, void 0);
 			candidateReview?.dispose();
 			stopEvidence?.();
 			for (const remove of capabilitySuppressions) remove();
@@ -2198,6 +2241,10 @@ function bindDeliveryReview(host) {
 		}
 	});
 	host.ctx.on("session/event", (session, event) => {
+		if (event.type === "turn/start") {
+			if (host.record(session.id)?.project.mode === "enabled") host.setVerification?.(session.id, void 0);
+			return;
+		}
 		if (event.type !== "turn/end" || event.data.reason.kind !== "completed") return;
 		const owner = recordFor(session.id);
 		if (!owner || owner.project.mode !== "enabled") return;
@@ -4256,7 +4303,7 @@ async function* followWorkerParent(host, rootId, workerId, signal) {
 }
 // src/host/project-views.ts
 /** Assemble a transport view from already-observed native and durable facts. */
-function buildProjectSnapshot({ sessionId, record: r, workers, memberIds, boundary, waiting, pendingSteerCount, streamEpoch }) {
+function buildProjectSnapshot({ sessionId, record: r, workers, memberIds, boundary, waiting, pendingSteerCount, verification, streamEpoch }) {
 	const turn = boundary?.lastTurn ?? 0;
 	const coordinatorTurn = boundary?.openTurnStartSeq !== null && boundary !== void 0 ? {
 		sessionId,
@@ -4289,6 +4336,7 @@ function buildProjectSnapshot({ sessionId, record: r, workers, memberIds, bounda
 			workerId: SessionId(o.workerId)
 		})),
 		coordinatorTurn,
+		...verification ? { verification } : {},
 		streamEpoch,
 		revision: r.project.revision
 	};
@@ -4543,6 +4591,7 @@ var CompletionOutbox = class {
 			};
 			const targetId = r.operations[`moa:agent:${workerId}`]?.reportTo ?? parentId;
 			let deliveredContent = finished.lastAssistant?.content ?? [];
+			let reportPath;
 			if (targetId === parentId && deliveredContent.length > 0) {
 				const fullText = deliveredContent.filter((b) => b.type === "text").map((b) => String(b.text)).join("\n");
 				const maxInline = this.host.config.workerReportInlineMaxChars;
@@ -4550,6 +4599,7 @@ var CompletionOutbox = class {
 					const parentAgent = this.host.ctx.agents.get(parentId);
 					const offloadedPath = parentAgent ? await writeOffloadedReport(this.host, parentAgent, r.project, `${workerId}-turn-${finished.turn}.md`, fullText, this.host.closing.signal) : void 0;
 					if (offloadedPath) {
+						reportPath = offloadedPath;
 						const headLen = Math.floor(maxInline * .65);
 						const tailLen = Math.max(400, Math.floor(maxInline * .25));
 						const preview = [
@@ -4580,9 +4630,13 @@ var CompletionOutbox = class {
 					text: `Worker ${this.host.worker(r, workerId).name} (${workerId}), turn ${finished.turn}, outcome ${finished.reason}. Completion ${id}. ${finished.lastAssistant ? `Final assistant ${finished.lastAssistant.messageId} at seq ${finished.lastAssistant.seq}:` : "No final assistant message in this turn."}`
 				}, ...deliveredContent]
 			});
+			const recordedCompletion = reportPath ? {
+				...completion,
+				reportPath
+			} : completion;
 			await this.host.update(parentId, (r) => settleContinuedOutcomes({
 				...r,
-				completions: [...r.completions, completion],
+				completions: [...r.completions, recordedCompletion],
 				deliveries: [...r.deliveries, {
 					completionId: id,
 					targetId,
@@ -5345,6 +5399,13 @@ async function readWorkerTimeline(host, parentId, workerId, limit, signal) {
 		}
 		for (const turn of turns) {
 			if (turn.outcome === null) turn.outputs = [];
+			for (const completion of record.completions ?? []) if (completion.workerId === workerId && completion.workerTurn === turn.turn && completion.reportPath) turn.artifacts.push({
+				path: completion.reportPath,
+				description: "Full offloaded report",
+				kind: "presented",
+				seq: completion.turnEndSeq,
+				time: completion.settledAt
+			});
 			const files = /* @__PURE__ */ new Map();
 			for (const artifact of turn.artifacts) {
 				const previous = files.get(artifact.path);
@@ -5903,6 +5964,11 @@ let ProjectMode = (() => {
 				readHistory: (...args) => this.readHistory(...args),
 				enqueue: (id, work) => this.enqueue(id, work),
 				notify: () => this.notify(),
+				setVerification: (id, status) => {
+					if (status) this.verifications.set(id, status);
+					else this.verifications.delete(id);
+					this.notify();
+				},
 				ingest: (id) => this.ingest(id),
 				settledJobs: (id) => this.projectJobs.get(id) ?? Promise.resolve(),
 				admitWorkerMessage: (agent, request, operationId, signal, admit) => this.workers.controlForAgent(agent, request, operationId, signal, admit),
@@ -5921,6 +5987,7 @@ let ProjectMode = (() => {
 		}
 		listeners = /* @__PURE__ */ new Set();
 		progress = /* @__PURE__ */ new Map();
+		verifications = /* @__PURE__ */ new Map();
 		workerInputSnapshots = /* @__PURE__ */ new Map();
 		coordinatorContextPolicy = /* @__PURE__ */ new WeakSet();
 		epoch = randomUUID();
@@ -6405,13 +6472,20 @@ let ProjectMode = (() => {
 			} catch {
 				signal?.throwIfAborted();
 			}
-			const last = this.owner(id)?.completions.filter((c) => c.workerId === id).at(-1);
+			const owner = this.owner(id);
+			const last = owner?.completions.filter((c) => c.workerId === id).at(-1);
+			const descriptor = owner?.operations[`moa:agent:${id}`];
+			const resolvedWorkspace = descriptor?.workspace?.mode === "isolated" || descriptor?.workspace?.mode === "shared" ? descriptor.workspace.mode : descriptor?.workspaceMode === "isolated" || descriptor?.workspaceMode === "shared" ? descriptor.workspaceMode : void 0;
 			const text = this.progress.get(id) ?? (status !== "busy" ? last?.lastAssistant?.content.filter((b) => b.type === "text").map((b) => b.text).join("") : void 0);
 			const execution = agent ? this.moa.lifecycle(agent) : void 0;
 			return {
 				workerId: id,
 				...parentSessionId ? { parentSessionId } : {},
 				name: worker.name,
+				...typeof descriptor?.role === "string" ? { role: descriptor.role } : {},
+				...resolvedWorkspace ? { workspaceMode: resolvedWorkspace } : {},
+				...descriptor?.effort ? { effort: descriptor.effort } : {},
+				...typeof descriptor?.model === "string" && descriptor.model ? { model: descriptor.model } : {},
 				lifecycle: worker.lifecycle,
 				status,
 				availability,
@@ -6448,6 +6522,7 @@ let ProjectMode = (() => {
 				boundary: agent ? this.ctx.sessionProjections.stateOf(agent.session, "turnBoundary") : void 0,
 				waiting: this.turns.waiting.has(sessionId),
 				pendingSteerCount: agent?.inbox.nextStep.length ?? 0,
+				verification: this.verifications.get(sessionId),
 				streamEpoch: this.epoch
 			});
 		}

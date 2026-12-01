@@ -218,6 +218,21 @@ export async function readWorkerTimeline(
   }
   for (const turn of turns) {
     if (turn.outcome === null) turn.outputs = [];
+    for (const completion of record.completions ?? []) {
+      if (
+        completion.workerId === workerId &&
+        completion.workerTurn === turn.turn &&
+        completion.reportPath
+      ) {
+        turn.artifacts.push({
+          path: completion.reportPath,
+          description: "Full offloaded report",
+          kind: "presented",
+          seq: completion.turnEndSeq,
+          time: completion.settledAt,
+        });
+      }
+    }
     const files = new Map<string, (typeof turn.artifacts)[number]>();
     for (const artifact of turn.artifacts) {
       const previous = files.get(artifact.path);

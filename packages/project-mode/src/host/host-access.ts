@@ -3,7 +3,14 @@ import type { Agent } from "@deepseek-ai/dsh-agent";
 import type { SessionId } from "@deepseek-ai/dsh-session";
 import type { Config } from "./config.ts";
 import type { RecordState, Worker } from "./state.ts";
-import type { WorkerView, WorkerHistoryPage, ControlWorkersRequest, ControlResult, ControlReceipt } from "../shared/index.ts";
+import type {
+  WorkerView,
+  WorkerHistoryPage,
+  ControlWorkersRequest,
+  ControlResult,
+  ControlReceipt,
+  VerificationStatusView,
+} from "../shared/index.ts";
 
 /** Dependencies shared by coordination components. Native Agent owns execution. */
 export interface HostAccess {
@@ -34,6 +41,10 @@ export interface HostAccess {
   ): Promise<WorkerHistoryPage>;
   enqueue(parentId: SessionId, work: () => Promise<void>): void;
   notify(): void;
+  setVerification?(
+    sessionId: SessionId,
+    status: VerificationStatusView | undefined,
+  ): void;
   ingest(id: SessionId): Promise<void>;
   settledJobs(parentId: SessionId): Promise<void>;
   pendingOperations(id: SessionId): number;

@@ -23,14 +23,18 @@ import {
   segmentTail,
   segmentHistoryTarget,
 } from "./tail.ts";
-import { WorkerCapsuleList, type SharedProps } from "./components.tsx";
+import {
+  ProjectToggle,
+  VerificationStrip,
+  WorkerCapsuleList,
+  type SharedProps,
+} from "./components.tsx";
 import { bindProjectBranches } from "./branch.tsx";
 import { workerReadOnly, composerMatch } from "./tree.ts";
 import { en, zh } from "./locales.ts";
 import { styles } from "./styles.ts";
 import { useSelected } from "./hooks.ts";
 import { AgentMessage } from "./agent-message.tsx";
-import { registerFirstRunGuide } from "./first-run-guide.tsx";
 export const inject = [
   "remote",
   "sessions",
@@ -95,7 +99,6 @@ function applyProjectClient(ctx: Context) {
     ),
   );
   ctx.effect(() => ctx.locale.register("project-mode", { en, zh }));
-  const GuidedProjectToggle = registerFirstRunGuide(ctx, client);
   ctx.effect(() => ctx.uiConversation.events.register(humanBoundaryDefinition));
   ctx.effect(() => ctx.uiConversation.events.register(workerTailDefinition));
   const refreshRoots = () => {
@@ -133,7 +136,10 @@ function applyProjectClient(ctx: Context) {
       ) => (
         <>
           <style>{styles}</style>
-          <GuidedProjectToggle {...p} />
+          <ProjectToggle
+            {...p}
+            running={p.useSession((session) => session.running)}
+          />
         </>
       ),
     ),
@@ -195,12 +201,22 @@ function applyProjectClient(ctx: Context) {
         return (
           <>
             {p.node.data.incoming && <AgentMessage {...p} message={p.node.data.incoming} settled={settled} opening={p.node.data.openingInput} />}
-            {selected && <WorkerCapsuleList
-              {...p}
-              turn={p.node.data.turn}
-              segmentStartSeq={p.node.data.segmentStartSeq}
-              closed={closed}
-            />}
+            {selected && (
+              <>
+                <WorkerCapsuleList
+                  {...p}
+                  turn={p.node.data.turn}
+                  segmentStartSeq={p.node.data.segmentStartSeq}
+                  closed={closed}
+                />
+                <VerificationStrip
+                  client={p.client}
+                  sessionId={p.sessionId}
+                  turn={p.node.data.turn}
+                  t={p.t}
+                />
+              </>
+            )}
           </>
         );
       },
