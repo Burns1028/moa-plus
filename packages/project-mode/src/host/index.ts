@@ -10,6 +10,7 @@ import {
   createWorkStopper,
   createSharedContextAccess,
   createCoordinatorNotesAccess,
+  createWorkspaceTool,
   createPeerMessenger,
 } from "./moa/tools.ts";
 import { applyRoleRestrictions } from "./moa/roles.ts";
@@ -151,6 +152,7 @@ export default class ProjectMode extends TypertRemoteService {
   private moaTools!: ReturnType<typeof defineTool>[];
   private contextTool!: ReturnType<typeof createSharedContextAccess>;
   private notesTool!: ReturnType<typeof createCoordinatorNotesAccess>;
+  private workspaceTool!: ReturnType<typeof createWorkspaceTool>;
   private completionAttach?: (agent: Agent) => void;
   private messageTool!: ReturnType<typeof createPeerMessenger>;
   private lifecycle!: ProjectLifecycle;
@@ -202,6 +204,7 @@ export default class ProjectMode extends TypertRemoteService {
   private listeners = new Set<() => void>();
   private progress = new Map<SessionId, string>();
   private verifications = new Map<SessionId, VerificationStatusView>();
+  private workerBusySince = new Map<SessionId, number>();
   private workerInputSnapshots = new Map<SessionId, string>();
   private coordinatorContextPolicy = new WeakSet<Agent>();
   private epoch = randomUUID();
@@ -233,6 +236,7 @@ export default class ProjectMode extends TypertRemoteService {
     ];
     this.contextTool = createSharedContextAccess(this.moa);
     this.notesTool = createCoordinatorNotesAccess(this.moa);
+    this.workspaceTool = createWorkspaceTool(this.moa);
     this.turns = new TurnCoordination(this.access);
     this.messages = createNativeMessageBroker(
       this.access,
@@ -659,7 +663,10 @@ export default class ProjectMode extends TypertRemoteService {
           if (controls)
             for (const tool of this.moaTools)
               tools.push(agent.ctx.tools.register(tool));
-          if (enabled) tools.push(agent.ctx.tools.register(this.notesTool));
+          if (enabled) {
+            tools.push(agent.ctx.tools.register(this.notesTool));
+            tools.push(agent.ctx.tools.register(this.workspaceTool));
+          }
           tools.push(agent.ctx.tools.register(this.messageTool));
           tools.push(agent.ctx.tools.register(this.contextTool));
           if (descriptor) {
@@ -879,7 +886,7 @@ export default class ProjectMode extends TypertRemoteService {
       | {
           role?: string;
           workspaceMode?: string;
-          workspace?: { mode?: string };
+          workspace?: { mode?: string; branch?: string };
           effort?: "low" | "medium" | "high";
           model?: string;
         }
@@ -892,6 +899,11 @@ export default class ProjectMode extends TypertRemoteService {
             descriptor?.workspaceMode === "shared"
           ? descriptor.workspaceMode
           : undefined;
+    const workspaceBranch =
+      descriptor?.workspace?.mode === "isolated" &&
+      typeof descriptor.workspace.branch === "string"
+        ? descriptor.workspace.branch
+        : undefined;
     const text =
       this.progress.get(id) ??
       (status !== "busy"
@@ -901,6 +913,41 @@ export default class ProjectMode extends TypertRemoteService {
             .join("")
         : undefined);
     const execution = agent ? this.moa.lifecycle(agent) : undefined;
+    const phase =
+      worker.lifecycle === "provision-failed"
+        ? "failed"
+        : worker.lifecycle === "provisioning"
+          ? "starting"
+          : execution === "Aborting"
+            ? "stopping"
+            : execution === "Waiting"
+              ? "waiting-user"
+              : availability === "unavailable"
+                ? "disconnected"
+                : status === "busy"
+                  ? "working"
+                  : last?.outcome === "aborted"
+                    ? "stopped"
+                    : last?.outcome === "error"
+                      ? "failed"
+                      : "idle";
+    const isRunningPhase =
+      phase === "working" || phase === "starting" || phase === "stopping";
+    let startedAt: number | undefined;
+    if (isRunningPhase) {
+      startedAt = this.workerBusySince.get(id);
+      if (startedAt === undefined) {
+        const lastTurnStart = agent
+          ? [...agent.session.snapshotEvents()]
+              .reverse()
+              .find((e) => e.type === "turn/start")
+          : undefined;
+        startedAt = lastTurnStart?.time ?? Date.now();
+        this.workerBusySince.set(id, startedAt);
+      }
+    } else {
+      this.workerBusySince.delete(id);
+    }
     return {
       workerId: id,
       ...(parentSessionId ? { parentSessionId } : {}),
@@ -909,33 +956,18 @@ export default class ProjectMode extends TypertRemoteService {
         ? { role: descriptor.role }
         : {}),
       ...(resolvedWorkspace ? { workspaceMode: resolvedWorkspace } : {}),
+      ...(workspaceBranch ? { workspaceBranch } : {}),
       ...(descriptor?.effort ? { effort: descriptor.effort } : {}),
       ...(typeof descriptor?.model === "string" && descriptor.model
         ? { model: descriptor.model }
         : {}),
+      ...(startedAt !== undefined ? { startedAt } : {}),
       lifecycle: worker.lifecycle,
       status,
       availability,
       queueLength,
       pendingSteerCount,
-      phase:
-        worker.lifecycle === "provision-failed"
-          ? "failed"
-          : worker.lifecycle === "provisioning"
-            ? "starting"
-            : execution === "Aborting"
-              ? "stopping"
-              : execution === "Waiting"
-                ? "waiting-user"
-            : availability === "unavailable"
-              ? "disconnected"
-              : status === "busy"
-                ? "working"
-                : last?.outcome === "aborted"
-                  ? "stopped"
-                  : last?.outcome === "error"
-                    ? "failed"
-                    : "idle",
+      phase,
       ...(text
         ? { progressText: text.slice(0, this.config.progressTextMaxChars) }
         : {}),

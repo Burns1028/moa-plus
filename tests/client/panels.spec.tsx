@@ -578,6 +578,43 @@ it("displays worker role/workspace/effort metadata and stops a running worker di
   );
 });
 
+it("shows team summary bar, worktree branch badge, and Stop all button when multiple workers run", async () => {
+  const b = await bench();
+  const control = vi.fn(async () => ({ ok: true, value: { accepted: true } }));
+  Object.assign(b.remote, { control });
+  act(() =>
+    b.client.store.accept({
+      ...snapshot(),
+      revision: 3,
+      workers: [
+        {
+          ...snapshot().workers[0],
+          role: "Executor",
+          workspaceMode: "isolated",
+          workspaceBranch: "moa/branch-a",
+          startedAt: Date.now() - 5000,
+          phase: "working",
+          status: "busy",
+        },
+        {
+          ...snapshot().workers[0],
+          workerId: sid("child-two"),
+          name: "Scout",
+          role: "Investigator",
+          startedAt: Date.now() - 3000,
+          phase: "working",
+          status: "busy",
+        },
+      ],
+    }),
+  );
+  drawTimeline(b);
+  expect(await screen.findByText("2 running · 2 total")).toBeTruthy();
+  expect(screen.getByText("moa/branch-a")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: en.stopAll }));
+  await vi.waitFor(() => expect(control).toHaveBeenCalledTimes(2));
+});
+
 it("selects workers inside one native tab, renders per-turn inputs/outputs/artifacts, loads older turns and releases streams", async () => {
   const b = await bench();
   const entry = b.slots

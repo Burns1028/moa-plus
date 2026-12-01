@@ -182,7 +182,7 @@ export function createWorkDispatcher(agents: MoAAgents) {
               type: "string",
               enum: ["auto", "shared", "isolated"],
               description:
-                "auto (default): shared for read-only roles or non-Git directories, isolated worktree for execution roles in Git repos.",
+                "auto (default): shared for read-only roles, non-Git dirs, or a single writer; isolated Git worktrees when >=2 write workers run concurrently. Pass isolated explicitly to force a worktree.",
             },
             evidence_required: {
               type: "string",
@@ -353,6 +353,46 @@ export function createCoordinatorNotesAccess(agents: MoAAgents) {
         .parse(args);
       return JSON.stringify(
         await agents.notes(exec.agent, input, exec.signal),
+      );
+    },
+  });
+}
+
+export function createWorkspaceTool(agents: MoAAgents) {
+  return defineTool({
+    name: moaToolNames.workspace,
+    description:
+      "Inspect net changes (action=diff) or safely apply changes into the main workspace (action=land) for an isolated worktree Worker without needing shell tools on the Coordinator.",
+    parameters: {
+      id: {
+        type: "string",
+        required: true,
+        description: "Worker session ID whose workspace to inspect or land",
+      },
+      action: {
+        type: "string",
+        required: true,
+        enum: ["diff", "land"],
+        description:
+          "diff returns file stat and patch against the worktree snapshot base; land applies those changes cleanly to the main workspace via 3-way git apply.",
+      },
+    },
+    output,
+    async execute(args, exec) {
+      if (!exec.agent) throw new Error("moa/agent-required");
+      const input = z
+        .object({
+          id: z.string().min(1),
+          action: z.enum(["diff", "land"]),
+        })
+        .parse(args);
+      return JSON.stringify(
+        await agents.inspectWorkspace(
+          exec.agent,
+          SessionId(input.id),
+          input.action,
+          exec.signal,
+        ),
       );
     },
   });

@@ -60,9 +60,9 @@ export declare class MoAAgents {
     private workspaceManager;
     dispatch(agent: Agent, tasks: WorkAssignment[], operationId: string, signal: AbortSignal, seed?: readonly SessionEvent[]): Promise<(import("../index.ts").ControlReceipt | import("../index.ts").WorkerView | import("../index.ts").WorkerHistoryPage)[]>;
     private startAssignments;
-    branch(agent: Agent, sourceId: SessionId, item: WorkAssignment, operationId: string, signal: AbortSignal): Promise<string | number | true | import("zod").JSONType[] | {
+    branch(agent: Agent, sourceId: SessionId, item: WorkAssignment, operationId: string, signal: AbortSignal): Promise<string | number | true | import("../index.ts").ControlReceipt | import("../index.ts").WorkerView | import("../index.ts").WorkerHistoryPage | import("zod").JSONType[] | {
         [key: string]: import("zod").JSONType;
-    } | import("../index.ts").ControlReceipt | import("../index.ts").WorkerView | import("../index.ts").WorkerHistoryPage>;
+    }>;
     private recoveryState;
     needsRecovery(record: import("../state.ts").RecordState): boolean;
     private clearWorkspace;
@@ -95,8 +95,10 @@ export declare class MoAAgents {
             name: string;
             role?: string;
             workspaceMode?: "shared" | "isolated";
+            workspaceBranch?: string;
             effort?: "low" | "medium" | "high";
             model?: string;
+            startedAt?: number;
             lifecycle: "provisioning" | "active" | "deleting" | "deleted" | "provision-failed";
             status: "busy" | "idle" | null;
             availability: "live" | "cold" | "unavailable";
@@ -117,8 +119,10 @@ export declare class MoAAgents {
             name: string;
             role?: string;
             workspaceMode?: "shared" | "isolated";
+            workspaceBranch?: string;
             effort?: "low" | "medium" | "high";
             model?: string;
+            startedAt?: number;
             lifecycle: "provisioning" | "active" | "deleting" | "deleted" | "provision-failed";
             status: "busy" | "idle" | null;
             availability: "live" | "cold" | "unavailable";
@@ -139,8 +143,10 @@ export declare class MoAAgents {
             name: string;
             role?: string;
             workspaceMode?: "shared" | "isolated";
+            workspaceBranch?: string;
             effort?: "low" | "medium" | "high";
             model?: string;
+            startedAt?: number;
             lifecycle: "provisioning" | "active" | "deleting" | "deleted" | "provision-failed";
             status: "busy" | "idle" | null;
             availability: "live" | "cold" | "unavailable";
@@ -161,8 +167,10 @@ export declare class MoAAgents {
             name: string;
             role?: string;
             workspaceMode?: "shared" | "isolated";
+            workspaceBranch?: string;
             effort?: "low" | "medium" | "high";
             model?: string;
+            startedAt?: number;
             lifecycle: "provisioning" | "active" | "deleting" | "deleted" | "provision-failed";
             status: "busy" | "idle" | null;
             availability: "live" | "cold" | "unavailable";
@@ -186,5 +194,21 @@ export declare class MoAAgents {
         version: import("@deepseek-ai/dsh-fs").FsVersion;
         operation: "create" | "update";
         content?: undefined;
+    }>;
+    inspectWorkspace(agent: Agent, workerId: SessionId, action: "diff" | "land", signal: AbortSignal): Promise<{
+        mode: "shared" | "isolated";
+        branch?: string;
+        directory: string;
+        files: string[];
+        stat: string;
+        patch: string;
+        truncated: boolean;
+    } | {
+        applied: boolean;
+        mode: "shared" | "isolated";
+        branch?: string;
+        files: string[];
+        stat: string;
+        message: string;
     }>;
 }

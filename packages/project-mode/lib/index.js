@@ -989,6 +989,7 @@ const moaToolNames = {
 	stop: "moa_stop",
 	context: "moa_context",
 	notes: "moa_notes",
+	workspace: "moa_workspace",
 	review: "moa_review",
 	jobStatus: "moa_job_status",
 	jobStop: "moa_job_stop",
@@ -2100,11 +2101,17 @@ function bindDeliveryReview(host) {
 			const testsRequired = await waitForTurn(pair.build, control);
 			await pair.publish(control);
 			control.throwIfAborted();
+			let rubricSummary;
+			try {
+				const rawRubric = (await pair.read(control)).trim();
+				if (rawRubric) rubricSummary = rawRubric.length > 800 ? `${rawRubric.slice(0, 800).trimEnd()}…` : rawRubric;
+			} catch {}
 			await waitForTurn(pair.verifier.agent.whenIdle(), control);
 			control.throwIfAborted();
 			host.setVerification?.(agent.id, {
 				turn: activeTurn,
 				phase: "verifying",
+				...rubricSummary ? { rubric: rubricSummary } : {},
 				updatedAt: Date.now()
 			});
 			const offset = pair.verifier.agent.session.snapshotEvents().length;
@@ -2204,6 +2211,8 @@ function bindDeliveryReview(host) {
 					turn: activeTurn,
 					phase: "rework",
 					issuesCount: issues.length,
+					issues: issues.slice(0, 8).map((item) => item.slice(0, 240)),
+					...rubricSummary ? { rubric: rubricSummary } : {},
 					updatedAt: Date.now()
 				});
 				agent.steer(msg(`Outcome verification did not pass. ${JSON.stringify(issues)}`));
@@ -2212,6 +2221,7 @@ function bindDeliveryReview(host) {
 				host.setVerification?.(agent.id, {
 					turn: activeTurn,
 					phase: "passed",
+					...rubricSummary ? { rubric: rubricSummary } : {},
 					updatedAt: Date.now()
 				});
 			}
@@ -2764,6 +2774,128 @@ var MoAWorkspaceManager = class {
 		await this.runRemove(directory, join(record.gitDirectory, `moa-index-${record.id}`));
 		await this.runRemove(directory, fs.processPath(marker));
 	}
+	async snapshotBaseCommit(record, signal) {
+		const found = await this.git(record.worktreeRoot, [
+			"rev-list",
+			"--reverse",
+			"--grep=^MoA workspace snapshot$",
+			"-n",
+			"1",
+			record.branch
+		], signal);
+		if (found) return found;
+		return this.git(record.worktreeRoot, ["rev-parse", "HEAD"], signal);
+	}
+	async captureWorktreePatch(record, signal) {
+		this.restore(record);
+		const baseCommit = await this.snapshotBaseCommit(record, signal);
+		const tempIndex = join(record.gitDirectory, `moa-diff-index-${randomUUID()}`);
+		const env = { GIT_INDEX_FILE: tempIndex };
+		try {
+			await this.git(record.worktreeRoot, ["read-tree", baseCommit], signal, env);
+			await this.git(record.worktreeRoot, [
+				"add",
+				"-A",
+				"--",
+				"."
+			], signal, env);
+			const stat = await this.git(record.worktreeRoot, [
+				"diff",
+				"--cached",
+				"--stat",
+				baseCommit
+			], signal, env);
+			const namesRaw = await this.git(record.worktreeRoot, [
+				"diff",
+				"--cached",
+				"--name-only",
+				baseCommit
+			], signal, env);
+			const patch = await this.git(record.worktreeRoot, [
+				"diff",
+				"--cached",
+				"--binary",
+				baseCommit
+			], signal, env);
+			return {
+				baseCommit,
+				stat,
+				files: namesRaw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean),
+				patch
+			};
+		} finally {
+			try {
+				await this.runRemove(record.worktreeRoot, tempIndex);
+			} catch {}
+		}
+	}
+	/** Inspect net changes inside a Worker's isolated worktree relative to its snapshot base. */
+	async diff(record, signal, maxPatchChars = 12e3) {
+		this.restore(record);
+		if (record.mode === "shared") return {
+			mode: "shared",
+			directory: record.directory,
+			files: [],
+			stat: "",
+			patch: "",
+			truncated: false
+		};
+		const captured = await this.captureWorktreePatch(record, signal);
+		const truncated = captured.patch.length > maxPatchChars;
+		return {
+			mode: "isolated",
+			branch: record.branch,
+			directory: record.directory,
+			files: captured.files,
+			stat: captured.stat,
+			patch: truncated ? `${captured.patch.slice(0, maxPatchChars)}\n... [patch truncated at ${maxPatchChars} chars]` : captured.patch,
+			truncated
+		};
+	}
+	/** Safely land an isolated worktree's net changes into the parent workspace via 3-way git apply. */
+	async land(record, signal) {
+		this.restore(record);
+		if (record.mode === "shared") return {
+			applied: true,
+			mode: "shared",
+			files: [],
+			stat: "",
+			message: "Worker already operates directly in the shared workspace."
+		};
+		const captured = await this.captureWorktreePatch(record, signal);
+		if (!captured.files.length || !captured.patch.trim()) return {
+			applied: false,
+			mode: "isolated",
+			branch: record.branch,
+			files: [],
+			stat: "",
+			message: "No changes to land from this isolated worktree."
+		};
+		const sourceRoot = await this.git(record.sourceDirectory, ["rev-parse", "--show-toplevel"], signal);
+		const { fs } = this.capabilities;
+		const patchPath = join(record.gitDirectory, `moa-land-${randomUUID()}.patch`);
+		const patchTarget = await fs.resolve(patchPath, { signal });
+		try {
+			await fs.writeText(patchTarget, `${captured.patch}\n`, { kind: "createIfAbsent" }, signal, this.capabilities.policy());
+			await this.git(sourceRoot, [
+				"apply",
+				"--3way",
+				fs.processPath(patchTarget)
+			], signal);
+			return {
+				applied: true,
+				mode: "isolated",
+				branch: record.branch,
+				files: captured.files,
+				stat: captured.stat,
+				message: `Landed ${captured.files.length} file(s) from ${record.branch} into ${sourceRoot}.`
+			};
+		} finally {
+			try {
+				await this.runRemove(sourceRoot, fs.processPath(patchTarget));
+			} catch {}
+		}
+	}
 };
 // src/host/moa/agents.ts
 /** Native continuation manager reserves the child and owns activation. */
@@ -2881,13 +3013,23 @@ var MoAAgents = class {
 		}
 		if (ids.length !== tasks.length) throw new Error("moa/task-replay-mismatch");
 		const manager = this.workspaceManager(agent);
+		const writersInBatch = tasks.filter((t) => !READ_ONLY_ROLES.has(t.role)).length;
+		const latestRecord = this.host.record(rootId);
+		const hasRunningWriter = (latestRecord?.workers ?? []).some((w) => {
+			if (w.lifecycle !== "active" && w.lifecycle !== "provisioning") return false;
+			const desc = latestRecord?.operations[`moa:agent:${w.id}`];
+			if (!desc || READ_ONLY_ROLES.has(desc.role)) return false;
+			const live = this.host.ctx.agents.get(SessionId(w.id));
+			return live?.status === "running" || Boolean(live?.moaHasPendingBackground) || w.lifecycle === "provisioning";
+		});
+		const concurrentWriters = writersInBatch > 1 || hasRunningWriter;
 		const results = [];
 		for (let i = 0; i < tasks.length; i++) {
 			const item = tasks[i], childId = SessionId(ids[i]);
 			const key = `moa:agent:${childId}`;
 			let descriptor = this.host.record(rootId)?.operations[key];
 			if (!descriptor) {
-				const requestedWorkspace = item.workspace ?? (READ_ONLY_ROLES.has(item.role) ? "shared" : "auto");
+				const requestedWorkspace = item.workspace === "isolated" || item.workspace === "shared" ? item.workspace : READ_ONLY_ROLES.has(item.role) ? "shared" : concurrentWriters ? "auto" : "shared";
 				descriptor = {
 					id: childId,
 					creatorId: agent.id,
@@ -3267,6 +3409,14 @@ var MoAAgents = class {
 	}
 	notes(agent, input, signal) {
 		return accessProjectNotes(this.host, agent, input, signal);
+	}
+	async inspectWorkspace(agent, workerId, action, signal) {
+		const record = this.host.requireCoordinator(agent);
+		if (this.host.worker(record, workerId).lifecycle === "deleted") throw new Error("moa/worker-not-active");
+		const desc = record.operations[`moa:agent:${workerId}`];
+		if (!desc?.workspace) throw new Error("moa/workspace-unavailable");
+		const manager = this.workspaceManager(agent);
+		return action === "diff" ? manager.diff(desc.workspace, signal) : manager.land(desc.workspace, signal);
 	}
 };
 // src/host/capsule-participation.ts
@@ -4032,7 +4182,7 @@ function createWorkDispatcher(agents) {
 							"shared",
 							"isolated"
 						],
-						description: "auto (default): shared for read-only roles or non-Git directories, isolated worktree for execution roles in Git repos."
+						description: "auto (default): shared for read-only roles, non-Git dirs, or a single writer; isolated Git worktrees when >=2 write workers run concurrently. Pass isolated explicitly to force a worktree."
 					},
 					evidence_required: {
 						type: "string",
@@ -4198,6 +4348,34 @@ function createCoordinatorNotesAccess(agents) {
 				content: z.string().optional()
 			}).parse(args);
 			return JSON.stringify(await agents.notes(exec.agent, input, exec.signal));
+		}
+	});
+}
+function createWorkspaceTool(agents) {
+	return defineTool({
+		name: moaToolNames.workspace,
+		description: "Inspect net changes (action=diff) or safely apply changes into the main workspace (action=land) for an isolated worktree Worker without needing shell tools on the Coordinator.",
+		parameters: {
+			id: {
+				type: "string",
+				required: true,
+				description: "Worker session ID whose workspace to inspect or land"
+			},
+			action: {
+				type: "string",
+				required: true,
+				enum: ["diff", "land"],
+				description: "diff returns file stat and patch against the worktree snapshot base; land applies those changes cleanly to the main workspace via 3-way git apply."
+			}
+		},
+		output,
+		async execute(args, exec) {
+			if (!exec.agent) throw new Error("moa/agent-required");
+			const input = z.object({
+				id: z.string().min(1),
+				action: z.enum(["diff", "land"])
+			}).parse(args);
+			return JSON.stringify(await agents.inspectWorkspace(exec.agent, SessionId(input.id), input.action, exec.signal));
 		}
 	});
 }
@@ -5564,7 +5742,7 @@ You intentionally do NOT hold heavy execution or noisy inspection tools so your 
 
 Trade compute for intelligence
 - Unknown territory, debugging, or open questions: launch 2–3 parallel Investigator workers testing competing hypotheses or disjoint angles in clean contexts. Never bet serially on one unverified guess.
-- Implementation or system changes: verify real state first via Investigator, then give each disjoint workstream one Executor owner with explicit requirements, verified findings, file references, required evidence, and explicit prohibitions (never kill active user GUI apps or mutate irreversible state without verified targets and approval).
+- Implementation or system changes: verify real state first via Investigator, then give each disjoint workstream one Executor owner with explicit requirements, verified findings, file references, required evidence, and explicit prohibitions (never kill active user GUI apps or mutate irreversible state without verified targets and approval). When parallel Executors work in isolated Git worktrees, use ${moaToolNames.workspace} (diff / land) to inspect changes and apply winning work cleanly into the main workspace before finalizing.
 - Prefer ${moaToolNames.message} to continue an existing worker, ${moaToolNames.branch} to test counterfactual alternatives from committed history, or ${moaToolNames.dispatch} for clean independent context. For user input mentioning existing workers, check their latest state: users may have guided them directly.
 - Use ${moaToolNames.observe}'s native wait when waiting helps; after a timeout, use observed progress to decide whether to ask about a blocker, wait, or pivot.
 
@@ -5945,6 +6123,7 @@ let ProjectMode = (() => {
 		moaTools;
 		contextTool;
 		notesTool;
+		workspaceTool;
 		completionAttach;
 		messageTool;
 		lifecycle;
@@ -5988,6 +6167,7 @@ let ProjectMode = (() => {
 		listeners = /* @__PURE__ */ new Set();
 		progress = /* @__PURE__ */ new Map();
 		verifications = /* @__PURE__ */ new Map();
+		workerBusySince = /* @__PURE__ */ new Map();
 		workerInputSnapshots = /* @__PURE__ */ new Map();
 		coordinatorContextPolicy = /* @__PURE__ */ new WeakSet();
 		epoch = randomUUID();
@@ -6012,6 +6192,7 @@ let ProjectMode = (() => {
 			];
 			this.contextTool = createSharedContextAccess(this.moa);
 			this.notesTool = createCoordinatorNotesAccess(this.moa);
+			this.workspaceTool = createWorkspaceTool(this.moa);
 			this.turns = new TurnCoordination(this.access);
 			this.messages = createNativeMessageBroker(this.access, (agent, messages, description, signal) => judgeInterrupt(this.ctx, agent, messages, {
 				kind: "request",
@@ -6285,7 +6466,10 @@ let ProjectMode = (() => {
 					const tools = [];
 					try {
 						if (controls) for (const tool of this.moaTools) tools.push(agent.ctx.tools.register(tool));
-						if (enabled) tools.push(agent.ctx.tools.register(this.notesTool));
+						if (enabled) {
+							tools.push(agent.ctx.tools.register(this.notesTool));
+							tools.push(agent.ctx.tools.register(this.workspaceTool));
+						}
 						tools.push(agent.ctx.tools.register(this.messageTool));
 						tools.push(agent.ctx.tools.register(this.contextTool));
 						if (descriptor) tools.push(applyRoleRestrictions(this.ctx, agent, descriptor.role));
@@ -6476,22 +6660,35 @@ let ProjectMode = (() => {
 			const last = owner?.completions.filter((c) => c.workerId === id).at(-1);
 			const descriptor = owner?.operations[`moa:agent:${id}`];
 			const resolvedWorkspace = descriptor?.workspace?.mode === "isolated" || descriptor?.workspace?.mode === "shared" ? descriptor.workspace.mode : descriptor?.workspaceMode === "isolated" || descriptor?.workspaceMode === "shared" ? descriptor.workspaceMode : void 0;
+			const workspaceBranch = descriptor?.workspace?.mode === "isolated" && typeof descriptor.workspace.branch === "string" ? descriptor.workspace.branch : void 0;
 			const text = this.progress.get(id) ?? (status !== "busy" ? last?.lastAssistant?.content.filter((b) => b.type === "text").map((b) => b.text).join("") : void 0);
 			const execution = agent ? this.moa.lifecycle(agent) : void 0;
+			const phase = worker.lifecycle === "provision-failed" ? "failed" : worker.lifecycle === "provisioning" ? "starting" : execution === "Aborting" ? "stopping" : execution === "Waiting" ? "waiting-user" : availability === "unavailable" ? "disconnected" : status === "busy" ? "working" : last?.outcome === "aborted" ? "stopped" : last?.outcome === "error" ? "failed" : "idle";
+			const isRunningPhase = phase === "working" || phase === "starting" || phase === "stopping";
+			let startedAt;
+			if (isRunningPhase) {
+				startedAt = this.workerBusySince.get(id);
+				if (startedAt === void 0) {
+					startedAt = (agent ? [...agent.session.snapshotEvents()].reverse().find((e) => e.type === "turn/start") : void 0)?.time ?? Date.now();
+					this.workerBusySince.set(id, startedAt);
+				}
+			} else this.workerBusySince.delete(id);
 			return {
 				workerId: id,
 				...parentSessionId ? { parentSessionId } : {},
 				name: worker.name,
 				...typeof descriptor?.role === "string" ? { role: descriptor.role } : {},
 				...resolvedWorkspace ? { workspaceMode: resolvedWorkspace } : {},
+				...workspaceBranch ? { workspaceBranch } : {},
 				...descriptor?.effort ? { effort: descriptor.effort } : {},
 				...typeof descriptor?.model === "string" && descriptor.model ? { model: descriptor.model } : {},
+				...startedAt !== void 0 ? { startedAt } : {},
 				lifecycle: worker.lifecycle,
 				status,
 				availability,
 				queueLength,
 				pendingSteerCount,
-				phase: worker.lifecycle === "provision-failed" ? "failed" : worker.lifecycle === "provisioning" ? "starting" : execution === "Aborting" ? "stopping" : execution === "Waiting" ? "waiting-user" : availability === "unavailable" ? "disconnected" : status === "busy" ? "working" : last?.outcome === "aborted" ? "stopped" : last?.outcome === "error" ? "failed" : "idle",
+				phase,
 				...text ? { progressText: text.slice(0, this.config.progressTextMaxChars) } : {},
 				updatedAt: Date.now()
 			};

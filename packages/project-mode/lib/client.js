@@ -221,6 +221,7 @@ window.__ModuleLoader__.load({
 					zod.z.literal("shared"),
 					zod.z.literal("isolated")
 				]).optional(),
+				"workspaceBranch": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
 				"effort": zod.z.union([
 					zod.z.undefined(),
 					zod.z.literal("low"),
@@ -228,6 +229,7 @@ window.__ModuleLoader__.load({
 					zod.z.literal("high")
 				]).optional(),
 				"model": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
+				"startedAt": zod.z.union([zod.z.undefined(), zod.z.number()]).optional(),
 				"lifecycle": zod.z.union([
 					zod.z.literal("provisioning"),
 					zod.z.literal("active"),
@@ -472,6 +474,8 @@ window.__ModuleLoader__.load({
 					zod.z.literal("rework")
 				]),
 				"issuesCount": zod.z.union([zod.z.undefined(), zod.z.number()]).optional(),
+				"issues": zod.z.union([zod.z.undefined(), zod.z.array(zod.z.string())]).optional(),
+				"rubric": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
 				"updatedAt": zod.z.number()
 			})]).optional(),
 			"streamEpoch": zod.z.string(),
@@ -528,6 +532,7 @@ window.__ModuleLoader__.load({
 					zod.z.literal("shared"),
 					zod.z.literal("isolated")
 				]).optional(),
+				"workspaceBranch": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
 				"effort": zod.z.union([
 					zod.z.undefined(),
 					zod.z.literal("low"),
@@ -535,6 +540,7 @@ window.__ModuleLoader__.load({
 					zod.z.literal("high")
 				]).optional(),
 				"model": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
+				"startedAt": zod.z.union([zod.z.undefined(), zod.z.number()]).optional(),
 				"lifecycle": zod.z.union([
 					zod.z.literal("provisioning"),
 					zod.z.literal("active"),
@@ -723,6 +729,7 @@ window.__ModuleLoader__.load({
 					zod.z.literal("shared"),
 					zod.z.literal("isolated")
 				]).optional(),
+				"workspaceBranch": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
 				"effort": zod.z.union([
 					zod.z.undefined(),
 					zod.z.literal("low"),
@@ -730,6 +737,7 @@ window.__ModuleLoader__.load({
 					zod.z.literal("high")
 				]).optional(),
 				"model": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
+				"startedAt": zod.z.union([zod.z.undefined(), zod.z.number()]).optional(),
 				"lifecycle": zod.z.union([
 					zod.z.literal("provisioning"),
 					zod.z.literal("active"),
@@ -1013,6 +1021,7 @@ window.__ModuleLoader__.load({
 						zod.z.literal("shared"),
 						zod.z.literal("isolated")
 					]).optional(),
+					"workspaceBranch": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
 					"effort": zod.z.union([
 						zod.z.undefined(),
 						zod.z.literal("low"),
@@ -1020,6 +1029,7 @@ window.__ModuleLoader__.load({
 						zod.z.literal("high")
 					]).optional(),
 					"model": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
+					"startedAt": zod.z.union([zod.z.undefined(), zod.z.number()]).optional(),
 					"lifecycle": zod.z.union([
 						zod.z.literal("provisioning"),
 						zod.z.literal("active"),
@@ -1264,6 +1274,8 @@ window.__ModuleLoader__.load({
 						zod.z.literal("rework")
 					]),
 					"issuesCount": zod.z.union([zod.z.undefined(), zod.z.number()]).optional(),
+					"issues": zod.z.union([zod.z.undefined(), zod.z.array(zod.z.string())]).optional(),
+					"rubric": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
 					"updatedAt": zod.z.number()
 				})]).optional(),
 				"streamEpoch": zod.z.string(),
@@ -1454,6 +1466,7 @@ window.__ModuleLoader__.load({
 					zod.z.literal("shared"),
 					zod.z.literal("isolated")
 				]).optional(),
+				"workspaceBranch": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
 				"effort": zod.z.union([
 					zod.z.undefined(),
 					zod.z.literal("low"),
@@ -1461,6 +1474,7 @@ window.__ModuleLoader__.load({
 					zod.z.literal("high")
 				]).optional(),
 				"model": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
+				"startedAt": zod.z.union([zod.z.undefined(), zod.z.number()]).optional(),
 				"lifecycle": zod.z.union([
 					zod.z.literal("provisioning"),
 					zod.z.literal("active"),
@@ -1705,6 +1719,8 @@ window.__ModuleLoader__.load({
 					zod.z.literal("rework")
 				]),
 				"issuesCount": zod.z.union([zod.z.undefined(), zod.z.number()]).optional(),
+				"issues": zod.z.union([zod.z.undefined(), zod.z.array(zod.z.string())]).optional(),
+				"rubric": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
 				"updatedAt": zod.z.number()
 			})]).optional(),
 			"streamEpoch": zod.z.string(),
@@ -1986,6 +2002,7 @@ window.__ModuleLoader__.load({
 													"type": "string",
 													"enum": ["shared", "isolated"]
 												},
+												"workspaceBranch": { "type": "string" },
 												"effort": {
 													"type": "string",
 													"enum": [
@@ -1995,6 +2012,7 @@ window.__ModuleLoader__.load({
 													]
 												},
 												"model": { "type": "string" },
+												"startedAt": { "type": "number" },
 												"lifecycle": {
 													"type": "string",
 													"enum": [
@@ -2686,6 +2704,11 @@ window.__ModuleLoader__.load({
 												]
 											},
 											"issuesCount": { "type": "number" },
+											"issues": {
+												"type": "array",
+												"items": { "type": "string" }
+											},
+											"rubric": { "type": "string" },
 											"updatedAt": { "type": "number" }
 										},
 										"required": [
@@ -2713,7 +2736,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1021,
+						"line": 1053,
 						"column": 9
 					}
 				},
@@ -2991,7 +3014,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1037,
+						"line": 1069,
 						"column": 9
 					}
 				},
@@ -3103,6 +3126,7 @@ window.__ModuleLoader__.load({
 														"type": "string",
 														"enum": ["shared", "isolated"]
 													},
+													"workspaceBranch": { "type": "string" },
 													"effort": {
 														"type": "string",
 														"enum": [
@@ -3112,6 +3136,7 @@ window.__ModuleLoader__.load({
 														]
 													},
 													"model": { "type": "string" },
+													"startedAt": { "type": "number" },
 													"lifecycle": {
 														"type": "string",
 														"enum": [
@@ -3803,6 +3828,11 @@ window.__ModuleLoader__.load({
 													]
 												},
 												"issuesCount": { "type": "number" },
+												"issues": {
+													"type": "array",
+													"items": { "type": "string" }
+												},
+												"rubric": { "type": "string" },
 												"updatedAt": { "type": "number" }
 											},
 											"required": [
@@ -3833,7 +3863,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 984,
+						"line": 1016,
 						"column": 10
 					}
 				},
@@ -3889,7 +3919,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1011,
+						"line": 1043,
 						"column": 10
 					}
 				},
@@ -4134,7 +4164,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1049,
+						"line": 1081,
 						"column": 9
 					}
 				},
@@ -4226,7 +4256,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1103,
+						"line": 1135,
 						"column": 3
 					}
 				},
@@ -4368,7 +4398,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1108,
+						"line": 1140,
 						"column": 9
 					}
 				},
@@ -4474,6 +4504,7 @@ window.__ModuleLoader__.load({
 												"type": "string",
 												"enum": ["shared", "isolated"]
 											},
+											"workspaceBranch": { "type": "string" },
 											"effort": {
 												"type": "string",
 												"enum": [
@@ -4483,6 +4514,7 @@ window.__ModuleLoader__.load({
 												]
 											},
 											"model": { "type": "string" },
+											"startedAt": { "type": "number" },
 											"lifecycle": {
 												"type": "string",
 												"enum": [
@@ -5174,6 +5206,11 @@ window.__ModuleLoader__.load({
 											]
 										},
 										"issuesCount": { "type": "number" },
+										"issues": {
+											"type": "array",
+											"items": { "type": "string" }
+										},
+										"rubric": { "type": "string" },
 										"updatedAt": { "type": "number" }
 									},
 									"required": [
@@ -5200,7 +5237,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 958,
+						"line": 990,
 						"column": 9
 					}
 				},
@@ -5617,7 +5654,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1072,
+						"line": 1104,
 						"column": 10
 					}
 				}
@@ -5711,8 +5748,10 @@ window.__ModuleLoader__.load({
 						name: w?.name ?? m.workerId,
 						...w?.role ? { role: w.role } : {},
 						...w?.workspaceMode ? { workspaceMode: w.workspaceMode } : {},
+						...w?.workspaceBranch ? { workspaceBranch: w.workspaceBranch } : {},
 						...w?.effort ? { effort: w.effort } : {},
 						...w?.model ? { model: w.model } : {},
+						...w?.startedAt !== void 0 ? { startedAt: w.startedAt } : {},
 						status: closed && outcome.status !== "continued" ? outcome.status : w.phase,
 						text: closed && outcome.status !== "continued" ? outcome.summary : w.progressText,
 						queueLength: closed && outcome.status !== "continued" ? null : w.queueLength,
@@ -6324,6 +6363,54 @@ window.__ModuleLoader__.load({
 			};
 			return (0, react.useSyncExternalStore)(subscribe, get, get);
 		}
+		const styleRefs = /* @__PURE__ */ new Map();
+		/** Mount a single deduplicated <style> node in document.head per stylesheet id. */
+		function useStylesheet(id, css) {
+			(0, react.useEffect)(() => {
+				if (typeof document === "undefined" || !document.head) return;
+				let entry = styleRefs.get(id);
+				if (!entry) {
+					const el = document.createElement("style");
+					el.dataset.moaStyle = id;
+					el.textContent = css;
+					document.head.appendChild(el);
+					entry = {
+						count: 0,
+						el
+					};
+					styleRefs.set(id, entry);
+				} else if (entry.el.textContent !== css) entry.el.textContent = css;
+				entry.count++;
+				return () => {
+					const current = styleRefs.get(id);
+					if (!current) return;
+					current.count--;
+					if (current.count <= 0) {
+						current.el.remove();
+						styleRefs.delete(id);
+					}
+				};
+			}, [id, css]);
+		}
+		function formatElapsed(ms) {
+			const totalSec = Math.max(0, Math.floor(ms / 1e3));
+			if (totalSec < 60) return `${totalSec}s`;
+			const mins = Math.floor(totalSec / 60);
+			const secs = totalSec % 60;
+			return `${mins}m ${String(secs).padStart(2, "0")}s`;
+		}
+		/** Live 1-second ticker for active Workers; returns undefined when inactive. */
+		function useElapsed(startedAt, active) {
+			const [now, setNow] = (0, react.useState)(() => Date.now());
+			(0, react.useEffect)(() => {
+				if (!active || startedAt === void 0) return;
+				setNow(Date.now());
+				const timer = window.setInterval(() => setNow(Date.now()), 1e3);
+				return () => window.clearInterval(timer);
+			}, [active, startedAt]);
+			if (!active || startedAt === void 0) return void 0;
+			return formatElapsed(now - startedAt);
+		}
 		// src/client/tree.ts
 		function projectForSession(client, id) {
 			return client.store.project(id) ?? client.store.projects().find((p) => p.workers.some((w) => w.workerId === id));
@@ -6384,6 +6471,7 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 .pm-capsule strong{min-width:0;max-width:108px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
 .pm-role-pill{flex:none;font-size:10px;line-height:14px;padding:1px 5px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover,#8882);color:var(--dsw-alias-label-secondary)}
 .pm-progress{min-width:0;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary)}
+.pm-elapsed{flex:none;font-size:11px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary)}
 .pm-capsule-stop{display:inline-flex;align-items:center;justify-content:center;width:24px;height:28px;padding:0;border-left:1px solid var(--dsw-alias-border-l4);border-radius:0;color:var(--dsw-alias-label-tertiary);flex:none}
 .pm-capsule-stop:hover{color:var(--dsw-alias-state-danger-primary,#c44)}
 .pm-capsule-stop:disabled{cursor:default;opacity:.45}
@@ -6392,6 +6480,17 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 .pm-verification{display:inline-flex;align-items:center;gap:7px;margin:6px 0 2px;padding:4px 10px;border-radius:999px;border:1px solid var(--dsw-alias-border-l4);font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
 .pm-verification[data-phase=passed]{color:var(--dsw-alias-label-tertiary)}
 .pm-verification[data-phase=rework]{border-color:var(--dsw-alias-state-warning-primary,#c87d1a);color:var(--dsw-alias-state-warning-primary,#c87d1a)}
+.pm-verification-details{margin:6px 0 2px;border:1px solid var(--dsw-alias-border-l4);border-radius:10px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);max-width:100%}
+.pm-verification-details[data-phase=passed]{color:var(--dsw-alias-label-tertiary)}
+.pm-verification-details[data-phase=rework]{border-color:var(--dsw-alias-state-warning-primary,#c87d1a);color:var(--dsw-alias-state-warning-primary,#c87d1a)}
+.pm-verification-details>summary{display:flex;align-items:center;gap:7px;list-style:none;cursor:pointer;padding:5px 10px;border-radius:10px}
+.pm-verification-details>summary::-webkit-details-marker{display:none}
+.pm-verification-details>summary:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.pm-verification-details[open]>summary .pm-agent-chevron{transform:rotate(90deg)}
+.pm-verification-body{padding:8px 12px;border-top:1px solid var(--dsw-alias-border-l4);color:var(--dsw-alias-label-primary);font-size:12px;line-height:1.55}
+.pm-verification-body h5{margin:0 0 4px;font-size:11px;font-weight:600;color:var(--dsw-alias-label-secondary)}
+.pm-verification-body ul{margin:0 0 8px;padding-left:16px}
+.pm-verification-body pre{margin:0;white-space:pre-wrap;font:inherit;color:var(--dsw-alias-label-secondary)}
 .pm-verification-dot{display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;flex:none}
 .pm-agent-message{box-sizing:border-box;width:100%;max-width:100%;min-width:0;margin:10px 0;border:1px solid var(--dsw-alias-border-l4);border-radius:10px;color:var(--dsw-alias-label-primary);font:inherit;text-align:left;overflow-wrap:anywhere}
 .pm-agent-message>summary{list-style:none;cursor:pointer;padding:10px 12px;border-radius:10px}.pm-agent-message>summary::-webkit-details-marker{display:none}.pm-agent-message>summary:hover{background:var(--dsw-alias-interactive-bg-hover)}.pm-agent-message>summary:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
@@ -6640,6 +6739,7 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 			});
 		}
 		function VerificationStrip({ client, sessionId, turn, t }) {
+			useStylesheet("moa-core", styles);
 			const verification = useSelected(client.store.subscribe, () => {
 				const status = client.store.project(sessionId)?.verification;
 				return status?.turn === turn ? status : void 0;
@@ -6647,125 +6747,167 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 			if (!verification) return null;
 			const active = verification.phase === "building-rubric" || verification.phase === "verifying";
 			const label = verification.phase === "rework" && verification.issuesCount ? t("verification.reworkCount", { count: verification.issuesCount }) : t(`verification.${verification.phase}`);
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("style", { children: styles }), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+			const icon = active ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, {
+				state: "ongoing",
+				size: 14
+			}) : verification.phase === "passed" ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("svg", {
+				width: "12",
+				height: "12",
+				viewBox: "0 0 12 12",
+				fill: "none",
+				children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("path", {
+					d: "M2.5 6.2 4.9 8.6 9.6 3.5",
+					stroke: "currentColor",
+					strokeWidth: "1.5",
+					strokeLinecap: "round",
+					strokeLinejoin: "round"
+				})
+			}) : /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("svg", {
+				width: "12",
+				height: "12",
+				viewBox: "0 0 12 12",
+				fill: "none",
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("circle", {
+					cx: "6",
+					cy: "6",
+					r: "4.5",
+					stroke: "currentColor",
+					strokeWidth: "1.4"
+				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("path", {
+					d: "M6 3.7v2.7M6 8.3h.01",
+					stroke: "currentColor",
+					strokeWidth: "1.4",
+					strokeLinecap: "round"
+				})]
+			});
+			if (!(Boolean(verification.issues?.length) || Boolean(verification.rubric))) return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 				className: "pm-verification",
 				"data-phase": verification.phase,
 				role: "status",
 				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 					className: "pm-verification-dot",
 					"aria-hidden": "true",
-					children: active ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, {
-						state: "ongoing",
-						size: 14
-					}) : verification.phase === "passed" ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("svg", {
-						width: "12",
-						height: "12",
-						viewBox: "0 0 12 12",
-						fill: "none",
-						children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("path", {
-							d: "M2.5 6.2 4.9 8.6 9.6 3.5",
-							stroke: "currentColor",
-							strokeWidth: "1.5",
-							strokeLinecap: "round",
-							strokeLinejoin: "round"
-						})
-					}) : /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("svg", {
-						width: "12",
-						height: "12",
-						viewBox: "0 0 12 12",
-						fill: "none",
-						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("circle", {
-							cx: "6",
-							cy: "6",
-							r: "4.5",
-							stroke: "currentColor",
-							strokeWidth: "1.4"
-						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("path", {
-							d: "M6 3.7v2.7M6 8.3h.01",
-							stroke: "currentColor",
-							strokeWidth: "1.4",
-							strokeLinecap: "round"
-						})]
-					})
+					children: icon
 				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: label })]
-			})] });
-		}
-		function WorkerCapsuleList({ client, sessionId, turn, closed, segmentStartSeq, open, t }) {
-			const capsules = useSelected(client.store.subscribe, () => client.store.turn(sessionId, turn, closed, segmentStartSeq));
-			useSelected(client.subscribeModes, () => client.modeVersion);
-			if (!capsules.length) return null;
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("style", { children: styles }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
-				className: "pm-capsules",
-				"aria-label": t("workers"),
-				children: capsules.map((c) => {
-					const status = t(c.status), role = roleLabel(t, c.role), workspace = c.workspaceMode ? t(`workspace.${c.workspaceMode}`) : void 0, effort = c.effort ? t(`effort.${c.effort}`) : void 0, progress = c.text?.replace(/\s+/g, " ").trim(), running = c.status === "working" || c.status === "starting" || c.status === "stopping", active = running || c.status === "waiting-user", canStop = !closed && (c.status === "working" || c.status === "starting"), stopping = client.isStoppingWorker(c.workerId);
-					const detail = active && progress ? progress : status;
-					const metaLine = [
-						role,
-						workspace,
-						effort,
-						c.model
-					].filter(Boolean).join(" · ");
-					const tooltip = [...new Set([
-						c.name,
-						metaLine,
-						status,
-						progress,
-						c.queueLength ? t("queued", { count: c.queueLength }) : void 0
-					].filter(Boolean))].join("\n");
-					return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
-						type: "button",
-						className: "pm-capsule",
-						onClick: () => open(c.address),
-						"aria-label": t("openWorker", { name: c.name }),
-						title: tooltip,
-						children: [
-							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
-								className: "pm-capsule-icon",
-								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(WorkerIcon, { workerId: c.workerId }), running && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, {
-									state: "ongoing",
-									size: 22,
-									className: "pm-capsule-running"
-								})]
-							}),
-							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("strong", { children: c.name }),
-							role && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-								className: "pm-role-pill",
-								children: role
-							}),
-							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-								className: "pm-progress",
-								children: detail
-							})
-						]
-					}), canStop && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
-						type: "button",
-						className: "pm-capsule-stop",
-						"aria-label": t("stopWorker", { name: c.name }),
-						title: t("stopWorker", { name: c.name }),
-						disabled: stopping,
-						onClick: () => {
-							client.stopWorker(sessionId, c.workerId);
-						},
-						children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("svg", {
-							width: "10",
-							height: "10",
-							viewBox: "0 0 10 10",
+			});
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("details", {
+				className: "pm-verification-details",
+				"data-phase": verification.phase,
+				open: verification.phase === "rework",
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("summary", {
+					role: "status",
+					children: [
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "pm-verification-dot",
 							"aria-hidden": "true",
-							children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("rect", {
-								x: "2",
-								y: "2",
-								width: "6",
-								height: "6",
-								rx: "1",
-								fill: "currentColor"
-							})
+							children: icon
+						}),
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: label }),
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("svg", {
+							className: "pm-agent-chevron",
+							viewBox: "0 0 16 16",
+							"aria-hidden": "true",
+							children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("path", { d: "m6 4 4 4-4 4" })
 						})
-					})] }, c.key);
+					]
+				}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+					className: "pm-verification-body",
+					children: [verification.issues && verification.issues.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("h5", { children: t("verificationIssues") }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", { children: verification.issues.map((issue, idx) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("li", { children: issue }, idx)) })] }), verification.rubric && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("h5", { children: t("verificationRubric") }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("pre", { children: verification.rubric })] })]
+				})]
+			});
+		}
+		function WorkerCapsuleItem({ c, sessionId, closed, client, open, t }) {
+			const status = t(c.status), role = roleLabel(t, c.role), workspace = c.workspaceMode ? t(`workspace.${c.workspaceMode}`) : void 0, effort = c.effort ? t(`effort.${c.effort}`) : void 0, progress = c.text?.replace(/\s+/g, " ").trim(), running = c.status === "working" || c.status === "starting" || c.status === "stopping", active = running || c.status === "waiting-user", canStop = !closed && (c.status === "working" || c.status === "starting"), stopping = client.isStoppingWorker(c.workerId);
+			const elapsed = useElapsed(c.startedAt, running && !closed);
+			const detail = active && progress ? progress : status;
+			const metaLine = [
+				role,
+				workspace,
+				c.workspaceBranch,
+				effort,
+				c.model
+			].filter(Boolean).join(" · ");
+			const tooltip = [...new Set([
+				c.name,
+				metaLine,
+				status,
+				progress,
+				c.queueLength ? t("queued", { count: c.queueLength }) : void 0
+			].filter(Boolean))].join("\n");
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+				type: "button",
+				className: "pm-capsule",
+				onClick: () => open(c.address),
+				"aria-label": t("openWorker", { name: c.name }),
+				title: tooltip,
+				children: [
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+						className: "pm-capsule-icon",
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(WorkerIcon, { workerId: c.workerId }), running && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, {
+							state: "ongoing",
+							size: 22,
+							className: "pm-capsule-running"
+						})]
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("strong", { children: c.name }),
+					role && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: "pm-role-pill",
+						children: role
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: "pm-progress",
+						children: detail
+					}),
+					elapsed && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: "pm-elapsed",
+						children: elapsed
+					})
+				]
+			}), canStop && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+				type: "button",
+				className: "pm-capsule-stop",
+				"aria-label": t("stopWorker", { name: c.name }),
+				title: t("stopWorker", { name: c.name }),
+				disabled: stopping,
+				onClick: () => {
+					client.stopWorker(sessionId, c.workerId);
+				},
+				children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("svg", {
+					width: "10",
+					height: "10",
+					viewBox: "0 0 10 10",
+					"aria-hidden": "true",
+					children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("rect", {
+						x: "2",
+						y: "2",
+						width: "6",
+						height: "6",
+						rx: "1",
+						fill: "currentColor"
+					})
 				})
 			})] });
 		}
+		function WorkerCapsuleList({ client, sessionId, turn, closed, segmentStartSeq, open, t }) {
+			useStylesheet("moa-core", styles);
+			const capsules = useSelected(client.store.subscribe, () => client.store.turn(sessionId, turn, closed, segmentStartSeq));
+			useSelected(client.subscribeModes, () => client.modeVersion);
+			if (!capsules.length) return null;
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
+				className: "pm-capsules",
+				"aria-label": t("workers"),
+				children: capsules.map((c) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)(WorkerCapsuleItem, {
+					c,
+					sessionId,
+					closed,
+					client,
+					open,
+					t
+				}, c.key))
+			});
+		}
 		function ProjectToggle({ client, sessionId, running, open, t }) {
+			useStylesheet("moa-core", styles);
 			const state = useSelected(client.subscribeModes, () => client.mode(sessionId));
 			const projectMode = useSelected(client.store.subscribe, () => {
 				const project = client.store.projects().find((p) => p.project.coordinatorSessionId === sessionId || p.workers.some((w) => w.workerId === sessionId))?.project;
@@ -6779,12 +6921,12 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 				running,
 				projectMode
 			]);
-			if (state.value?.role === "worker") return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("style", { children: styles }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+			if (state.value?.role === "worker") return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
 				type: "button",
 				className: "pm-toggle pm-parent",
 				onClick: () => state.value?.coordinatorSessionId && open(state.value.coordinatorSessionId),
 				children: t("parent")
-			})] });
+			});
 			const reason = state.value?.toggleBlockedReason;
 			if (state.value?.enabled && (state.value.modeLocked || running || projectMode === "enabled:true")) return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 				className: "pm-toggle pm-fixed",
@@ -6801,7 +6943,7 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 					className: "pm-mode-button",
 					"aria-label": t("project"),
 					"aria-pressed": state.value?.enabled ?? false,
-					title: reason ? t(`blocked.${reason}`) : state.value?.paths?.root,
+					title: reason ? t(`blocked.${reason}`) : state.value?.enabled ? state.value.paths?.root : t("toggleHint"),
 					disabled: state.busy || !state.value?.canToggle,
 					onClick: () => {
 						client.toggle(sessionId, !state.value?.enabled);
@@ -6815,7 +6957,11 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 		}
 		// src/client/panel-styles.ts
 		const panelStyles = `
-.pm-workers-panel{display:grid;grid-template-columns:minmax(128px,29%) minmax(0,1fr);height:100%;min-height:0;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px}
+.pm-workers-panel{display:grid;grid-template-columns:minmax(128px,29%) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);height:100%;min-height:0;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px}
+.pm-team-bar{grid-column:1 / -1;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 14px;border-bottom:1px solid var(--dsw-alias-border-primary,#8883);font-size:12px;color:var(--dsw-alias-label-secondary,#999)}
+.pm-team-bar button{border:0;background:transparent;padding:2px 6px;border-radius:5px;font:inherit;font-size:12px;color:var(--dsw-alias-state-danger-primary,#c44);cursor:pointer}
+.pm-team-bar button:hover{background:var(--dsw-alias-interactive-bg-hover,#8882)}
+.pm-team-bar button:disabled{opacity:.5;cursor:default}
 .pm-workers-panel *{box-sizing:border-box}
 .pm-workers-panel-empty{display:flex;align-items:center;justify-content:center;padding:24px;text-align:center}.pm-workers-panel-empty p{margin:0;max-width:28ch}
 .pm-axis-preview{margin:0;overflow-wrap:anywhere;line-height:1.6}.pm-axis-preview>summary{display:flex;align-items:flex-start;gap:6px;list-style:none;cursor:pointer}.pm-axis-preview>summary::-webkit-details-marker{display:none}.pm-axis-preview>summary:after{content:"⌄";flex:none;font-size:12px;color:var(--dsw-alias-label-secondary,#888)}
@@ -6952,6 +7098,7 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 		function WorkersPanel({ client, open, timeline, sessionId, useTabInfo, t }) {
 			const project = useSelected(client.store.subscribe, () => projectForSession(client, sessionId));
 			const generation = useSelected(client.subscribeModes, () => client.connectionVersion);
+			useStylesheet("moa-panel", panelStyles);
 			useSelected(client.subscribeModes, () => client.modeVersion);
 			const { tab } = useTabInfo();
 			const [chosen, choose] = react.useState();
@@ -7010,17 +7157,34 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 				current?.readyWhenFailed,
 				nativeReady
 			]);
-			if (!workers.length) return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+			const selectedRunning = worker?.phase === "working" || worker?.phase === "starting" || worker?.phase === "stopping";
+			const selectedElapsed = useElapsed(worker?.startedAt, Boolean(selectedRunning));
+			if (!workers.length) return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
 				className: "pm-workers-panel pm-workers-panel-empty",
-				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("style", { children: panelStyles }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+				children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
 					className: "pm-axis-empty",
 					children: t("noWorkers")
-				})]
+				})
 			});
+			const activeWorkers = workers.filter((w) => w.phase === "working" || w.phase === "starting");
+			const allStopping = activeWorkers.length > 0 && activeWorkers.every((w) => client.isStoppingWorker(w.workerId));
 			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 				className: "pm-workers-panel",
 				children: [
-					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("style", { children: panelStyles }),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: "pm-team-bar",
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: activeWorkers.length > 0 ? t("teamSummaryRunning", {
+							running: activeWorkers.length,
+							total: workers.length
+						}) : t("teamSummaryIdle", { total: workers.length }) }), activeWorkers.length >= 2 && project && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+							type: "button",
+							disabled: allStopping,
+							onClick: () => {
+								for (const w of activeWorkers) client.stopWorker(project.project.coordinatorSessionId, w.workerId);
+							},
+							children: t("stopAll")
+						})]
+					}),
 					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("nav", {
 						className: "pm-workers-list",
 						"aria-label": t("workers"),
@@ -7059,13 +7223,15 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 						children: [
 							worker && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("header", { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 								className: "pm-worker-title-group",
-								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("h3", { children: worker.name }), (worker.role || worker.workspaceMode || worker.effort || worker.model) && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("h3", { children: worker.name }), (worker.role || worker.workspaceMode || worker.workspaceBranch || worker.effort || worker.model || selectedElapsed) && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 									className: "pm-worker-meta",
 									children: [
 										worker.role && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: roleLabel(t, worker.role) }),
 										worker.workspaceMode && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: t(`workspace.${worker.workspaceMode}`) }),
+										worker.workspaceBranch && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: worker.workspaceBranch }),
 										worker.effort && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: t(`effort.${worker.effort}`) }),
-										worker.model && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: worker.model })
+										worker.model && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: worker.model }),
+										selectedElapsed && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: selectedElapsed })
 									]
 								})]
 							}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
@@ -7320,6 +7486,19 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 			return boundaries.length ? Math.min(...boundaries) : void 0;
 		}
 		// src/client/branch.tsx
+		const branchStyles = `
+.pm-project-branch{display:contents}
+.pm-project-branch [data-row-key]>span:first-child{width:16px!important}
+.pm-worker-branch>[role=treeitem]>span:first-child{width:16px!important}
+.pm-project-branch [data-row-key]>span:nth-child(2):has(>[data-slot="sidebar.session.row.leading"]:empty){display:none}
+.pm-project-branch:has([data-row-key]>span:nth-child(2)>[data-slot="sidebar.session.row.leading"]:empty)>.pm-worker-branch>[role=treeitem]>span:first-child{display:none!important}
+.pm-branch-toggle{display:flex;align-items:center;justify-content:center;width:12px;height:20px;padding:0;border:0;background:none;color:inherit;cursor:pointer;flex:none}
+.pm-branch-toggle:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px;border-radius:3px}
+.pm-worker-branch{display:flex;flex-direction:column;gap:2px;margin-top:2px}
+.pm-worker-branch .pm-worker-icon{width:16px;height:16px;display:block;flex:none}
+.pm-worker-identity{position:relative;display:inline-flex;width:16px;height:16px;flex:none}
+.pm-worker-identity .pm-worker-running{position:absolute;inset:-3px;pointer-events:none}
+`;
 		function savedExpansion(id) {
 			try {
 				const own = localStorage.getItem(`project-mode.branch:${id}`);
@@ -7330,6 +7509,7 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 		}
 		/** Add only the disclosure and children; DSH renders every row and the browser. */
 		function ProjectBranch(p) {
+			useStylesheet("moa-branch", branchStyles);
 			const archived = p.useWorkspaces((state) => state.archivedSessionIds);
 			const workers = useSelected(p.client.store.subscribe, () => (p.client.store.project(p.sessionId)?.workers ?? []).filter((w) => isVisibleWorker(w) && !archived.includes(w.workerId)).map(({ workerId, parentSessionId, name, phase }) => ({
 				workerId,
@@ -7353,76 +7533,59 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 			};
 			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 				className: "pm-project-branch",
-				children: [
-					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("style", { children: `
-        .pm-project-branch{display:contents}
-        .pm-project-branch [data-row-key]>span:first-child{width:16px!important}
-        .pm-worker-branch>[role=treeitem]>span:first-child{width:16px!important}
-        .pm-project-branch [data-row-key]>span:nth-child(2):has(>[data-slot="sidebar.session.row.leading"]:empty){display:none}
-        .pm-project-branch:has([data-row-key]>span:nth-child(2)>[data-slot="sidebar.session.row.leading"]:empty)>.pm-worker-branch>[role=treeitem]>span:first-child{display:none!important}
-
-        .pm-branch-toggle{display:flex;align-items:center;justify-content:center;width:12px;height:20px;padding:0;border:0;background:none;color:inherit;cursor:pointer;flex:none}
-        .pm-branch-toggle:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px;border-radius:3px}
-        .pm-worker-branch{display:flex;flex-direction:column;gap:2px;margin-top:2px}
-        .pm-worker-branch .pm-worker-icon{width:16px;height:16px;display:block;flex:none}
-        .pm-worker-identity{position:relative;display:inline-flex;width:16px;height:16px;flex:none}
-        .pm-worker-identity .pm-worker-running{position:absolute;inset:-3px;pointer-events:none}
-      ` }),
-					p.renderRow(/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
-						type: "button",
-						className: "pm-branch-toggle",
-						"aria-label": p.t(expanded ? "collapse" : "expand", { name: p.t("workers") }),
-						"aria-expanded": expanded,
-						"aria-controls": groupId,
-						onClick: (event) => {
-							event.stopPropagation();
-							toggle();
-						},
-						onDoubleClick: (event) => event.stopPropagation(),
-						onKeyDown: (event) => event.stopPropagation(),
-						children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("svg", {
-							width: "10",
-							height: "10",
-							viewBox: "0 0 10 10",
-							"aria-hidden": "true",
-							focusable: "false",
-							style: { transform: expanded ? "rotate(90deg)" : void 0 },
-							children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("path", {
-								d: "m3.5 2 3 3-3 3",
-								fill: "none",
-								stroke: "currentColor",
-								strokeWidth: "1.4",
-								strokeLinecap: "round",
-								strokeLinejoin: "round"
-							})
+				children: [p.renderRow(/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+					type: "button",
+					className: "pm-branch-toggle",
+					"aria-label": p.t(expanded ? "collapse" : "expand", { name: p.t("workers") }),
+					"aria-expanded": expanded,
+					"aria-controls": groupId,
+					onClick: (event) => {
+						event.stopPropagation();
+						toggle();
+					},
+					onDoubleClick: (event) => event.stopPropagation(),
+					onKeyDown: (event) => event.stopPropagation(),
+					children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("svg", {
+						width: "10",
+						height: "10",
+						viewBox: "0 0 10 10",
+						"aria-hidden": "true",
+						focusable: "false",
+						style: { transform: expanded ? "rotate(90deg)" : void 0 },
+						children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("path", {
+							d: "m3.5 2 3 3-3 3",
+							fill: "none",
+							stroke: "currentColor",
+							strokeWidth: "1.4",
+							strokeLinecap: "round",
+							strokeLinejoin: "round"
 						})
-					})),
-					expanded && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-						className: "pm-worker-branch",
-						role: "group",
-						id: groupId,
-						"aria-label": p.t("workers"),
-						children: workers.map((w) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)(react.Fragment, { children: p.renderChild({
-							sessionId: w.workerId,
-							title: w.name,
-							icon: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
-								className: "pm-worker-identity",
-								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(WorkerIcon, { workerId: w.workerId }), (w.phase === "working" || w.phase === "starting" || w.phase === "stopping") && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, {
-									state: "ongoing",
-									size: 22,
-									className: "pm-worker-running"
-								})]
-							}),
-							trailing: p.t(w.phase),
-							selected: p.currentSessionId === w.workerId,
-							onOpen: () => p.open({
-								parentSessionId: w.parentSessionId ?? p.sessionId,
-								childSessionId: w.workerId,
-								mode: "continuable"
-							})
-						}) }, w.workerId))
 					})
-				]
+				})), expanded && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+					className: "pm-worker-branch",
+					role: "group",
+					id: groupId,
+					"aria-label": p.t("workers"),
+					children: workers.map((w) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)(react.Fragment, { children: p.renderChild({
+						sessionId: w.workerId,
+						title: w.name,
+						icon: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+							className: "pm-worker-identity",
+							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(WorkerIcon, { workerId: w.workerId }), (w.phase === "working" || w.phase === "starting" || w.phase === "stopping") && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, {
+								state: "ongoing",
+								size: 22,
+								className: "pm-worker-running"
+							})]
+						}),
+						trailing: p.t(w.phase),
+						selected: p.currentSessionId === w.workerId,
+						onOpen: () => p.open({
+							parentSessionId: w.parentSessionId ?? p.sessionId,
+							childSessionId: w.workerId,
+							mode: "continuable"
+						})
+					}) }, w.workerId))
+				})]
 			});
 		}
 		/** Capture immutable routing facts; a selector never reads an external store. */
@@ -7462,7 +7625,13 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 			openConversation: "Open conversation ↗",
 			stopWorker: "Stop {name}",
 			stopAction: "Stop",
+			stopAll: "Stop all",
 			stoppingAction: "Stopping…",
+			teamSummaryRunning: "{running} running · {total} total",
+			teamSummaryIdle: "{total} workers",
+			toggleHint: "Enable MoA+ multi-agent mode (upgrade any idle conversation)",
+			verificationIssues: "Gaps found",
+			verificationRubric: "Checklist",
 			loadingTimeline: "Loading timeline…",
 			timelineTurn: "Turn {turn}",
 			timelineInputs: "Input",
@@ -7546,7 +7715,13 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 			openConversation: "打开对话 ↗",
 			stopWorker: "中止 {name}",
 			stopAction: "中止",
+			stopAll: "全部中止",
 			stoppingAction: "正在中止…",
+			teamSummaryRunning: "{running} 运行中 · 共 {total} 个",
+			teamSummaryIdle: "共 {total} 个子智能体",
+			toggleHint: "开启 MoA+ 多智能体模式（空闲时可随时升级当前会话）",
+			verificationIssues: "发现缺口",
+			verificationRubric: "验收标准",
 			loadingTimeline: "正在加载工作轴…",
 			timelineTurn: "第 {turn} 轮",
 			timelineInputs: "输入",
@@ -7653,6 +7828,7 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 		}
 		/** Internal correspondence belongs to the native process, not a user bubble. */
 		function AgentMessage({ message, client, t, settled = false, opening = false }) {
+			useStylesheet("moa-core", styles);
 			const [expanded, setExpanded] = react.useState(opening);
 			const disclosure = react.useRef(null);
 			const previewId = react.useId();
@@ -7695,7 +7871,7 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 			const preview = react.useMemo(() => (0, _deepseek_ai_dsh_client_ui_primitives.extractMarkdownPlainText)(visibleText).replace(/\s+/g, " ").trim().slice(0, 240), [visibleText]);
 			const sender = t("messageFrom", { name });
 			const kind = source.kind === "project-mode-result" ? "agentReport" : source.kind === "project-mode-assignment" ? "agentAssignment" : typeof source.replyTo === "string" ? "agentReply" : typeof source.requestId === "string" ? "agentRequest" : "agentMessage";
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("style", { children: styles }), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("details", {
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("details", {
 				ref: disclosure,
 				className: "pm-agent-message",
 				"data-moa-message": true,
@@ -7749,7 +7925,7 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 						children: t("emptyReply")
 					})
 				})]
-			})] });
+			});
 		}
 		// src/client/index.tsx
 		const inject = [
@@ -7825,10 +8001,10 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 				order: 5,
 				locale: "project-mode",
 				inject: shared
-			}, (p) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("style", { children: styles }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(ProjectToggle, {
+			}, (p) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)(ProjectToggle, {
 				...p,
 				running: p.useSession((session) => session.running)
-			})] })));
+			})));
 			ctx.slots.inject("conversation.chat.node", () => ctx.slots.register({
 				name: "conversation.chat.node",
 				key: "project-mode-workers-tail",
@@ -7909,15 +8085,11 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 						inject: shared
 					}, (p) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 						className: "pm-readonly",
-						children: [
-							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("style", { children: styles }),
-							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", { children: p.t(p.matched.reason === "deleted" ? "readonlyDeleted" : "readonlyDisabled") }),
-							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
-								type: "button",
-								onClick: () => p.open(p.matched.parent),
-								children: p.t("parent")
-							})
-						]
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", { children: p.t(p.matched.reason === "deleted" ? "readonlyDeleted" : "readonlyDisabled") }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+							type: "button",
+							onClick: () => p.open(p.matched.parent),
+							children: p.t("parent")
+						})]
 					}));
 				};
 				reconcile();

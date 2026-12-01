@@ -51,6 +51,7 @@ export default class ProjectMode extends TypertRemoteService {
     private moaTools;
     private contextTool;
     private notesTool;
+    private workspaceTool;
     private completionAttach?;
     private messageTool;
     private lifecycle;
@@ -65,6 +66,7 @@ export default class ProjectMode extends TypertRemoteService {
     private listeners;
     private progress;
     private verifications;
+    private workerBusySince;
     private workerInputSnapshots;
     private coordinatorContextPolicy;
     private epoch;

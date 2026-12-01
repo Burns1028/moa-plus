@@ -7,8 +7,10 @@ export interface WorkerCapsule {
     name: string;
     role?: string;
     workspaceMode?: "shared" | "isolated";
+    workspaceBranch?: string;
     effort?: "low" | "medium" | "high";
     model?: string;
+    startedAt?: number;
     status: WorkerView["phase"] | "completed" | "deleted" | "continued";
     text?: string;
     queueLength: number | null;

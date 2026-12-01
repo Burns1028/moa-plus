@@ -1,5 +1,5 @@
 import { expect, it, describe } from "vitest";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { SessionId } from "@deepseek-ai/dsh-session";
 import {
@@ -527,6 +527,126 @@ describe("First-principles antifragile MoA+ architecture", () => {
       expect((await f.ctx.projectMode.snapshot(agent.id))?.verification).toMatchObject({
         phase: "passed",
       });
+    } finally {
+      await f.dispose();
+    }
+  });
+
+  it("uses shared workspace for a single Executor and isolates >=2 concurrent Executors with moa_workspace diff/land", async () => {
+    const f = await fixture();
+    const { execFileSync } = await import("node:child_process");
+    try {
+      execFileSync("git", ["init", "-q"], { cwd: f.root });
+      execFileSync("git", ["config", "user.name", "Test"], { cwd: f.root });
+      execFileSync("git", ["config", "user.email", "test@local"], { cwd: f.root });
+      await writeFile(join(f.root, "app.txt"), "initial\n");
+      execFileSync("git", ["add", "app.txt"], { cwd: f.root });
+      execFileSync("git", ["commit", "-q", "-m", "init"], { cwd: f.root });
+
+      const { agent } = await f.ctx.agents.create({
+        sessionId: SessionId("smart-worktree"),
+        meta: { cwd: f.root },
+        agentOptions: { provider: "test", model: "test" },
+      });
+      await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
+      f.adapter.handler = () => response("done");
+
+      const controls: MoAAgents = (f.ctx.projectMode as any).moa;
+      // 1. Single Executor with auto -> shared (zero merge friction)
+      const [solo] = await controls.dispatch(
+        agent,
+        [{ name: "solo-exec", task: "Single edit", role: "Executor" }],
+        "solo-auto",
+        new AbortController().signal,
+      );
+      await f.ctx.agents.get(solo!.workerId)?.whenIdle();
+      expect(controls.descriptor(solo!.workerId)?.workspace?.mode).toBe("shared");
+
+      // 2. Two concurrent Executors with auto -> isolated Git worktrees
+      const [execA, execB] = await controls.dispatch(
+        agent,
+        [
+          { name: "exec-a", task: "Branch A", role: "Executor" },
+          { name: "exec-b", task: "Branch B", role: "Executor" },
+        ],
+        "parallel-auto",
+        new AbortController().signal,
+      );
+      await Promise.all([
+        f.ctx.agents.get(execA!.workerId)?.whenIdle(),
+        f.ctx.agents.get(execB!.workerId)?.whenIdle(),
+      ]);
+      const descA = controls.descriptor(execA!.workerId);
+      const descB = controls.descriptor(execB!.workerId);
+      expect(descA?.workspace?.mode).toBe("isolated");
+      expect(descB?.workspace?.mode).toBe("isolated");
+      const snap = await f.ctx.projectMode.snapshot(agent.id);
+      const viewA = snap?.workers.find((w) => w.workerId === execA!.workerId);
+      expect(viewA?.workspaceBranch).toMatch(/^moa\//);
+
+      // Write an edit inside execA's isolated worktree, inspect diff, then land into main workspace
+      await writeFile(join(descA!.workspace!.directory, "app.txt"), "initial\nfrom-exec-a\n");
+      const diffRes = await controls.inspectWorkspace(
+        agent,
+        execA!.workerId,
+        "diff",
+        new AbortController().signal,
+      );
+      expect(diffRes.mode).toBe("isolated");
+      expect(diffRes.files).toContain("app.txt");
+      expect(diffRes.patch).toContain("+from-exec-a");
+
+      const landRes = await controls.inspectWorkspace(
+        agent,
+        execA!.workerId,
+        "land",
+        new AbortController().signal,
+      );
+      expect(landRes.applied).toBe(true);
+      expect(await readFile(join(f.root, "app.txt"), "utf8")).toBe(
+        "initial\nfrom-exec-a\n",
+      );
+    } finally {
+      await f.dispose();
+    }
+  });
+
+  it("supports mid-conversation escalation from an ordinary session to MoA+ while idle", async () => {
+    const f = await fixture();
+    try {
+      const { agent } = await f.ctx.agents.create({
+        sessionId: SessionId("mid-chat-escalate"),
+        meta: { cwd: f.root },
+        agentOptions: { provider: "test", model: "test" },
+      });
+      f.adapter.handler = (req) => {
+        if (String(req.sessionId) === agent.id) return response("Ordinary turn 1 done.");
+        return response("Escalated worker finding.");
+      };
+      // Turn 1 as an ordinary single Agent
+      agent.followup(user("Hello in ordinary mode"));
+      await agent.whenIdle();
+      expect(f.ctx.projectMode.mode(agent.id)).toMatchObject({
+        role: "ordinary",
+        enabled: false,
+        canToggle: true,
+      });
+
+      // Upgrade mid-conversation while idle -> becomes locked MoA+ Coordinator with full moa_* tools
+      const upgraded = await f.ctx.projectMode.setEnabled(
+        agent.id,
+        true,
+        0,
+        "escalate-mid-chat",
+      );
+      expect(upgraded).toMatchObject({
+        role: "coordinator",
+        enabled: true,
+        modeLocked: true,
+      });
+      expect(f.ctx.tools.get("moa_dispatch", agent)).toBeDefined();
+      expect(f.ctx.tools.get("moa_workspace", agent)).toBeDefined();
+      expect(f.ctx.tools.get("moa_notes", agent)).toBeDefined();
     } finally {
       await f.dispose();
     }

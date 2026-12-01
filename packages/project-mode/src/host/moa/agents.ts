@@ -264,6 +264,29 @@ export class MoAAgents {
     if (ids.length !== tasks.length)
       throw new Error("moa/task-replay-mismatch");
     const manager = this.workspaceManager(agent);
+    // Smart auto-isolation: isolate write workers in Git worktrees only when
+    // concurrent writers could collide (>= 2 write workers in this batch or an
+    // existing running write worker). A single writer operates cleanly in the
+    // shared workspace with zero merge friction; explicit "isolated" stays strict.
+    const writersInBatch = tasks.filter(
+      (t) => !READ_ONLY_ROLES.has(t.role),
+    ).length;
+    const latestRecord = this.host.record(rootId);
+    const hasRunningWriter = (latestRecord?.workers ?? []).some((w) => {
+      if (w.lifecycle !== "active" && w.lifecycle !== "provisioning")
+        return false;
+      const desc = latestRecord?.operations[`moa:agent:${w.id}`] as
+        | AgentDescriptor
+        | undefined;
+      if (!desc || READ_ONLY_ROLES.has(desc.role)) return false;
+      const live = this.host.ctx.agents.get(SessionId(w.id));
+      return (
+        live?.status === "running" ||
+        Boolean(live?.moaHasPendingBackground) ||
+        w.lifecycle === "provisioning"
+      );
+    });
+    const concurrentWriters = writersInBatch > 1 || hasRunningWriter;
     const results = [];
     for (let i = 0; i < tasks.length; i++) {
       const item = tasks[i],
@@ -274,8 +297,13 @@ export class MoAAgents {
         | undefined;
       if (!descriptor) {
         const requestedWorkspace =
-          item.workspace ??
-          (READ_ONLY_ROLES.has(item.role) ? "shared" : "auto");
+          item.workspace === "isolated" || item.workspace === "shared"
+            ? item.workspace
+            : READ_ONLY_ROLES.has(item.role)
+              ? "shared"
+              : concurrentWriters
+                ? "auto"
+                : "shared";
         descriptor = {
           id: childId,
           creatorId: agent.id,
@@ -843,5 +871,25 @@ export class MoAAgents {
   }
   notes(agent: Agent, input: ProjectNotesInput, signal: AbortSignal) {
     return accessProjectNotes(this.host, agent, input, signal);
+  }
+  async inspectWorkspace(
+    agent: Agent,
+    workerId: SessionId,
+    action: "diff" | "land",
+    signal: AbortSignal,
+  ) {
+    const record = this.host.requireCoordinator(agent);
+    const worker = this.host.worker(record, workerId);
+    if (worker.lifecycle === "deleted")
+      throw new Error("moa/worker-not-active");
+    const desc = record.operations[`moa:agent:${workerId}`] as unknown as
+      | AgentDescriptor
+      | undefined;
+    if (!desc?.workspace)
+      throw new Error("moa/workspace-unavailable");
+    const manager = this.workspaceManager(agent);
+    return action === "diff"
+      ? manager.diff(desc.workspace, signal)
+      : manager.land(desc.workspace, signal);
   }
 }

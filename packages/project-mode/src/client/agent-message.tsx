@@ -7,7 +7,7 @@ import {
 import type { ContentBlock } from "@deepseek-ai/dsh-llm/types";
 import type { SharedProps } from "./components.tsx";
 import type { IncomingAgentMessage } from "./tail.ts";
-import { useSelected } from "./hooks.ts";
+import { useSelected, useStylesheet } from "./hooks.ts";
 import { styles } from "./styles.ts";
 import { WorkerIcon } from "./worker-icon.tsx";
 
@@ -69,6 +69,7 @@ export function AgentMessage({
   settled?: boolean;
   opening?: boolean;
 }) {
+  useStylesheet("moa-core", styles);
   const [expanded, setExpanded] = React.useState(opening);
   const disclosure = React.useRef<HTMLDetailsElement>(null);
   const previewId = React.useId();
@@ -135,8 +136,6 @@ export function AgentMessage({
             ? "agentRequest"
             : "agentMessage";
   return (
-    <>
-      <style>{styles}</style>
       <details
         ref={disclosure}
         className="pm-agent-message"
@@ -204,6 +203,5 @@ export function AgentMessage({
           </div>
         )}
       </details>
-    </>
   );
 }
