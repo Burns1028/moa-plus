@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0 — 2026-12-01
+
+- Separate cognition from high-entropy execution via a **Thin Coordinator** capability boundary (`thinCoordinator: true` by default): withhold `pwsh`, `bash`, `edit`, `write`, `grep`, `read_image`, `web_search`, and `web_fetch` from the Coordinator while preserving 1-step zero-overhead direct chat and lightweight `read`/`glob`.
+- Introduce four orthogonal model-facing specialist roles (`Investigator`, `Executor`, `Critic`, `Researcher`) across `moa_dispatch`, `moa_branch`, and the five Chinese `@` orchestration packs, while keeping runtime acceptance of legacy role labels.
+- Default `workspace` to `auto`: read-only roles and non-Git directories run cleanly in `shared` mode without failing, while `Executor` workers in Git repositories isolate parallel edits in Git worktrees (explicit `isolated` stays strict).
+- Add per-worker `evidence_required`, `constraints`, `effort` (`low`/`medium`/`high`, routed via native `agent.model.select()` on DSH 0.2.2-rc.1+ with legacy fallback), and optional `model` overrides.
+- Isolate per-session working memory (`notes.md`, `archived.md`, `rubrics.md`, and offloaded `reports/`) under `<workspace>/.moa/sessions/<projectId>/` with a dedicated Coordinator-only `moa_notes` tool, eliminating cross-session contamination while keeping `workspace/context/index.md` shared for verified knowledge.
+- Add **Pointer-over-Payload** automatic offloading for oversized Worker final reports (default > 6,000 chars) to protect Coordinator context purity.
+- Upgrade default `completionVerification` to `"risk-triggered"`: zero overhead for direct chat and single clean read-only lookups; automatically triggers independent Rubric Builder + blind Outcome Verifier for `Executor` work, workspace mutations, multi-worker synthesis, error recovery, or explicit `moa_review`.
+- Add `--suite antifragile` and behavioral telemetry (`delegationRate`, `meanWorkers`, `verificationRate`) to `evals/moa-vs-single`.
+
 ## 0.2.12 — 2026-11-24
 
 - Prevent a Worker’s final answer from reaching the Coordinator twice when a new step starts before the delivery receipt finishes saving.
