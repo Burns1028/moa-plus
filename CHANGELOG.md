@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.1 — 2026-12-01
+
+- Surface Worker `role`, `workspaceMode`, `effort`, and `model` metadata in `WorkerView`, capsules, and `WorkersPanel`, along with live running indicators (`StateDot`) on active capsules.
+- Add real-time `VerificationStrip` status (`building-rubric`, `verifying`, `rework`, `passed`) fed by `ProjectSnapshot.verification` so risk-triggered blind verification is transparent instead of a silent wait.
+- Upgrade capsules and `WorkersPanel` with direct single-worker `Stop` controls via the existing native `control` (`interrupt`) RPC, and surface Pointer-over-Payload offloaded reports as native clickable file artifacts in the Worker timeline.
+- Switch `Workers` panel auto-open to progressive disclosure (opens once only after a visible Worker exists, keeping blank and direct-reply sessions uncluttered).
+- Remove the 242-line `first-run-guide.tsx` typewriter onboarding popover, remove 45+ unused legacy sidebar locale keys, unify Chinese terminology (`主协调器` / `子智能体` / `返回主会话`), and replace the PNG wordmark `clip-path` hack with an inline vector SVG — cutting `lib/client.js` gzip size from 95.8 kB to 48.7 kB and dropping the `react-dom` client dependency.
+- Rewrite `README.md` and `README.zh.md` cleanly from first principles.
+
 ## 0.3.0 — 2026-12-01
 
 - Separate cognition from high-entropy execution via a **Thin Coordinator** capability boundary (`thinCoordinator: true` by default): withhold `pwsh`, `bash`, `edit`, `write`, `grep`, `read_image`, `web_search`, and `web_fetch` from the Coordinator while preserving 1-step zero-overhead direct chat and lightweight `read`/`glob`.
