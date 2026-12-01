@@ -133,7 +133,7 @@ it("continues optional shell failures with native file evidence, scopes each una
         if (verifierRequests === 2) return parallelCalls("pwsh", "pwsh", "bash");
         expect(request.tools?.map(tool => tool.name)).not.toContain("pwsh");
         expect(request.tools?.map(tool => tool.name)).not.toContain("bash");
-        expect(f.ctx.tools.get("pwsh", agent)).toBeDefined();
+        expect(f.ctx.tools.get("pwsh")).toBeDefined();
         expect(f.ctx.tools.get("bash", agent)).toBeUndefined();
         if (verifierRequests === 3) return call("moa_read_delivery");
         if (verifierRequests === 4) return call("read", { file_path: join(f.root, "artifact.txt") });

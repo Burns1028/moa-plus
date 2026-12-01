@@ -20,7 +20,7 @@ Coordinator 把握目标与全局方向；Workers 在各自的会话中调查、
 
 ## 快速开始
 
-本页说明 **[MoA+ v0.2.12 稳定版](https://github.com/Burns1028/moa-plus/releases/tag/v0.2.12)**。
+本页说明 **[MoA+ v0.3.0 稳定版](https://github.com/Burns1028/moa-plus/releases/tag/v0.3.0)**。
 
 本版使用经过审查的 **DSH 0.2.1-rc.3** 与
 **DSH 0.2.2-rc.1 / DSH Next 2.0.22-next** 兼容配置。rc.3 清单扩展了
@@ -32,12 +32,12 @@ Coordinator 把握目标与全局方向；Workers 在各自的会话中调查、
 
 更新后的 rc.2 Desktop Next 配置支持 Windows 受保护 Worker 使用原生非持久 PowerShell，以及已安装的 Bash。Coordinator 原子更新现有记录时，保护持续生效，进程必须由原生 Windows Job 管理。持久终端和未适配生命周期的进程提供者仍拒绝受保护调用。rc.3 配置仍需 macOS Seatbelt 或 Linux bubblewrap，尚未加入这项 Windows 扩展。支持的策略与文件范围见[后端要求][compatibility]。
 
-下方命令安装 `v0.2.12`，并准备同一版本的兼容运行时。
+下方命令安装 `v0.3.0`，并准备同一版本的兼容运行时。
 
 克隆项目，准备独立的 Web 运行环境：
 
 ```sh
-git clone --branch v0.2.12 --single-branch https://github.com/Burns1028/moa-plus.git
+git clone --branch v0.3.0 --single-branch https://github.com/Burns1028/moa-plus.git
 cd moa-plus
 npm ci
 node scripts/apply-native-compat.mjs --dry-run
@@ -57,27 +57,30 @@ node scripts/moa.mjs start --dir /absolute/empty-moa-runtime
 
 ![Coordinator 统筹持久化 Workers，同伴互发消息并共享索引知识；主、子 Agent 使用同一套 DSH 原生运行时。](docs/media/moa-collaboration.svg)
 
-### 独立执行，直接通信
+### 薄协调器与认知-执行物理分离
 
-Coordinator 与 Workers 使用同一套原生 Agent Loop，由身份、工具与继承权限形成不同职责。`moa_dispatch` 以干净上下文启动专家；`moa_branch` 派生选定成员已提交的历史。独立 Git worktree 隔离并行修改，也可以显式选择共享工作区，直接在父目录工作。
+MoA+ 从能力拓扑层分离“认知控制”与“高熵执行”，不依赖脆弱的补丁式提醒：
 
-`moa_message` 支持通知同伴、引导工作、排队追加指令，或提出需要明确答复的阻塞问题。`moa_observe` 查看状态与指定范围的历史，或等待进展。`moa_stop` 停止执行，并等待资源退出。慢工具可以转入后台，完成后自动回传结果。
+- **薄协调器（控制面）**：专注用户意图、任务拆解、证据裁判、风险控制与最终交付。开启 MoA+ 后，重型与高噪音工具（`pwsh`、`bash`、`edit`、`write`、`grep`、`read_image`、`web_search`、`web_fetch`）从 Coordinator 物理剥离，主上下文不会被冗长的命令行试错和日志腐烂；纯聊天或简单概念问答仍 1 步零开销直答。
+- **四个正交专家角色（执行面）**：`moa_dispatch` 可并行启动最多 20 个干净上下文的专家：`Investigator`（读/查/搜/诊断取证，禁止改文件）、`Executor`（全量原生执行、修改、构建与测试）、`Critic`（独立盲审与可复现核查，禁止改产物）、`Researcher`（联网与文档深度检索）。`moa_branch` 从已提交历史分叉，适合反事实方案对比。
+- **零摩擦工作区与异构算力路由**：`workspace` 默认 `auto`——只读角色和非 Git 目录自动以 `shared` 模式运行，Git 仓库内的 `Executor` 自动用独立 Git worktree 隔离并行修改（显式 `isolated` 保持严格校验）。支持 `evidence_required`、`constraints`、按 Worker 粒度的推理强度 `effort`（`low` / `medium` / `high`，通过原生 `agent.model.select()` 路由）以及可选 `model` 覆盖。
+- **直接通信与反脆弱止损**：`moa_message` 支持 `notify`（`steer`/`queue`）与带死锁环检测的阻塞 `request`/`reply_to`；`moa_observe` 查看状态/历史或原生等待；`moa_stop(destroy=true)` 可干净销毁被污染或过时的分支再重新派发。慢工具自动转原生后台并回流结果。
 
-Worker 每轮工作结束时，系统把**本轮最后一条完整 AI 消息**送给指定汇报对象。Coordinator 可以审阅结果、沿用这个 Worker，或调整方向。保留的会话与工作区让团队能够继续下一轮分工。
+Worker 结束一轮工作时，最终报告自动送达 `reportTo`。超过内联阈值（默认 6,000 字符）的超长输出会自动落盘到会话私有 `reports/` 目录，只向 Coordinator 投递有界头尾预览与文件指针（**Pointer over Payload**），守住主上下文信噪比。
 
-### 自适应协调与可选编排
+### 反脆弱协作与可选 `@` 编排
 
-自适应指引保留简单任务直接完成的方式。需要分工时，Coordinator 优先用 `moa_message` 复用合适的 Worker；新分支需要已有历史时用 `moa_branch`；需要干净上下文时用 `moa_dispatch`。它在原生容量内并行派发已就绪的独立分支，结果到达后继续解锁后续工作，需要等待时使用原生 `moa_observe` 等待。没有明确行动目标或未完成的具体工作时，简短回应或普通聊天澄清本身就是完整答复，不需要仪式化调用工具、更新记忆或阻塞等待提问。
+默认协调策略以算力换更强智能：面对未知排障或开放问题，并行启动多名 `Investigator` 检验竞争假设；确认事实后再交由单一负责制 `Executor` 推进；同伴结论冲突时定点核查而非和稀泥；用户纠偏时立刻作废旧前提、回到一手事实重新核验。
 
 已启用 MoA+ 的 Coordinator 还提供五个内置 `@` 提示：**并行攻坚**用于独立切片，**多方会审**用于争议决策，**协同探索**用于交织探索，**迭代精修**用于制品迭代审阅，**统筹推进**用于多阶段协作。输入 `@` 后，点击中文候选项或按 Enter、Tab 选择。提示会展开为可编辑的输入框文本，补充任务后照常发送。Worker 和普通会话不提供这些提示。
 
 这些本地提示文本沿用现有工具与角色预设。原生发送、文件引用、上传、queue 和 steer 保持原有行为。模式边界与用法见[编排指南][orchestration]。
 
-### 共享知识，独立审阅
+### 会话隔离记忆、共享知识与风险触发盲审
 
-Coordinator 维护 `notes.md` 和 `archived.md`，每次推理只携带一份当前完整 notes。旧快照保留为审计历史，不再累积进模型输入。Coordinator 与 Workers 通过 `context/index.md` 共同积累可复用发现，再按需读取相关文件。隔离 Worker 也能访问同一份共享知识，让后续工作沿用已经确认的发现，执行细节则留在各自的上下文中。
-
-默认由主 Agent 判断任务是否值得独立验收，需要时主动请求，不用用户手动开配置。普通对话可直接完成，不创建验收助手，也不为判断另加一次模型调用。请求后，Rubric Builder 根据原始需求制定标准，Outcome Verifier 使用原生工具检查实际产物。验收只绑定当前任务，完成后下一任务重新按需判断。完整契约见[角色与常见流程][roles]、[代码架构][architecture]和[工具 API][tools]。
+- **会话私有工作记忆（`moa_notes`）**：每个 MoA+ 会话将自身的 `notes.md`、`archived.md`、`rubrics.md` 与落盘 `reports/` 隔离保存在 `<workspace>/.moa/sessions/<projectId>/`，彻底消除同一工作区内不同会话互相串味。Coordinator 通过专属 `moa_notes` 工具维护笔记，每次推理仅注入一份当前完整快照，旧快照退出模型输入。
+- **工作区共享已验证知识（`moa_context`）**：Coordinator 与 Workers 通过 `context/index.md` 共同沉淀跨任务可复用的已证实事实，支持乐观版本写入，共享与隔离 worktree 均可访问。
+- **风险触发式盲审门禁（Epistemic Gate）**：默认 `completionVerification: "risk-triggered"`——纯聊天与单次干净的只读查询零开销直接结束；一旦任务启动了 `Executor`、产生工作区文件变更、协调了多个 Worker、经历了 Worker 异常重试，或显式调用了 `moa_review`，MoA+ 会在交付前自动运行隐藏的 Rubric Builder 与独立盲审 Outcome Verifier（物理隔离于 Coordinator 内部推理链），对照原始人类需求与一手产物核验后再闭环。完整契约见[角色与常见流程][roles]、[代码架构][architecture]和[工具 API][tools]。
 
 ## 在原生对话中协作
 

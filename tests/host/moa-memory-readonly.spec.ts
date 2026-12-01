@@ -138,8 +138,9 @@ it.each(["shared", "isolated"] as const)(
           ).toMatchObject({ operation: "create" });
           expect(
             (
-              await exec(parent, "write", {
-                file_path: paths.notes,
+              await exec(parent, "moa_notes", {
+                action: "write",
+                file: "notes",
                 content: "Coordinator update",
               })
             ).isError,

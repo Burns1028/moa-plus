@@ -7,7 +7,11 @@ import type { SessionModeView } from "../shared/index.ts";
 import type { HostAccess } from "./host-access.ts";
 import { recordSchema, type RecordState } from "./state.ts";
 import { ordinarySessionResolver, resolveOrdinaryAgent } from "./native.ts";
-import { ensureContextIndex, memoryPaths } from "./project-memory.ts";
+import {
+  ensureContextIndex,
+  memoryPaths,
+  sessionMemoryPaths,
+} from "./project-memory.ts";
 
 export function hasOwnTurn(
   events: readonly SessionEvent[],
@@ -165,10 +169,15 @@ export class ProjectLifecycle {
       base = this.host.config.dataDirectory;
     if (isAbsolute(base) || relative(".", base).split(/[\\/]/).includes(".."))
       throw new Error("project-mode/invalid-directory");
-    // New MoA workspaces use the whitepaper's root files. Explicit private
-    // layouts remain supported; persisted legacy paths are never relocated.
-    const root = base === "." ? cwd : resolve(cwd, base, id),
-      paths = memoryPaths(root);
+    // Isolate per-session notes.md / archived.md when sessionScopedMemory is enabled
+    // so separate sessions in the same workspace never pollute each other, while
+    // workspace/context/ stays shared for verified cross-task knowledge.
+    const paths =
+      base !== "."
+        ? memoryPaths(resolve(cwd, base, id))
+        : this.host.config.sessionScopedMemory
+          ? sessionMemoryPaths(cwd, id)
+          : memoryPaths(cwd);
     const presets = this.host.ctx.get("agentPresets");
     const fs = presets?.serviceFor(agent, "fs") ?? agent.ctx.get("fs");
     if (!fs) throw new Error("project-mode/filesystem-unavailable");

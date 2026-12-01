@@ -1,4 +1,4 @@
-import { type ProjectContextInput } from "../project-memory.ts";
+import { type ProjectContextInput, type ProjectNotesInput } from "../project-memory.ts";
 import { type MoAWorkspaceRecord } from "./workspaces.ts";
 import { SessionId, type SessionEvent, type SessionSeq } from "@deepseek-ai/dsh-session";
 import type { SubagentProvider } from "@deepseek-ai/dsh-subagent";
@@ -9,22 +9,30 @@ export declare function prepareHistoryBranch(events: readonly SessionEvent[], wa
 import type { Agent } from "@deepseek-ai/dsh-agent";
 import type { HostAccess } from "../host-access.ts";
 import type { WorkerOperations } from "../worker-operations.ts";
+export type WorkerRole = "Investigator" | "Executor" | "Critic" | "Researcher" | "Explorer" | "Planner" | "Deep Research" | "General-purpose";
+export type WorkerEffort = "low" | "medium" | "high";
 export interface WorkAssignment {
     name: string;
     task: string;
-    role: "Explorer" | "Planner" | "Deep Research" | "General-purpose";
-    workspace?: "shared" | "isolated";
+    role: WorkerRole;
+    workspace?: "auto" | "shared" | "isolated";
     reportTo?: string;
     nested?: boolean;
+    evidence_required?: string;
+    constraints?: string;
+    effort?: WorkerEffort;
+    model?: string;
 }
 export interface AgentDescriptor {
     id: string;
     creatorId: string;
     reportTo: string;
-    role: WorkAssignment["role"];
+    role: WorkerRole;
     nested: boolean;
     sourceDirectory: string;
-    workspaceMode: "shared" | "isolated";
+    workspaceMode: "auto" | "shared" | "isolated";
+    effort?: WorkerEffort;
+    model?: string;
     workspace?: MoAWorkspaceRecord;
     forkOperation?: string;
     workspaceIncomplete?: boolean;
@@ -52,9 +60,9 @@ export declare class MoAAgents {
     private workspaceManager;
     dispatch(agent: Agent, tasks: WorkAssignment[], operationId: string, signal: AbortSignal, seed?: readonly SessionEvent[]): Promise<(import("../index.ts").ControlReceipt | import("../index.ts").WorkerView | import("../index.ts").WorkerHistoryPage)[]>;
     private startAssignments;
-    branch(agent: Agent, sourceId: SessionId, item: WorkAssignment, operationId: string, signal: AbortSignal): Promise<string | number | true | import("zod").JSONType[] | {
+    branch(agent: Agent, sourceId: SessionId, item: WorkAssignment, operationId: string, signal: AbortSignal): Promise<string | number | true | import("../index.ts").ControlReceipt | import("../index.ts").WorkerView | import("../index.ts").WorkerHistoryPage | import("zod").JSONType[] | {
         [key: string]: import("zod").JSONType;
-    } | import("../index.ts").ControlReceipt | import("../index.ts").WorkerView | import("../index.ts").WorkerHistoryPage>;
+    }>;
     private recoveryState;
     needsRecovery(record: import("../state.ts").RecordState): boolean;
     private clearWorkspace;
@@ -149,5 +157,18 @@ export declare class MoAAgents {
             updatedAt: number;
             activity?: import("../index.ts").WorkerActivity | null;
         }[];
+    }>;
+    notes(agent: Agent, input: ProjectNotesInput, signal: AbortSignal): Promise<{
+        file: "notes" | "archived";
+        path: string;
+        content: string;
+        version?: undefined;
+        operation?: undefined;
+    } | {
+        file: "notes" | "archived";
+        path: string;
+        version: import("@deepseek-ai/dsh-fs").FsVersion;
+        operation: "create" | "update";
+        content?: undefined;
     }>;
 }

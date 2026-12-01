@@ -1,6 +1,7 @@
 import { codeCases } from './cases-code.mjs';
 import { analysisCases } from './cases-analysis.mjs';
 import { hardCases } from './cases-hard.mjs';
+import { antifragileCases } from './cases-antifragile.mjs';
 
 const simpleCases = [
   {
@@ -28,5 +29,5 @@ const simpleCases = [
   },
 ];
 
-export const cases = [...simpleCases, ...codeCases, ...analysisCases, ...hardCases];
+export const cases = [...simpleCases, ...codeCases, ...analysisCases, ...hardCases, ...antifragileCases];
 if (new Set(cases.map(item => item.id)).size !== cases.length) throw new Error('Duplicate evaluation case id');

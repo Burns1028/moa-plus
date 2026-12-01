@@ -1,4 +1,5 @@
 import { SessionId } from "@deepseek-ai/dsh-session";
+import { type ContentBlock } from "@deepseek-ai/dsh-llm";
 import type { HostAccess } from "./host-access.ts";
 /** Serializes result collection and durable native inbox admission. */
 export declare class CompletionOutbox {
@@ -25,14 +26,14 @@ export declare class CompletionOutbox {
             lastAssistant?: {
                 messageId: string;
                 seq: number;
-                content: readonly import("@deepseek-ai/dsh-llm").ContentBlock[];
+                content: readonly ContentBlock[];
             } | undefined;
         }[];
         consumed: string[];
         lastAssistant?: {
             messageId: string;
             seq: number;
-            content: readonly import("@deepseek-ai/dsh-llm").ContentBlock[];
+            content: readonly ContentBlock[];
         } | undefined;
     }>;
     readonly claimed: Map<SessionId, Set<string>>;

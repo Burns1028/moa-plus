@@ -1,0 +1,502 @@
+import { expect, it, describe } from "vitest";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { SessionId } from "@deepseek-ai/dsh-session";
+import {
+  createUserMessage,
+  type GenerateOptions,
+  type StreamChunk,
+} from "@deepseek-ai/dsh-llm";
+import { defineTool } from "@deepseek-ai/dsh-tools";
+import { fixture, response } from "./fixture.ts";
+import type { MoAAgents } from "../../packages/project-mode/src/host/moa/agents.ts";
+
+const user = (text: string) =>
+  createUserMessage({
+    source: { kind: "user" },
+    content: [{ type: "text", text }],
+  });
+
+function call(name: string, args: object = {}, id = "call"): StreamChunk[] {
+  const argumentsValue = JSON.stringify(args);
+  return [
+    { type: "block-start", index: 0, blockType: "tool-call" },
+    {
+      type: "block-end",
+      index: 0,
+      block: { type: "tool-call", id, name, arguments: argumentsValue },
+    },
+    { type: "finish", reason: { kind: "tool-calls" } },
+  ];
+}
+
+function registerStubTools(f: Awaited<ReturnType<typeof fixture>>) {
+  const names = [
+    "pwsh",
+    "edit",
+    "write",
+    "read",
+    "glob",
+    "grep",
+    "read_image",
+    "web_search",
+    "web_fetch",
+    "ask_user_question",
+  ];
+  for (const name of names) {
+    f.ctx.tools.register(
+      defineTool({
+        name,
+        description: `Stub ${name}`,
+        parameters: {},
+        output: {
+          schema: { type: "string" },
+          render: (_a, v: string) => [{ type: "text", text: v }],
+        },
+        execute: async () => `ok:${name}`,
+      }),
+    );
+  }
+}
+
+describe("First-principles antifragile MoA+ architecture", () => {
+  it("enforces Thin Coordinator capability boundary while giving Workers full role tools", async () => {
+    const f = await fixture();
+    try {
+      registerStubTools(f);
+      const { agent } = await f.ctx.agents.create({
+        sessionId: SessionId("thin-coord"),
+        meta: { cwd: f.root },
+        agentOptions: { provider: "test", model: "test" },
+      });
+      await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
+
+      let coordTools: string[] = [];
+      let investigatorTools: string[] = [];
+      let executorTools: string[] = [];
+      let criticTools: string[] = [];
+
+      const controls: MoAAgents = (f.ctx.projectMode as any).moa;
+      const seenWorkers = new Map<string, string[]>();
+
+      f.adapter.handler = (req: GenerateOptions) => {
+        const names = (req.tools ?? []).map((t) => t.name);
+        if (req.sessionId === agent.id) {
+          coordTools = names;
+          return response("Coordinated cleanly.");
+        }
+        seenWorkers.set(String(req.sessionId), names);
+        return response("Worker report complete.");
+      };
+
+      agent.followup(user("Hello"));
+      await agent.whenIdle();
+
+      // Coordinator MUST NOT hold heavy execution / high-entropy tools
+      for (const forbidden of [
+        "pwsh",
+        "bash",
+        "edit",
+        "write",
+        "read_image",
+        "web_search",
+        "web_fetch",
+      ]) {
+        expect(coordTools).not.toContain(forbidden);
+      }
+      // Coordinator MUST retain lightweight read/glob + MoA orchestration + moa_notes + ask_user_question
+      expect(coordTools).toEqual(
+        expect.arrayContaining([
+          "read",
+          "glob",
+          "ask_user_question",
+          "moa_dispatch",
+          "moa_branch",
+          "moa_message",
+          "moa_observe",
+          "moa_stop",
+          "moa_context",
+          "moa_notes",
+        ]),
+      );
+
+      // Dispatch Investigator, Executor, and Critic on a non-Git directory (auto fallback to shared!)
+      const receipts = await controls.dispatch(
+        agent,
+        [
+          {
+            name: "inv",
+            task: "Investigate root cause",
+            role: "Investigator",
+            evidence_required: "Exact file paths",
+            constraints: "Do not mutate files",
+          },
+          {
+            name: "exe",
+            task: "Implement fix",
+            role: "Executor",
+          },
+          {
+            name: "cri",
+            task: "Blind verify deliverable",
+            role: "Critic",
+          },
+        ],
+        "role-capability-check",
+        new AbortController().signal,
+      );
+      expect(receipts).toHaveLength(3);
+      for (const r of receipts) {
+        await f.ctx.agents.get(r.workerId)?.whenIdle();
+      }
+      await agent.whenIdle();
+
+      investigatorTools = seenWorkers.get(receipts[0]!.workerId) ?? [];
+      executorTools = seenWorkers.get(receipts[1]!.workerId) ?? [];
+      criticTools = seenWorkers.get(receipts[2]!.workerId) ?? [];
+
+      // Investigator & Critic get diagnostic shell/read/inspect tools, NEVER write/edit/moa_notes
+      expect(investigatorTools).toEqual(
+        expect.arrayContaining(["read", "grep", "glob", "pwsh", "web_search", "read_image"]),
+      );
+      expect(investigatorTools).not.toContain("write");
+      expect(investigatorTools).not.toContain("edit");
+      expect(investigatorTools).not.toContain("moa_notes");
+
+      expect(criticTools).toEqual(
+        expect.arrayContaining(["read", "grep", "glob", "pwsh", "read_image"]),
+      );
+      expect(criticTools).not.toContain("write");
+      expect(criticTools).not.toContain("edit");
+      expect(criticTools).not.toContain("moa_notes");
+
+      // Executor retains full native execution tools, never moa_notes
+      expect(executorTools).toEqual(
+        expect.arrayContaining(["pwsh", "write", "edit", "read", "glob"]),
+      );
+      expect(executorTools).not.toContain("moa_notes");
+    } finally {
+      await f.dispose();
+    }
+  });
+
+  it("isolates per-session notes.md while sharing workspace context/index.md (zero cross-session pollution)", async () => {
+    const f = await fixture();
+    try {
+      const { agent: s1 } = await f.ctx.agents.create({
+        sessionId: SessionId("session-disk-analysis"),
+        meta: { cwd: f.root },
+        agentOptions: { provider: "test", model: "test" },
+      });
+      const { agent: s2 } = await f.ctx.agents.create({
+        sessionId: SessionId("session-vr-antigravity"),
+        meta: { cwd: f.root },
+        agentOptions: { provider: "test", model: "test" },
+      });
+      const m1 = await f.ctx.projectMode.setEnabled(s1.id, true, 0, "on-1");
+      const m2 = await f.ctx.projectMode.setEnabled(s2.id, true, 0, "on-2");
+
+      expect(m1.paths!.notes).not.toBe(m2.paths!.notes);
+      expect(m1.paths!.archived).not.toBe(m2.paths!.archived);
+      expect(m1.paths!.context).toBe(m2.paths!.context);
+
+      // Session 1 writes its own notes via moa_notes
+      const writeRes = await f.ctx.tools.execute({
+        agent: s1,
+        name: "moa_notes",
+        arguments: {
+          action: "write",
+          file: "notes",
+          content: "# Disk Analysis (Old Session)\nC: drive 90% full",
+        },
+        callId: "notes-1" as any,
+        signal: new AbortController().signal,
+      });
+      expect(writeRes.isError).toBe(false);
+
+      // Session 2 runs a turn — MUST NOT see Session 1's disk analysis notes!
+      let s2Prompt = "";
+      f.adapter.handler = (req) => {
+        if (req.sessionId === s2.id) s2Prompt = JSON.stringify(req.messages);
+        return response("Ready for VR task.");
+      };
+      s2.followup(user("如何用电脑播放VR"));
+      await s2.whenIdle();
+
+      expect(s2Prompt).not.toContain("Disk Analysis (Old Session)");
+      expect(s2Prompt).toContain("# Active tasks");
+    } finally {
+      await f.dispose();
+    }
+  });
+
+  it("gracefully falls back workspace=auto to shared in non-Git dirs while keeping explicit isolated strict", async () => {
+    const f = await fixture();
+    try {
+      const { agent } = await f.ctx.agents.create({
+        sessionId: SessionId("non-git-auto"),
+        meta: { cwd: f.root },
+        agentOptions: { provider: "test", model: "test" },
+      });
+      await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
+      const controls: MoAAgents = (f.ctx.projectMode as any).moa;
+
+      // Default (auto) Executor in non-Git temp dir succeeds via shared fallback
+      const [receipt] = await controls.dispatch(
+        agent,
+        [{ name: "exec-auto", task: "Do work", role: "Executor" }],
+        "auto-non-git",
+        new AbortController().signal,
+      );
+      expect(receipt.accepted).toBe(true);
+      expect(controls.descriptor(receipt.workerId)?.workspace?.mode).toBe(
+        "shared",
+      );
+      await f.ctx.agents.get(receipt.workerId)?.whenIdle();
+      await agent.whenIdle();
+
+      // Explicit isolated in non-Git dir still strictly fails
+      await expect(
+        controls.dispatch(
+          agent,
+          [
+            {
+              name: "exec-strict",
+              task: "Need git",
+              role: "Executor",
+              workspace: "isolated",
+            },
+          ],
+          "strict-non-git",
+          new AbortController().signal,
+        ),
+      ).rejects.toThrow("project-mode/isolated-requires-git-repository-with-commit");
+    } finally {
+      await f.dispose();
+    }
+  });
+
+  it("routes heterogeneous reasoning effort and optional model overrides to Workers", async () => {
+    const f = await fixture();
+    try {
+      f.adapter.resolveModel = async (provider: string, model: string) =>
+        ({
+          provider,
+          id: model,
+          name: model,
+          reasoning: {
+            efforts: [
+              { id: "low" as any, name: "Low" },
+              { id: "medium" as any, name: "Medium" },
+              { id: "high" as any, name: "High" },
+            ],
+          },
+        }) as any;
+      const { agent } = await f.ctx.agents.create({
+        sessionId: SessionId("effort-router"),
+        meta: { cwd: f.root },
+        agentOptions: { provider: "test", model: "base-model" },
+      });
+      await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
+
+      const captured = new Map<string, GenerateOptions>();
+      f.adapter.handler = (req) => {
+        captured.set(String(req.sessionId), req);
+        return response("done");
+      };
+
+      const controls: MoAAgents = (f.ctx.projectMode as any).moa;
+      const [fast, deep] = await controls.dispatch(
+        agent,
+        [
+          {
+            name: "fast-scout",
+            task: "Quick lookup",
+            role: "Investigator",
+            effort: "low",
+          },
+          {
+            name: "deep-critic",
+            task: "Deep critique",
+            role: "Critic",
+            effort: "high",
+            model: "critic-model",
+          },
+        ],
+        "hetero-routing",
+        new AbortController().signal,
+      );
+      await Promise.all([
+        f.ctx.agents.get(fast!.workerId)?.whenIdle(),
+        f.ctx.agents.get(deep!.workerId)?.whenIdle(),
+      ]);
+      await f.ctx.projectMode.snapshot(agent.id);
+      await agent.whenIdle();
+
+      expect({
+        fastEffort: captured.get(fast!.workerId)?.reasoningEffort,
+        fastModel: captured.get(fast!.workerId)?.model,
+        deepEffort: captured.get(deep!.workerId)?.reasoningEffort,
+        deepModel: captured.get(deep!.workerId)?.model,
+        keys: [...captured.keys()],
+      }).toEqual({
+        fastEffort: "low",
+        fastModel: "base-model",
+        deepEffort: "high",
+        deepModel: "critic-model",
+        keys: expect.arrayContaining([fast!.workerId, deep!.workerId]),
+      });
+    } finally {
+      await f.dispose();
+    }
+  });
+
+  it("offloads oversized Worker reports to disk and delivers a bounded pointer to Coordinator", async () => {
+    const f = await fixture(undefined, { workerReportInlineMaxChars: 1200 });
+    try {
+      const { agent } = await f.ctx.agents.create({
+        sessionId: SessionId("pointer-over-payload"),
+        meta: { cwd: f.root },
+        agentOptions: { provider: "test", model: "test" },
+      });
+      await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
+
+      const hugeLog = `HEAD_MARKER\n${"noisy diagnostic log line 1234567890\n".repeat(120)}TAIL_MARKER`;
+      let workerId: string | undefined;
+      f.adapter.handler = (req) => {
+        if (req.sessionId !== agent.id) return response(hugeLog);
+        return response("Synthesized from bounded pointer.");
+      };
+
+      const controls: MoAAgents = (f.ctx.projectMode as any).moa;
+      const [receipt] = await controls.dispatch(
+        agent,
+        [{ name: "noisy-inv", task: "Collect logs", role: "Investigator" }],
+        "offload-test",
+        new AbortController().signal,
+      );
+      workerId = receipt.workerId;
+      await f.ctx.agents.get(receipt.workerId)?.whenIdle();
+      await f.ctx.projectMode.snapshot(agent.id);
+      await agent.whenIdle();
+
+      const relay = agent.session
+        .snapshotEvents()
+        .find(
+          (e) =>
+            e.type === "user/message" &&
+            e.data.source.kind === "project-mode-result",
+        );
+      expect(relay).toBeDefined();
+      const deliveredText = relay!.data.content
+        .filter((b) => b.type === "text")
+        .map((b) => b.text)
+        .join("\n");
+      expect(deliveredText.length).toBeLessThan(hugeLog.length);
+      expect(deliveredText).toContain("HEAD_MARKER");
+      expect(deliveredText).toContain("TAIL_MARKER");
+      expect(deliveredText).toContain("full report saved to:");
+
+      const match = deliveredText.match(/full report saved to: ([^\]]+)/);
+      expect(match?.[1]).toBeTruthy();
+      const onDisk = await readFile(match![1]!.trim(), "utf8");
+      expect(onDisk).toBe(hugeLog);
+      expect(workerId).toBeTruthy();
+    } finally {
+      await f.dispose();
+    }
+  });
+
+  it("triggers blind verification on Executor/multi-worker risk while staying 0-overhead for direct chat and single clean read-only lookups", async () => {
+    const f = await fixture(undefined, {
+      completionVerification: "risk-triggered",
+    });
+    try {
+      const { agent } = await f.ctx.agents.create({
+        sessionId: SessionId("risk-triggered-gate"),
+        meta: { cwd: f.root },
+        agentOptions: { provider: "test", model: "test" },
+      });
+      await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
+
+      let builders = 0;
+      let verifiers = 0;
+      let coordStep = 0;
+      let verifierStep = 0;
+
+      f.adapter.handler = (req) => {
+        const id = String(req.sessionId);
+        if (id.startsWith("moa-builder-")) {
+          builders++;
+          return call("moa_publish_checklist", {
+            rubric: "- Must answer accurately [human]",
+            tests_required: false,
+          });
+        }
+        if (id.startsWith("moa-verifier-")) {
+          verifiers++;
+          if (++verifierStep === 1) return call("moa_read_checklist");
+          if (verifierStep === 2) return call("moa_read_delivery");
+          return call("moa_submit_review", { status: "Pass", issues: [] });
+        }
+        if (id !== agent.id) {
+          return response("Verified finding from worker: file X has line Y.");
+        }
+        coordStep++;
+        if (coordStep === 1) return response("收到。");
+        if (coordStep === 2) {
+          return call("moa_dispatch", {
+            tasks: [
+              {
+                name: "single-scout",
+                task: "Quick read-only check",
+                role: "Investigator",
+              },
+            ],
+          });
+        }
+        if (coordStep === 3) {
+          return call("moa_observe", { wait: "all", timeout_ms: 5000 });
+        }
+        if (coordStep === 4) {
+          return response("Single read-only lookup result: file X has line Y.");
+        }
+        if (coordStep === 5) {
+          return call("moa_dispatch", {
+            tasks: [
+              {
+                name: "builder-exec",
+                task: "Implement real change",
+                role: "Executor",
+              },
+            ],
+          });
+        }
+        if (coordStep === 6) {
+          return call("moa_observe", { wait: "all", timeout_ms: 5000 });
+        }
+        return response("Final verified implementation delivered.");
+      };
+
+      // Turn 1: pure direct chat -> ZERO helpers
+      agent.followup(user("123"));
+      await agent.whenIdle();
+      expect(builders).toBe(0);
+      expect(verifiers).toBe(0);
+
+      // Turn 2: single clean read-only Investigator lookup -> ZERO helpers (fast path!)
+      agent.followup(user("帮我看一下文件 X 的第 Y 行"));
+      await agent.whenIdle();
+      expect(builders).toBe(0);
+      expect(verifiers).toBe(0);
+
+      // Turn 3: dispatches an Executor -> automatic Blind Verification triggers!
+      agent.followup(user("帮我修改文件 X 并验证"));
+      await agent.whenIdle();
+      expect(builders).toBe(1);
+      expect(verifiers).toBeGreaterThanOrEqual(3);
+    } finally {
+      await f.dispose();
+    }
+  });
+});

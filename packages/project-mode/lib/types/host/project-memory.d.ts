@@ -14,6 +14,38 @@ declare module "@deepseek-ai/dsh-llm" {
 export declare function memoryPaths(root: string): ProjectPaths & {
     index: string;
 };
+/**
+ * Isolate per-session working memory (notes.md, archived.md, offloaded reports)
+ * inside .moa/sessions/<projectId>/ while keeping workspace/context/ shared for
+ * verified cross-task knowledge.
+ */
+export declare function sessionMemoryPaths(workspaceRoot: string, projectId: string): ProjectPaths & {
+    index: string;
+};
+export interface ProjectNotesInput {
+    action: "read" | "write";
+    file: "notes" | "archived";
+    content?: string;
+}
+/** Coordinator-only scoped access to its own session notes.md / archived.md. */
+export declare function accessProjectNotes(host: HostAccess, agent: Agent, input: ProjectNotesInput, signal: AbortSignal): Promise<{
+    file: "notes" | "archived";
+    path: string;
+    content: string;
+    version?: undefined;
+    operation?: undefined;
+} | {
+    file: "notes" | "archived";
+    path: string;
+    version: FsVersion;
+    operation: "create" | "update";
+    content?: undefined;
+}>;
+/** Persist an oversized Worker report to the session's private reports/ folder. */
+export declare function writeOffloadedReport(host: HostAccess, agent: Agent, project: {
+    workspacePath: string;
+    paths: ProjectPaths;
+}, filename: string, content: string, signal: AbortSignal): Promise<string | undefined>;
 export declare function notesInjection(text: string): string;
 export declare const contextIndexTemplate = "# Project context\n\nShared reusable knowledge, loaded when relevant to the current responsibility. Use this index to locate needed context files. Add confirmed findings only when they will help future work and the assignment permits writes; otherwise no update is needed. Link each contribution with its path and a short description. Task-local calculations and execution logs belong with the task, not here.\n\n## Context files\n";
 export declare const contextIndexPath: (paths: ProjectPaths) => string;

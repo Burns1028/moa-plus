@@ -7,7 +7,7 @@ import {
   type UserMessage,
 } from "@deepseek-ai/dsh-llm";
 import { FsVersion } from "@deepseek-ai/dsh-fs";
-import { resolve, basename } from "node:path";
+import { resolve, basename, dirname } from "node:path";
 import type { HostAccess } from "./host-access.ts";
 import { observeForTurn } from "./native.ts";
 
@@ -26,6 +26,104 @@ export function memoryPaths(root: string): ProjectPaths & { index: string } {
     archived: resolve(root, "archived.md"),
     index: resolve(context, "index.md"),
   };
+}
+
+/**
+ * Isolate per-session working memory (notes.md, archived.md, offloaded reports)
+ * inside .moa/sessions/<projectId>/ while keeping workspace/context/ shared for
+ * verified cross-task knowledge.
+ */
+export function sessionMemoryPaths(
+  workspaceRoot: string,
+  projectId: string,
+): ProjectPaths & { index: string } {
+  const root = resolve(workspaceRoot);
+  const sessionDir = resolve(root, ".moa", "sessions", projectId);
+  const context = resolve(root, "context");
+  return {
+    root,
+    context,
+    notes: resolve(sessionDir, "notes.md"),
+    archived: resolve(sessionDir, "archived.md"),
+    index: resolve(context, "index.md"),
+  };
+}
+
+export interface ProjectNotesInput {
+  action: "read" | "write";
+  file: "notes" | "archived";
+  content?: string;
+}
+
+/** Coordinator-only scoped access to its own session notes.md / archived.md. */
+export async function accessProjectNotes(
+  host: HostAccess,
+  agent: Agent,
+  input: ProjectNotesInput,
+  signal: AbortSignal,
+) {
+  const record = host.requireCoordinator(agent);
+  const { fs, policy } = filesystem(host.ctx, agent);
+  const workspace = await fs.resolve(record.project.workspacePath, { signal });
+  const rawPath =
+    input.file === "archived"
+      ? record.project.paths.archived
+      : record.project.paths.notes;
+  const target = await fs.resolve(rawPath, {
+    cwd: record.project.workspacePath,
+    signal,
+  });
+  if (!fs.contains(workspace, target))
+    throw new Error("project-mode/path-escape");
+  if (input.action === "read") {
+    const stat = await fs.stat(target, signal);
+    if (!stat || stat.type !== "file")
+      return { file: input.file, path: rawPath, content: "" };
+    return {
+      file: input.file,
+      path: rawPath,
+      content: await fs.readText(target, signal),
+    };
+  }
+  if (input.content === undefined) throw new Error("moa/notes-content-required");
+  if (policy?.mode === "read-only") throw new Error("moa/notes-read-only");
+  const result = await fs.writeText(target, input.content, undefined, signal, policy);
+  return {
+    file: input.file,
+    path: rawPath,
+    version: result.version,
+    operation: result.operation,
+  };
+}
+
+/** Persist an oversized Worker report to the session's private reports/ folder. */
+export async function writeOffloadedReport(
+  host: HostAccess,
+  agent: Agent,
+  project: { workspacePath: string; paths: ProjectPaths },
+  filename: string,
+  content: string,
+  signal: AbortSignal,
+): Promise<string | undefined> {
+  try {
+    const { fs, policy } = filesystem(host.ctx, agent);
+    if (policy?.mode === "read-only") return undefined;
+    const workspace = await fs.resolve(project.workspacePath, { signal });
+    const safeName = filename.replace(/[^a-zA-Z0-9._-]/g, "_");
+    const reportsDir = resolve(dirname(project.paths.notes), "reports");
+    const rawTarget = resolve(reportsDir, safeName);
+    const target = await fs.resolve(rawTarget, {
+      cwd: project.workspacePath,
+      signal,
+    });
+    if (!fs.contains(workspace, target)) return undefined;
+    await fs.writeText(target, content, undefined, signal, policy);
+    return rawTarget;
+  } catch (error) {
+    if (signal.aborted) throw error;
+    host.ctx.logger.warn(`project-mode: offload report failed: ${String(error)}`);
+    return undefined;
+  }
 }
 
 export function notesInjection(text: string): string {

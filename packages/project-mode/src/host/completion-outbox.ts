@@ -1,5 +1,5 @@
 import { SessionId } from "@deepseek-ai/dsh-session";
-import { createUserMessage, freezeMessage } from "@deepseek-ai/dsh-llm";
+import { createUserMessage, freezeMessage, type ContentBlock } from "@deepseek-ai/dsh-llm";
 import type { Agent } from "@deepseek-ai/dsh-agent";
 import { withManagedAgent } from "./moa/residency.ts";
 import { projected } from "./native.ts";
@@ -8,6 +8,7 @@ import type { HostAccess } from "./host-access.ts";
 import { participatingMemberships, settleContinuedOutcomes } from "./capsule-participation.ts";
 import type { AgentDescriptor } from "./moa/agents.ts";
 import { consumedNativeReceipts } from "./native-receipt.ts";
+import { writeOffloadedReport } from "./project-memory.ts";
 /** Serializes result collection and durable native inbox admission. */
 export class CompletionOutbox {
   readonly normalizing = new Set<SessionId>();
@@ -77,6 +78,48 @@ export class CompletionOutbox {
           : {}),
         settledAt: finished.time,
       };
+      const targetId =
+        (
+          r.operations[`moa:agent:${workerId}`] as unknown as
+            | AgentDescriptor
+            | undefined
+        )?.reportTo ?? parentId;
+      let deliveredContent: readonly ContentBlock[] =
+        finished.lastAssistant?.content ?? [];
+      if (targetId === parentId && deliveredContent.length > 0) {
+        const textBlocks = deliveredContent.filter((b) => b.type === "text");
+        const fullText = textBlocks.map((b) => String(b.text)).join("\n");
+        const maxInline = this.host.config.workerReportInlineMaxChars;
+        if (fullText.length > maxInline) {
+          const parentAgent = this.host.ctx.agents.get(parentId);
+          const offloadedPath = parentAgent
+            ? await writeOffloadedReport(
+                this.host,
+                parentAgent,
+                r.project,
+                `${workerId}-turn-${finished.turn}.md`,
+                fullText,
+                this.host.closing.signal,
+              )
+            : undefined;
+          if (offloadedPath) {
+            const headLen = Math.floor(maxInline * 0.65);
+            const tailLen = Math.max(400, Math.floor(maxInline * 0.25));
+            const preview = [
+              fullText.slice(0, headLen).trimEnd(),
+              `\n\n... [${fullText.length - headLen - tailLen} chars omitted to keep Coordinator context clean; full report saved to: ${offloadedPath}] ...\n\n`,
+              fullText.slice(-tailLen).trimStart(),
+            ].join("");
+            const nonTextBlocks = deliveredContent.filter(
+              (b) => b.type !== "text",
+            );
+            deliveredContent = [
+              { type: "text", text: preview },
+              ...nonTextBlocks,
+            ];
+          }
+        }
+      }
       const message = createUserMessage({
         source: {
           kind: "project-mode-result",
@@ -92,7 +135,7 @@ export class CompletionOutbox {
             type: "text",
             text: `Worker ${this.host.worker(r, workerId).name} (${workerId}), turn ${finished.turn}, outcome ${finished.reason}. Completion ${id}. ${finished.lastAssistant ? `Final assistant ${finished.lastAssistant.messageId} at seq ${finished.lastAssistant.seq}:` : "No final assistant message in this turn."}`,
           },
-          ...(finished.lastAssistant?.content ?? []),
+          ...deliveredContent,
         ],
       });
       await this.host.update(parentId, (r) => settleContinuedOutcomes({
@@ -102,12 +145,7 @@ export class CompletionOutbox {
           ...r.deliveries,
           {
             completionId: id,
-            targetId:
-              (
-                r.operations[`moa:agent:${workerId}`] as unknown as
-                  | AgentDescriptor
-                  | undefined
-              )?.reportTo ?? parentId,
+            targetId,
             message,
             state:
               (this.host.worker(r, workerId).lifecycle === "deleting" ||

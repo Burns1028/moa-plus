@@ -14,7 +14,7 @@ function toolCalls(id: string, actions: object[]): StreamChunk[] {
       const input = action as { action: string; name?: string; task?: string; worker_id?: string; message?: string; delivery?: string };
       const name = input.action === "spawn" ? "moa_dispatch" : "moa_message";
       const args = JSON.stringify(input.action === "spawn"
-        ? { tasks: [{ name: input.name, task: input.task, role: "General-purpose", workspace: "shared" }] }
+        ? { tasks: [{ name: input.name, task: input.task, role: "Executor", workspace: "shared" }] }
         : { target: input.worker_id, message: input.message, delivery: input.delivery });
       return [
         { type: "block-start", index, blockType: "tool-call" },
@@ -49,7 +49,7 @@ function textOf(message: GenerateOptions["messages"][number]) {
 }
 
 it("continues real native tool results with no new inbox messages, then queues and spawns within the same guarded turn", async () => {
-  const f = await fixture();
+  const f = await fixture(undefined, { workerReportInlineMaxChars: 100_000 });
   const gate = Promise.withResolvers<void>();
   const waiting = Promise.withResolvers<void>();
   let parentCalls = 0;

@@ -63,7 +63,10 @@ export async function fixture(
     keepFiles?: boolean;
     maxActiveSubagents?: number;
     workspace?: boolean;
-    completionVerification?: boolean | "on-demand";
+    completionVerification?: boolean | "on-demand" | "risk-triggered";
+    thinCoordinator?: boolean;
+    sessionScopedMemory?: boolean;
+    workerReportInlineMaxChars?: number;
     backgroundStrategy?: "after-seconds" | "new-message" | "llm-judge";
     backgroundAfterSeconds?: number;
     sandboxMode?: "read-only" | "workspace-write" | "danger-full-access";
@@ -101,6 +104,9 @@ export async function fixture(
   await ctx.plugin(Spawn, { providerName: "spawn" });
   const plugin = await ctx.plugin(ProjectMode, {
     completionVerification: options.completionVerification ?? false,
+    ...(options.thinCoordinator === undefined ? {} : { thinCoordinator: options.thinCoordinator }),
+    ...(options.sessionScopedMemory === undefined ? {} : { sessionScopedMemory: options.sessionScopedMemory }),
+    ...(options.workerReportInlineMaxChars === undefined ? {} : { workerReportInlineMaxChars: options.workerReportInlineMaxChars }),
     ...(options.backgroundStrategy === undefined ? {} : { backgroundStrategy: options.backgroundStrategy }),
     ...(options.backgroundAfterSeconds === undefined ? {} : { backgroundAfterSeconds: options.backgroundAfterSeconds }),
   });

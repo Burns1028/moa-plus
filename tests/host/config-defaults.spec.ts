@@ -7,8 +7,13 @@ import ProjectMode from "../../packages/project-mode/src/host/index.ts";
 import { Config } from "../../packages/project-mode/src/host/config.ts";
 import { fixture, response } from "./fixture.ts";
 
-it("offers on-demand verification but completes default-config 123 without activating it", async () => {
-  expect(Config({}).completionVerification).toBe("on-demand");
+it("defaults to risk-triggered verification and Thin Coordinator while completing 123 with zero overhead", async () => {
+  expect(Config({}).completionVerification).toBe("risk-triggered");
+  expect(Config({}).thinCoordinator).toBe(true);
+  expect(Config({}).sessionScopedMemory).toBe(true);
+  expect(Config({ completionVerification: "on-demand" }).completionVerification).toBe(
+    "on-demand",
+  );
   expect(Config({ completionVerification: true }).completionVerification).toBe(
     true,
   );
@@ -56,13 +61,10 @@ it("offers on-demand verification but completes default-config 123 without activ
       .filter((block) => block.type === "text")
       .map((block) => block.text)
       .join("\n");
-    expect(facts).toMatch(/on[- ]demand/i);
+    expect(facts).toMatch(/risk-triggered/i);
     expect(facts).toContain("moa_review");
     expect(facts).not.toContain(
       "Automatic outcome verification is not enabled",
-    );
-    expect(facts).not.toContain(
-      "automatically runs an independent tool-backed Outcome Verifier",
     );
     const events = agent.session.snapshotEvents();
     expect(

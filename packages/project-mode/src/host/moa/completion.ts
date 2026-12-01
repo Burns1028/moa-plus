@@ -24,9 +24,64 @@ type Verdict = z.infer<typeof verdictSchema>;
 const key = "moa:completion-criteria";
 const sourceKey = "moa:completion-input";
 const sourceVersionSchema = z.object({ path: z.string(), requirement: z.number().int().positive().nullable(), content: z.string().nullable() });
-const inputSchema = z.object({ taskId: z.string(), turn: z.number(), finished: z.boolean().default(false), requirements: z.array(z.string()), sources: z.record(z.string(), z.string().nullable()), sourceVersions: z.array(sourceVersionSchema).default([]), attachments: z.array(z.custom<ContentBlock>()).default([]) });
+const inputSchema = z.object({ taskId: z.string(), turn: z.number(), startTurn: z.number().optional(), finished: z.boolean().default(false), requirements: z.array(z.string()), sources: z.record(z.string(), z.string().nullable()), sourceVersions: z.array(sourceVersionSchema).default([]), attachments: z.array(z.custom<ContentBlock>()).default([]) });
 const boundSchema = criteriaSchema.extend({ taskId: z.string(), turn: z.number() });
 type Input = z.infer<typeof inputSchema>;
+const EXECUTION_WORKER_ROLES = new Set<string>(["Executor", "General-purpose"]);
+
+/**
+ * First-principles risk gate: activate automatic blind verification only when
+ * real risk or synthesis complexity exists (state mutation, execution worker,
+ * multi-worker synthesis, or worker failure/retry recovery), never on a simple
+ * zero-tool reply or a single clean read-only lookup.
+ */
+function hasTaskRiskActivity(
+  agent: Agent,
+  record:
+    | {
+        assignments: ReadonlyArray<{ coordinatorTurn: number; workerId: string }>;
+        completions: ReadonlyArray<{ workerId: string; outcome: string }>;
+        operations: Record<string, unknown>;
+      }
+    | undefined,
+  startTurn: number,
+): boolean {
+  const events = agent.session.snapshotEvents();
+  const startIdx = events.findIndex(
+    (event) => event.type === "turn/start" && event.data.turn >= startTurn,
+  );
+  if (startIdx >= 0) {
+    for (let i = startIdx; i < events.length; i++) {
+      const event = events[i]!;
+      if (String(event.type) === "workspace/changes") return true;
+    }
+  }
+  if (!record) return false;
+  const taskAssignments = record.assignments.filter(
+    (a) => a.coordinatorTurn >= startTurn,
+  );
+  if (taskAssignments.length === 0) return false;
+  const distinctWorkers = new Set(taskAssignments.map((a) => a.workerId));
+  // Multi-worker synthesis / parallel hypothesis reconciliation
+  if (distinctWorkers.size >= 2) return true;
+  // Multi-assignment rework/follow-up on a worker
+  if (taskAssignments.length >= 2) return true;
+  for (const workerId of distinctWorkers) {
+    const desc = record.operations[`moa:agent:${workerId}`] as
+      | { role?: string }
+      | undefined;
+    // Any state-mutating / execution role worker
+    if (desc?.role && EXECUTION_WORKER_ROLES.has(desc.role)) return true;
+    // Any worker that failed, aborted, or required retry recovery
+    if (
+      record.completions.some(
+        (c) => c.workerId === workerId && c.outcome !== "completed",
+      )
+    )
+      return true;
+  }
+  return false;
+}
 /** Explicit file references; a declared delivery path is not an input specification. */
 function referencedInputPaths(body: string): string[] {
   const paths: string[] = [];
@@ -146,11 +201,15 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
       if (!input.success || input.data.finished) return "";
       const bound = boundSchema.safeParse(record.operations[`${key}:${record.project.coordinatorSessionId}`]);
       const reviewRequested = host.config.completionVerification === true ||
-        (bound.success && bound.data.taskId === input.data.taskId);
+        (bound.success && bound.data.taskId === input.data.taskId) ||
+        (host.config.completionVerification === "risk-triggered" &&
+          hasTaskRiskActivity(agent, record, input.data.startTurn ?? input.data.turn));
       // Native checkpoints replace model-visible history while preserving the
       // original audit events. Recover task inputs from our existing capture;
       // this does not request acceptance or create any review helpers.
-      const compacted = !reviewRequested && host.config.completionVerification === "on-demand" &&
+      const compacted = !reviewRequested &&
+        (host.config.completionVerification === "on-demand" ||
+          host.config.completionVerification === "risk-triggered") &&
         agent.session.surface.nodes.some(seq => {
           const event = agent.session.eventAt(seq);
           if (event?.type !== "user/message") return false;
@@ -234,7 +293,7 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
   const create = async (parent: Agent, input: Input, signal: AbortSignal): Promise<Helpers> => {
     const record = host.record(parent.id)!;
     const root = record.project.workspacePath;
-    const rubricPath = resolve(root, "rubrics.md");
+    const rubricPath = resolve(dirname(record.project.paths.notes), "rubrics.md");
     const generation = randomUUID();
     generations.set(parent, generation);
     let rubric: string | undefined;
@@ -391,8 +450,10 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
     if (mounted.has(agent)) return;
     mounted.set(agent, () => {});
     const off = agent.ctx.tools.register(defineTool({
-      name: tools.review, description: host.record(agent.id) && host.config.completionVerification === "on-demand"
-        ? `Request independent acceptance for the current task when a separate check adds value. Bind concrete criteria and an exact, natural completion statement, then present your final candidate. The Host runs hidden acceptance before closing; ${tools.observe} is for managed Worker children. The Builder derives its rubric from original human requirements.`
+      name: tools.review, description: host.record(agent.id) &&
+        (host.config.completionVerification === "on-demand" ||
+          host.config.completionVerification === "risk-triggered")
+        ? `Request independent blind acceptance for the current task (also triggered automatically in risk-triggered mode whenever Workers execute work). Bind concrete criteria and an exact, natural completion statement, then present your final candidate. The Host runs hidden blind acceptance before closing; ${tools.observe} is for managed Worker children. The Builder derives its rubric from original human requirements.`
         : "Bind this task's completion criteria and exact completion promise to include in the final answer.",
       parameters: { criteria: { type: "string", required: true, description: "Task completion criteria" }, promise: { type: "string", required: true, description: "Exact complete promise" } }, output,
       async execute(args, exec) {
@@ -434,7 +495,9 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
       return decision;
     }
     const continuation = prior.success && !prior.data.finished && !priorCompleted;
-    const base: Input = continuation ? { ...prior.data, turn: start.data.turn } : { taskId: randomUUID(), turn: start.data.turn, finished: false, requirements: [], sources: {}, sourceVersions: [], attachments: [] };
+    const base: Input = continuation
+      ? { ...prior.data, turn: start.data.turn, startTurn: prior.data.startTurn ?? prior.data.turn }
+      : { taskId: randomUUID(), turn: start.data.turn, startTurn: start.data.turn, finished: false, requirements: [], sources: {}, sourceVersions: [], attachments: [] };
     const input = await retainTaskInputs(agent, base, human, signal);
     await host.update(agent.id, (r) => ({ ...r, operations: { ...r.operations, [sourceKey]: z.json().parse(input) } }));
     const old = helpers.get(agent);
@@ -460,8 +523,21 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
       return;
     }
     // Only the direct-to-human Coordinator gets independent outcome helpers.
-    if (!host.record(agent.id) || !current.success || current.data.finished) return;
-    if (host.config.completionVerification !== true && (!gate.success || !currentTask || gateCompleted)) return;
+    const ownRecord = host.record(agent.id);
+    if (!ownRecord || !current.success || current.data.finished) return;
+    const riskTriggered =
+      host.config.completionVerification === "risk-triggered" &&
+      hasTaskRiskActivity(
+        agent,
+        ownRecord,
+        current.data.startTurn ?? current.data.turn,
+      );
+    if (
+      host.config.completionVerification !== true &&
+      !riskTriggered &&
+      (!gate.success || !currentTask || gateCompleted)
+    )
+      return;
     if (agent.inbox.nextStep.length) return;
     const wake = new AbortController();
     const listener = () => { if (agent.inbox.nextStep.length) wake.abort(); };

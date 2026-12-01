@@ -133,7 +133,7 @@ try {
   ({ ctx, shutdown } = await runProfile({ profile: 'evaluation', patchFiles: [], args: [],
     environment: boot.loadLayeredEnv('dsh', project),
     resolvedProfile: { profile, installAnchor: join(runtime, 'package.json') } }));
-  if (moa) assert.equal(ctx.projectMode.config.completionVerification, 'on-demand');
+  if (moa) assert.ok(['on-demand', 'risk-triggered'].includes(ctx.projectMode.config.completionVerification), `Unexpected completionVerification: ${ctx.projectMode.config.completionVerification}`);
   result.compaction.resolvedConfig = verifyCompactionConfig(ctx.compaction?.config, compactPolicy, manifest.model);
   ctx.on('agent/created', ({ agent }) => agents.push(agent));
   ctx.on('agent/error', ({ agent, error }) => errors.push({ agentId: agent?.id, message: errorText(error) }));

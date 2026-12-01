@@ -1,9 +1,21 @@
 import z from "@deepseek-ai/schemastery";
+export type CompletionVerificationMode =
+  | boolean
+  | "on-demand"
+  | "risk-triggered";
 export interface Config {
   backgroundStrategy: "after-seconds" | "new-message" | "llm-judge";
   backgroundAfterSeconds: number;
-  completionVerification: boolean | "on-demand";
+  completionVerification: CompletionVerificationMode;
   dataDirectory: string;
+  /** Keep Coordinator cognitively thin by suppressing heavy execution/noisy tools. */
+  thinCoordinator: boolean;
+  /** Heavy execution and high-entropy inspection tools reserved for Workers when thinCoordinator is true. */
+  coordinatorHeavyTools: string[];
+  /** Isolate per-session notes.md / archived.md / reports under .moa/sessions/<projectId> while sharing context/. */
+  sessionScopedMemory: boolean;
+  /** Inline char threshold for Worker final reports delivered to Coordinator; larger reports offload to disk with a pointer. */
+  workerReportInlineMaxChars: number;
   coordinatorHiddenTools: string[];
   progressTextMaxChars: number;
   retryInitialDelayMs: number;
@@ -13,8 +25,25 @@ export interface Config {
 export const Config: z<Config> = z.object({
   backgroundStrategy: z.union(["after-seconds", "new-message", "llm-judge"]).default("llm-judge"),
   backgroundAfterSeconds: z.number().min(0).default(10),
-  completionVerification: z.union([z.const("on-demand"), z.boolean()]).default("on-demand"),
+  completionVerification: z
+    .union([z.const("risk-triggered"), z.const("on-demand"), z.boolean()])
+    .default("risk-triggered"),
   dataDirectory: z.string().default("."),
+  thinCoordinator: z.boolean().default(true),
+  coordinatorHeavyTools: z
+    .array(z.string())
+    .default([
+      "pwsh",
+      "bash",
+      "edit",
+      "write",
+      "grep",
+      "read_image",
+      "web_search",
+      "web_fetch",
+    ]),
+  sessionScopedMemory: z.boolean().default(true),
+  workerReportInlineMaxChars: z.number().min(500).step(1).default(6000),
   coordinatorHiddenTools: z
     .array(z.string())
     .default([

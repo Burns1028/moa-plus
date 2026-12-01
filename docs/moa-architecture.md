@@ -18,9 +18,9 @@ MoA+ 以 DeepSeek Harness 插件的形式，复用原生运行体、会话、工
 
 Coordinator 与 Worker 使用同一套原生 Agent Loop。区别在于身份、工具和继承权限。身份写入对话历史：moa_dispatch 放在初始任务之前，moa_branch 放在继承历史之后，说明实际 ID、目录与隔离方式、`reportTo` 和汇报要求，不为每个 Worker 改写 System Prompt。
 
-Coordinator 是直接面对用户的主执行者，负责目标、方向判断和最终交付，可以自己完成完整的调查、实现和测试。团队在有用时参与：协作应提供有用的并行工作、独立视角或明确减负；分工按实际责任与剩余不确定性判断，不靠任务关键词或命令次数硬性规定。
+Coordinator 是面向用户的**薄协调器（Thin Coordinator）与认知控制面**，负责意图主权、任务拆解、证据裁判、风险控制和最终交付。默认开启 `thinCoordinator: true` 时，重型与高熵执行工具（`pwsh`、`bash`、`edit`、`write`、`grep`、`read_image`、`web_search`、`web_fetch`）从 Coordinator 物理剥离，主上下文保持干净；纯聊天或简单概念答复仍可直接 1 步零开销完成，凡涉真实探测、执行或复杂综合均通过 `moa_dispatch` 委派给 Worker。
 
-Worker 对一个明确的执行或调查责任持续工作，可以是只读 Explorer、Planner、联网 Deep Research 或通用执行者。Explorer 和 Planner 只有文件探查工具，没有 Bash；需要运行命令、构建或测试的责任应选择 General-purpose，即使只是只读验收。每条工作线只有一名负责人，负责实现、检查和整合；Coordinator 传递已有结论与产物，复用已完成的检查。独立审阅聚焦尚未解决的问题或风险，提供具体问题、原始要求或数据依据及可复现检查，并区分已证实的缺陷与尚待确认的建议。负责人先对照原始规范、数据和契约核实意见，再修改产物和检查；较晚到达的建议不会改变原始契约，有歧义时保留或澄清歧义。默认不开放下级派生；需要多层团队时明确启用 `nested`。创建者、moa_branch 的历史来源和最终汇报对象是三个不同的事实。
+Worker 在独立上下文中承担具体职责，采用四个正交专家角色：`Investigator`（读/查/搜/诊断取证，禁止改文件）、`Executor`（全量原生执行、修改、构建与测试）、`Critic`（独立盲审与可复现核查，禁止改产物）、`Researcher`（联网与文档检索）；同时在运行时保持对旧角色名（`Explorer`/`Planner`/`Deep Research`/`General-purpose`）的兼容。每条工作线只有一名负责人；`workspace` 默认为 `auto`（只读角色与非 Git 目录自动走 `shared`，Git 仓库中的 `Executor` 自动用独立 worktree 隔离）；支持按 Worker 传入 `evidence_required`、`constraints`、`effort`（通过原生 `agent.model.select()` 路由）与可选 `model`。独立审阅与盲审只接收原始需求与一手产物引用，不传递作者内部推理。默认不开放下级派生；需要多层团队时明确启用 `nested`。创建者、`moa_branch` 的历史来源和最终汇报对象是三个不同的事实。
 
 ## Coordinator 的操作流
 
@@ -58,25 +58,25 @@ Isolated 默认使用独立 Git worktree，带入源目录当前的暂存、未�
 
 ```text
 workspace/
-├── notes.md                 Coordinator：阶段、待办、分工、进度、阻塞、产物引用
-├── archived.md              Coordinator：告一段落的工作及结果
-├── rubrics.md               独立验收标准
+├── .moa/sessions/<projectId>/
+│   ├── notes.md             Coordinator 私有：当前会话目标、已验证事实、已证伪路径、分工与阻塞
+│   ├── archived.md          Coordinator 私有：当前会话告一段落的工作及结果
+│   ├── rubrics.md           当前会话独立验收标准
+│   └── reports/             超长 Worker 报告自动落盘目录（Pointer over Payload）
 └── context/
-    ├── index.md             共同维护：文件路径与简短介绍
+    ├── index.md             工作区共享：跨任务可复用的已验证事实索引
     └── ...                  可复用的事实、决策和方法
 ```
 
-`notes.md` 由 Coordinator 维护，每次推理只有一份当前完整快照。内容不变时不追加，旧会话里的重复快照通过原生 surface replacement 退出当前模型输入，原始事件仍保留为审计记录。超过 8,000 字符只追加整理提醒，不截断；Coordinator 把已完成条目及结果移入 `archived.md`，把有复用价值的详细背景移入 Context。
+每个 MoA+ 会话的 `notes.md`、`archived.md`、`rubrics.md` 与 `reports/` 物理隔离在 `.moa/sessions/<projectId>/` 下，彻底消除同一工作区内不同会话互相串味。Coordinator 通过专属工具 `moa_notes` 维护自身笔记，每次推理仅注入一份当前完整快照，旧快照通过原生 surface replacement 退出模型输入。超过 8,000 字符只追加整理提醒，不截断。Worker 超长最终报告（默认 >6,000 字符）在投递给 Coordinator 前自动落盘到 `reports/`，仅投递有界头尾预览与文件路径指针。
 
-Coordinator 与 Workers 共同维护 Context。需要共享知识时先读索引，再按需读正文；派活传文件引用，不反复复制大段背景。Agent 在符合当前任务写入要求时贡献确认过、对后续工作有用的新发现；任务内推导和例行检查清单留在指定产物或最终结果，没有新知识时无需更新 Context。Coordinator 按需合并、整理和删除过时内容。`moa_context` 从隔离 worktree 访问真正的共享库，按版本替换避免覆盖别人刚写的内容。
+Coordinator 与 Workers 共同维护工作区共享的 `context/`。需要共享知识时先读 `context/index.md`，再按需读正文；只贡献已证实、跨任务可复用的事实。`moa_context` 从隔离 worktree 访问真正的共享库，按版本替换避免覆盖他人更新。已有旧会话保存路径保持兼容不被迁移。
 
-已有保存路径继续保留，旧 `context/context.md` 文件也不会被覆盖。相同 cwd 的会话共享这些工作区文件；独立项目宜使用独立工作区。
-
-## 后台工具与完成门禁
+## 后台工具与风险触发盲审门禁
 
 慢工具超过阈值后，可按 AfterSeconds、NewMessage 或轻量 LLM Judge 策略转后台。没有新消息的 AfterSeconds 在当前 turn 内继续思考；消息驱动的转后台写入 Tool Message 占位、结束原 turn，再由新消息开启下一轮。真实结果随后回流，Agent 可以查询、取消，并在空闲时被唤醒。
 
-验收默认按需，由 Coordinator 在正常推理中自行判断，通过 `moa_review` 为当前任务请求独立验收，不用用户手动开配置，也不增加一次分类模型调用。调用前不创建验收助手；原始人类需求和规格快照仍在实现前保留，避免晚启用时把修改后的文件当成原要求。绑定的承诺用自然的完成语句，Ralph 在结束出口检查。Builder 只看原始需求与规格快照，使用模型支持的最低推理档位提取标准；Verifier 读 `rubrics.md` 并通过原生工具检查产物。未通过、缺证据或不完整的承诺会触发继续工作。任务完成后解除绑定，下一任务重新按需判断；Worker 自己的承诺不会递归启动验收助手。
+默认验收策略为 `completionVerification: "risk-triggered"`：纯聊天与单次干净的只读查询零开销直接结束，不创建任何验收助手；一旦本任务调用了 `Executor`、产生工作区变更、协调了多个 Worker、经历了 Worker 异常重试，或主 Agent 显式调用 `moa_review`，Host 会在结束前自动运行隐藏的 Rubric Builder 与独立盲审 Outcome Verifier。原始人类需求和规格快照仍在实现前保留；Builder 只看原始需求与规格快照，使用模型支持的最低推理档位提取标准；Verifier 读当前会话的 `rubrics.md` 并通过原生工具核查实际产物与目标一致性。未通过、缺证据或违背负向约束会触发继续工作。任务完成后解除绑定，下一任务重新按需/按风险判断；Worker 自己的承诺不会递归启动验收助手。
 
 Verifier 通过私有的 `moa_submit_review` 工具提交本次判词，直接结束原生审查轮次。提交不算取证，也不能代替必需的成功测试；旧的合法 JSON 判词格式继续兼容。判词与当前候选绑定，中断或下一次审查不会复用旧的 Pass。Coordinator 会收到与实际配置一致的自动验收说明，知道 `rubrics.md` 由宿主管理、最终验收如何运行；关闭配置时则明确说明未启用，不给 Worker 注入这项 Coordinator 专属保证。
 
