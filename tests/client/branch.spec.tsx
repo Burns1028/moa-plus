@@ -84,9 +84,7 @@ it("adds only expandable worker rows and preserves the native child address and 
   const f = fixture();
   try {
     const view = render(<ProjectBranch {...(f.props as any)} />);
-    expect(screen.queryByText("Builder")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Expand Workers" }));
-    expect(f.parentOpen).not.toHaveBeenCalled();
+    // Workers expand by default so spawned children are immediately visible
     const child = screen.getByRole("button", { name: "BuilderWorking" });
     const identity = child.querySelector("svg")!.outerHTML;
     fireEvent.click(child);
@@ -105,6 +103,7 @@ it("adds only expandable worker rows and preserves the native child address and 
         .outerHTML,
     ).toBe(identity);
     fireEvent.click(screen.getByRole("button", { name: "Collapse Workers" }));
+    expect(f.parentOpen).not.toHaveBeenCalled();
     expect(screen.queryByText("Renamed")).toBeNull();
     view.unmount();
     render(<ProjectBranch {...(f.props as any)} />);
@@ -152,7 +151,6 @@ it("shows native running motion only while the worker runs and keeps its identit
   const f = fixture();
   try {
     render(<ProjectBranch {...(f.props as any)} />);
-    fireEvent.click(screen.getByRole("button", { name: "Expand Workers" }));
     const row = screen.getByRole("button", { name: "BuilderWorking" });
     const identity = row.querySelector(".pm-worker-icon")!.outerHTML;
     expect(row.querySelector('[data-state="ongoing"]')).not.toBeNull();

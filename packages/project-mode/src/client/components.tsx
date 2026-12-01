@@ -9,7 +9,7 @@ import type { SessionTarget } from "@deepseek-ai/dsh-api-session-controller/clie
 import type { ProjectKey } from "./locales.ts";
 import type { ProjectClient } from "./runtime.ts";
 import type { WorkerCapsule } from "./store.ts";
-import { useElapsed, useSelected, useStylesheet } from "./hooks.ts";
+import { useSelected, useStylesheet } from "./hooks.ts";
 import { styles } from "./styles.ts";
 import { WorkerIcon } from "./worker-icon.tsx";
 
@@ -171,16 +171,12 @@ export function VerificationStrip({
 
 function WorkerCapsuleItem({
   c,
-  sessionId,
   closed,
-  client,
   open,
   t,
 }: {
   c: WorkerCapsule;
-  sessionId: SessionId;
   closed: boolean;
-  client: ProjectClient;
   open: SharedProps["open"];
   t: Translator;
 }) {
@@ -197,14 +193,10 @@ function WorkerCapsuleItem({
           .trim()
       : undefined,
     running =
-      c.status === "working" ||
-      c.status === "starting" ||
-      c.status === "stopping",
-    active = running || c.status === "waiting-user",
-    canStop = !closed && (c.status === "working" || c.status === "starting"),
-    stopping = client.isStoppingWorker(c.workerId);
-  const elapsed = useElapsed(c.startedAt, running && !closed);
-  const detail = active && progress ? progress : status;
+      !closed &&
+      (c.status === "working" ||
+        c.status === "starting" ||
+        c.status === "stopping");
   const metaLine = [role, workspace, c.workspaceBranch, effort, c.model]
     .filter(Boolean)
     .join(" · ");
@@ -239,26 +231,7 @@ function WorkerCapsuleItem({
           )}
         </span>
         <strong>{c.name}</strong>
-        {role && <span className="pm-role-pill">{role}</span>}
-        <span className="pm-progress">{detail}</span>
-        {elapsed && <span className="pm-elapsed">{elapsed}</span>}
       </button>
-      {canStop && (
-        <button
-          type="button"
-          className="pm-capsule-stop"
-          aria-label={t("stopWorker", { name: c.name })}
-          title={t("stopWorker", { name: c.name })}
-          disabled={stopping}
-          onClick={() => {
-            void client.stopWorker(sessionId, c.workerId);
-          }}
-        >
-          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-            <rect x="2" y="2" width="6" height="6" rx="1" fill="currentColor" />
-          </svg>
-        </button>
-      )}
     </li>
   );
 }
@@ -281,11 +254,6 @@ export function WorkerCapsuleList({
   const capsules = useSelected(client.store.subscribe, () =>
     client.store.turn(sessionId, turn, closed, segmentStartSeq),
   );
-  const stopVersion = useSelected(
-    client.subscribeModes,
-    () => client.modeVersion,
-  );
-  void stopVersion;
   if (!capsules.length) return null;
   return (
     <ul className="pm-capsules" aria-label={t("workers")}>
@@ -293,9 +261,7 @@ export function WorkerCapsuleList({
         <WorkerCapsuleItem
           key={c.key}
           c={c}
-          sessionId={sessionId}
           closed={closed}
-          client={client}
           open={open}
           t={t}
         />

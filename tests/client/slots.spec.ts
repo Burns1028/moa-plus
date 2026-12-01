@@ -206,7 +206,7 @@ it("registers on real native SlotRegistry without taking child owners, and unloa
         expect(screen.getByRole("button", { name: "openWorker" })).toBe(
           mountedCapsule,
         );
-        expect(screen.getByText("Public text")).toBeTruthy();
+        expect(mountedCapsule.title).toContain("Public text");
         act(() =>
           client.store.accept({
             ...base,
@@ -215,7 +215,7 @@ it("registers on real native SlotRegistry without taking child owners, and unloa
           }),
         );
         expect(count()).toBe(1);
-        expect(screen.queryByText("Later live run")).toBeNull();
+        expect(mountedCapsule.title).not.toContain("Later live run");
         act(() => client.store.accept(outcome));
       } else {
         act(() => client.store.accept(outcome));
@@ -227,7 +227,7 @@ it("registers on real native SlotRegistry without taking child owners, and unloa
         mountedCapsule,
       );
       expect(mountedCapsule.title).toContain("Frozen result");
-      expect(mountedCapsule.textContent?.match(/completed/g)).toHaveLength(1);
+      expect(mountedCapsule.textContent).toBe("Builder");
       act(() =>
         client.store.accept({
           ...outcome,

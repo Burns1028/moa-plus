@@ -30,7 +30,6 @@ it.each(["capsule", "sidebar", "timeline"] as const)(
           renderRow: (prefix: React.ReactNode) => <div>{prefix}<span>Coordinator</span></div>,
           renderChild: (child: any) => <button key={child.sessionId} onClick={child.onOpen}>{child.title}</button>,
         } as any)} />);
-        fireEvent.click(screen.getByRole("button", { name: "Expand Workers" }));
         fireEvent.click(screen.getByRole("button", { name: "Builder" }));
       } else {
         const abort = new AbortController();
