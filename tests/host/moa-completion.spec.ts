@@ -99,9 +99,10 @@ it.skipIf(!hasBash).each(["native", "ptc"])("inherits preset execution tools for
       agentOptions: { provider: "test", model: "test" },
       setup: async ctx => { await f.ctx.agentPresets.mount(ctx); },
     });
-    await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
     expect(f.ctx.tools.get("bash")).toBeUndefined();
     expect(f.ctx.tools.get("bash", agent)).toBeDefined();
+    await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
+    expect(f.ctx.tools.get("bash", agent)).toBeUndefined();
     let main = 0, verifier = 0;
     let builderTools: string[] | undefined, verifierTools: string[] | undefined;
     f.adapter.handler = options => {
