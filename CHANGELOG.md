@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.2 — 2026-12-01
+
+- Upgrade `workspace: "auto"` to isolate Git worktrees only when >= 2 write workers run concurrently (single write workers now operate directly in `shared` with zero merge friction; explicit `isolated` remains strict).
+- Add Coordinator-only `moa_workspace` (`action: "diff" | "land"`) so Thin Coordinator can inspect an isolated worktree's net changes relative to its snapshot base and land winning work cleanly into the main workspace via 3-way `git apply` without shell tools.
+- Enrich `VerificationStatusView` with bounded `issues` and `rubric` previews and make `VerificationStrip` expandable so blind-review gaps and verified checklists are inspectable directly in the conversation.
+- Verify and surface mid-conversation escalation from idle ordinary sessions to MoA+ with a clear toggle tooltip.
+- Add a team summary bar, live elapsed timers, worktree branch badges, and one-click `Stop all` in `WorkersPanel`.
+- Deduplicate client `<style>` injection via ref-counted `useStylesheet`, remove the unused `react-dom` peerDependency and `moa-wordmark.png`, and sync `package-lock.json` and `installed-smoke.mjs`.
+
 ## 0.3.1 — 2026-12-01
 
 - Surface Worker `role`, `workspaceMode`, `effort`, and `model` metadata in `WorkerView`, capsules, and `WorkersPanel`, along with live running indicators (`StateDot`) on active capsules.

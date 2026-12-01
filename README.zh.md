@@ -33,12 +33,12 @@
 
 ## 快速开始
 
-当前稳定版：**[MoA+ v0.3.1](https://github.com/Burns1028/moa-plus/releases/tag/v0.3.1)**。需要 **Node 24.9+**、npm 和 Git。
+当前稳定版：**[MoA+ v0.3.2](https://github.com/Burns1028/moa-plus/releases/tag/v0.3.2)**。需要 **Node 24.9+**、npm 和 Git。
 
 克隆仓库并启动独立的 Web 运行时（内置匹配的 DSH `0.2.1-rc.3` 兼容环境，不会改动你本机的 Desktop 应用或 `~/.dsh`）：
 
 ```sh
-git clone --branch v0.3.1 --single-branch https://github.com/Burns1028/moa-plus.git
+git clone --branch v0.3.2 --single-branch https://github.com/Burns1028/moa-plus.git
 cd moa-plus
 npm ci
 node scripts/apply-native-compat.mjs --dry-run
