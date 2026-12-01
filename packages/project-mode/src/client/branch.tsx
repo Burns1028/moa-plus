@@ -36,13 +36,14 @@ type BranchProps = PropsRuntime<"sidebar.workspaces.session.branch"> &
 function savedExpansion(id: string): boolean {
   try {
     const own = localStorage.getItem(`project-mode.branch:${id}`);
-    return own === null
-      ? JSON.parse(localStorage.getItem("project-mode.expansion") ?? "{}")[
-          id
-        ] === true
-      : own === "true";
+    if (own !== null) return own === "true";
+    const legacy = JSON.parse(
+      localStorage.getItem("project-mode.expansion") ?? "{}",
+    )[id];
+    // Expand spawned Workers by default so users immediately see them in the sidebar.
+    return typeof legacy === "boolean" ? legacy : true;
   } catch {
-    return false;
+    return true;
   }
 }
 

@@ -112,40 +112,8 @@ it("wordmark stays stable during request, exposes busy without adjacent text and
   client.dispose();
 });
 
-it("shows one completed label without duplicating a missing progress fallback", () => {
+it("renders a minimal capsule with only icon and worker name while keeping full details in tooltip", () => {
   const client = new ProjectClient({} as any);
-  const data = snapshot();
-  data.closedTurnOutcomes = [
-    {
-      coordinatorSessionId: sid("parent"),
-      coordinatorTurn: 3,
-      workerId: sid("child"),
-      status: "completed",
-      completionIds: [],
-    },
-  ];
-  client.store.accept(data);
-  try {
-    render(
-      <WorkerCapsuleList
-        client={client}
-        sessionId={sid("parent")}
-        turn={3}
-        closed
-        open={vi.fn()}
-        t={t}
-      />,
-    );
-    const button = screen.getByRole("button", { name: "Open worker: Builder" });
-    expect(button.textContent?.match(/Completed/g)).toHaveLength(1);
-  } finally {
-    client.dispose();
-  }
-});
-
-it("shows worker role pill, rich tooltip, and inline stop button on active capsules", async () => {
-  const control = vi.fn(async () => ({ ok: true, value: { accepted: true } }));
-  const client = new ProjectClient({ control } as any);
   const data = snapshot();
   data.workers[0] = {
     ...data.workers[0],
@@ -154,6 +122,7 @@ it("shows worker role pill, rich tooltip, and inline stop button on active capsu
     effort: "medium",
     phase: "working",
     status: "busy",
+    progressText: "| Col | Val |\n| --- | --- |\n| OK | 42 |",
   };
   client.store.accept(data);
   try {
@@ -168,34 +137,16 @@ it("shows worker role pill, rich tooltip, and inline stop button on active capsu
       />,
     );
     const capsule = screen.getByRole("button", { name: "Open worker: Builder" });
-    expect(capsule.textContent).toContain("Investigator");
-    expect(capsule.getAttribute("title")).toContain("Shared workspace");
-    expect(capsule.getAttribute("title")).toContain("Medium effort");
-    // Markdown table noise is stripped from capsule progress preview
-    act(() =>
-      client.store.accept({
-        ...data,
-        revision: 2,
-        workers: [
-          {
-            ...data.workers[0],
-            progressText: "| Col | Val |\n| --- | --- |\n| OK | 42 |",
-          },
-        ],
-      }),
-    );
-    expect(capsule.textContent).not.toContain("|");
-    expect(capsule.textContent).toContain("OK 42");
-    const stopBtn = screen.getByRole("button", { name: "Stop Builder" });
-    fireEvent.click(stopBtn);
-    await vi.waitFor(() =>
-      expect(control).toHaveBeenCalledWith(
-        sid("parent"),
-        { action: "interrupt", worker_id: sid("child") },
-        expect.any(String),
-        expect.any(AbortSignal),
-      ),
-    );
+    // Minimal capsule shows only the worker's name (no noisy status, timer, role pill, or stop button)
+    expect(capsule.textContent).toBe("Builder");
+    expect(screen.queryByRole("button", { name: "Stop Builder" })).toBeNull();
+    // Rich details remain cleanly accessible in hover tooltip without Markdown table pipes
+    const title = capsule.getAttribute("title") ?? "";
+    expect(title).toContain("Investigator");
+    expect(title).toContain("Shared workspace");
+    expect(title).toContain("Medium effort");
+    expect(title).toContain("OK 42");
+    expect(title).not.toContain("|");
   } finally {
     client.dispose();
   }

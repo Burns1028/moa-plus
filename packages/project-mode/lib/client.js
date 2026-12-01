@@ -6454,9 +6454,9 @@ window.__ModuleLoader__.load({
 		/** Only Project-owned controls; native sidebar rows keep all native styling. */
 		const styles = `
 .pm-toggle,.pm-capsules,.pm-readonly,.pm-verification{color:var(--dsw-alias-label-primary);font:inherit;font-size:13px}
-.pm-capsule,.pm-readonly button,.pm-parent,.pm-capsule-stop{font:inherit;color:inherit;border:0;background:transparent;border-radius:6px;padding:5px 7px;cursor:pointer}
-.pm-capsule:hover,.pm-readonly button:hover,.pm-parent:hover,.pm-capsule-stop:hover{background:var(--dsw-alias-interactive-bg-hover)}
-.pm-capsule:focus-visible,.pm-mode-button:focus-visible,.pm-parent:focus-visible,.pm-capsule-stop:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
+.pm-capsule,.pm-readonly button,.pm-parent{font:inherit;color:inherit;border:0;background:transparent;border-radius:6px;padding:5px 7px;cursor:pointer}
+.pm-capsule:hover,.pm-readonly button:hover,.pm-parent:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.pm-capsule:focus-visible,.pm-mode-button:focus-visible,.pm-parent:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
 .pm-toggle [role=alert],.pm-toggle [role=status]{font-size:11px;margin-left:6px}
 .pm-mode-button{display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-tertiary);padding:5px 4px;cursor:pointer}
 .pm-mode-button[aria-pressed=true],.pm-fixed{color:#526b00}
@@ -6470,17 +6470,11 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 [data-slot="conversation.composer.bar"]:has(.pm-parent) [data-slot="conversation.input.permission"]{display:none!important}
 .pm-fixed{display:inline-flex;align-items:center;padding:5px 4px}
 .pm-capsules{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:8px 0}
-.pm-capsules>li{display:inline-flex;align-items:center;min-width:0;max-width:100%;border:1px solid var(--dsw-alias-border-l4);border-radius:999px;overflow:hidden}
-.pm-capsule{box-sizing:border-box;display:inline-flex;min-width:0;max-width:min(100%,280px);height:28px;gap:6px;align-items:center;text-align:left;border-radius:0;padding:4px 8px;font-size:12px;line-height:18px}
+.pm-capsules>li{display:inline-flex;min-width:0;max-width:100%}
+.pm-capsule{box-sizing:border-box;display:inline-flex;width:auto;min-width:0;max-width:min(100%,260px);height:28px;gap:6px;align-items:center;text-align:left;border:1px solid var(--dsw-alias-border-l4);border-radius:999px;padding:4px 10px 4px 7px;font-size:12px;line-height:18px}
 .pm-capsule-icon{position:relative;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;flex:none}
 .pm-capsule-icon .pm-capsule-running{position:absolute;left:-3px;top:-3px;pointer-events:none}
-.pm-capsule strong{min-width:0;max-width:108px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
-.pm-role-pill{flex:none;font-size:10px;line-height:14px;padding:1px 5px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover,#8882);color:var(--dsw-alias-label-secondary)}
-.pm-progress{min-width:0;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary)}
-.pm-elapsed{flex:none;font-size:11px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary)}
-.pm-capsule-stop{display:inline-flex;align-items:center;justify-content:center;width:24px;height:28px;padding:0;border-left:1px solid var(--dsw-alias-border-l4);border-radius:0;color:var(--dsw-alias-label-tertiary);flex:none}
-.pm-capsule-stop:hover{color:var(--dsw-alias-state-danger-primary,#c44)}
-.pm-capsule-stop:disabled{cursor:default;opacity:.45}
+.pm-capsule strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
 .pm-worker-icon{display:block;flex:0 0 auto;width:24px;height:24px}
 .pm-capsule .pm-worker-icon{width:16px;height:16px}
 .pm-verification{display:inline-flex;align-items:center;gap:7px;margin:6px 0 2px;padding:4px 10px;border-radius:999px;border:1px solid var(--dsw-alias-border-l4);font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
@@ -6822,10 +6816,8 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 				})]
 			});
 		}
-		function WorkerCapsuleItem({ c, sessionId, closed, client, open, t }) {
-			const status = t(c.status), role = roleLabel(t, c.role), workspace = c.workspaceMode ? t(`workspace.${c.workspaceMode}`) : void 0, effort = c.effort ? t(`effort.${c.effort}`) : void 0, progress = c.text ? (0, _deepseek_ai_dsh_client_ui_primitives.extractMarkdownPlainText)(c.text).replace(/\|+/g, " ").replace(/\s+/g, " ").trim() : void 0, running = c.status === "working" || c.status === "starting" || c.status === "stopping", active = running || c.status === "waiting-user", canStop = !closed && (c.status === "working" || c.status === "starting"), stopping = client.isStoppingWorker(c.workerId);
-			const elapsed = useElapsed(c.startedAt, running && !closed);
-			const detail = active && progress ? progress : status;
+		function WorkerCapsuleItem({ c, closed, open, t }) {
+			const status = t(c.status), role = roleLabel(t, c.role), workspace = c.workspaceMode ? t(`workspace.${c.workspaceMode}`) : void 0, effort = c.effort ? t(`effort.${c.effort}`) : void 0, progress = c.text ? (0, _deepseek_ai_dsh_client_ui_primitives.extractMarkdownPlainText)(c.text).replace(/\|+/g, " ").replace(/\s+/g, " ").trim() : void 0, running = !closed && (c.status === "working" || c.status === "starting" || c.status === "stopping");
 			const metaLine = [
 				role,
 				workspace,
@@ -6840,73 +6832,32 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 				progress,
 				c.queueLength ? t("queued", { count: c.queueLength }) : void 0
 			].filter(Boolean))].join("\n");
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("li", { children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
 				type: "button",
 				className: "pm-capsule",
 				onClick: () => open(c.address),
 				"aria-label": t("openWorker", { name: c.name }),
 				title: tooltip,
-				children: [
-					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
-						className: "pm-capsule-icon",
-						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(WorkerIcon, { workerId: c.workerId }), running && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, {
-							state: "ongoing",
-							size: 22,
-							className: "pm-capsule-running"
-						})]
-					}),
-					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("strong", { children: c.name }),
-					role && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-						className: "pm-role-pill",
-						children: role
-					}),
-					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-						className: "pm-progress",
-						children: detail
-					}),
-					elapsed && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-						className: "pm-elapsed",
-						children: elapsed
-					})
-				]
-			}), canStop && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
-				type: "button",
-				className: "pm-capsule-stop",
-				"aria-label": t("stopWorker", { name: c.name }),
-				title: t("stopWorker", { name: c.name }),
-				disabled: stopping,
-				onClick: () => {
-					client.stopWorker(sessionId, c.workerId);
-				},
-				children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("svg", {
-					width: "10",
-					height: "10",
-					viewBox: "0 0 10 10",
-					"aria-hidden": "true",
-					children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("rect", {
-						x: "2",
-						y: "2",
-						width: "6",
-						height: "6",
-						rx: "1",
-						fill: "currentColor"
-					})
-				})
-			})] });
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+					className: "pm-capsule-icon",
+					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(WorkerIcon, { workerId: c.workerId }), running && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, {
+						state: "ongoing",
+						size: 22,
+						className: "pm-capsule-running"
+					})]
+				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("strong", { children: c.name })]
+			}) });
 		}
 		function WorkerCapsuleList({ client, sessionId, turn, closed, segmentStartSeq, open, t }) {
 			useStylesheet("moa-core", styles);
 			const capsules = useSelected(client.store.subscribe, () => client.store.turn(sessionId, turn, closed, segmentStartSeq));
-			useSelected(client.subscribeModes, () => client.modeVersion);
 			if (!capsules.length) return null;
 			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
 				className: "pm-capsules",
 				"aria-label": t("workers"),
 				children: capsules.map((c) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)(WorkerCapsuleItem, {
 					c,
-					sessionId,
 					closed,
-					client,
 					open,
 					t
 				}, c.key))
@@ -7508,9 +7459,11 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 		function savedExpansion(id) {
 			try {
 				const own = localStorage.getItem(`project-mode.branch:${id}`);
-				return own === null ? JSON.parse(localStorage.getItem("project-mode.expansion") ?? "{}")[id] === true : own === "true";
+				if (own !== null) return own === "true";
+				const legacy = JSON.parse(localStorage.getItem("project-mode.expansion") ?? "{}")[id];
+				return typeof legacy === "boolean" ? legacy : true;
 			} catch {
-				return false;
+				return true;
 			}
 		}
 		/** Add only the disclosure and children; DSH renders every row and the browser. */

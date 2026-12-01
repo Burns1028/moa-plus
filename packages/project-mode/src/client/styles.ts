@@ -1,9 +1,9 @@
 /** Only Project-owned controls; native sidebar rows keep all native styling. */
 export const styles = `
 .pm-toggle,.pm-capsules,.pm-readonly,.pm-verification{color:var(--dsw-alias-label-primary);font:inherit;font-size:13px}
-.pm-capsule,.pm-readonly button,.pm-parent,.pm-capsule-stop{font:inherit;color:inherit;border:0;background:transparent;border-radius:6px;padding:5px 7px;cursor:pointer}
-.pm-capsule:hover,.pm-readonly button:hover,.pm-parent:hover,.pm-capsule-stop:hover{background:var(--dsw-alias-interactive-bg-hover)}
-.pm-capsule:focus-visible,.pm-mode-button:focus-visible,.pm-parent:focus-visible,.pm-capsule-stop:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
+.pm-capsule,.pm-readonly button,.pm-parent{font:inherit;color:inherit;border:0;background:transparent;border-radius:6px;padding:5px 7px;cursor:pointer}
+.pm-capsule:hover,.pm-readonly button:hover,.pm-parent:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.pm-capsule:focus-visible,.pm-mode-button:focus-visible,.pm-parent:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
 .pm-toggle [role=alert],.pm-toggle [role=status]{font-size:11px;margin-left:6px}
 .pm-mode-button{display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-tertiary);padding:5px 4px;cursor:pointer}
 .pm-mode-button[aria-pressed=true],.pm-fixed{color:#526b00}
@@ -17,17 +17,11 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 [data-slot="conversation.composer.bar"]:has(.pm-parent) [data-slot="conversation.input.permission"]{display:none!important}
 .pm-fixed{display:inline-flex;align-items:center;padding:5px 4px}
 .pm-capsules{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:8px 0}
-.pm-capsules>li{display:inline-flex;align-items:center;min-width:0;max-width:100%;border:1px solid var(--dsw-alias-border-l4);border-radius:999px;overflow:hidden}
-.pm-capsule{box-sizing:border-box;display:inline-flex;min-width:0;max-width:min(100%,280px);height:28px;gap:6px;align-items:center;text-align:left;border-radius:0;padding:4px 8px;font-size:12px;line-height:18px}
+.pm-capsules>li{display:inline-flex;min-width:0;max-width:100%}
+.pm-capsule{box-sizing:border-box;display:inline-flex;width:auto;min-width:0;max-width:min(100%,260px);height:28px;gap:6px;align-items:center;text-align:left;border:1px solid var(--dsw-alias-border-l4);border-radius:999px;padding:4px 10px 4px 7px;font-size:12px;line-height:18px}
 .pm-capsule-icon{position:relative;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;flex:none}
 .pm-capsule-icon .pm-capsule-running{position:absolute;left:-3px;top:-3px;pointer-events:none}
-.pm-capsule strong{min-width:0;max-width:108px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
-.pm-role-pill{flex:none;font-size:10px;line-height:14px;padding:1px 5px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover,#8882);color:var(--dsw-alias-label-secondary)}
-.pm-progress{min-width:0;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary)}
-.pm-elapsed{flex:none;font-size:11px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary)}
-.pm-capsule-stop{display:inline-flex;align-items:center;justify-content:center;width:24px;height:28px;padding:0;border-left:1px solid var(--dsw-alias-border-l4);border-radius:0;color:var(--dsw-alias-label-tertiary);flex:none}
-.pm-capsule-stop:hover{color:var(--dsw-alias-state-danger-primary,#c44)}
-.pm-capsule-stop:disabled{cursor:default;opacity:.45}
+.pm-capsule strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
 .pm-worker-icon{display:block;flex:0 0 auto;width:24px;height:24px}
 .pm-capsule .pm-worker-icon{width:16px;height:16px}
 .pm-verification{display:inline-flex;align-items:center;gap:7px;margin:6px 0 2px;padding:4px 10px;border-radius:999px;border:1px solid var(--dsw-alias-border-l4);font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
