@@ -24,7 +24,7 @@ type Verdict = z.infer<typeof verdictSchema>;
 const key = "moa:completion-criteria";
 const sourceKey = "moa:completion-input";
 const sourceVersionSchema = z.object({ path: z.string(), requirement: z.number().int().positive().nullable(), content: z.string().nullable() });
-const inputSchema = z.object({ taskId: z.string(), turn: z.number(), startTurn: z.number().optional(), finished: z.boolean().default(false), requirements: z.array(z.string()), sources: z.record(z.string(), z.string().nullable()), sourceVersions: z.array(sourceVersionSchema).default([]), attachments: z.array(z.custom<ContentBlock>()).default([]) });
+const inputSchema = z.object({ taskId: z.string(), turn: z.number(), startTurn: z.number().optional(), finished: z.boolean().default(false), requirements: z.array(z.string()), sources: z.record(z.string(), z.string().nullable()), sourceVersions: z.array(sourceVersionSchema).default([]), attachments: z.array(z.custom<ContentBlock>()).default([]), answeredQuestionIds: z.array(z.string()).default([]) });
 const boundSchema = criteriaSchema.extend({ taskId: z.string(), turn: z.number() });
 type Input = z.infer<typeof inputSchema>;
 const EXECUTION_WORKER_ROLES = new Set<string>(["Executor", "General-purpose"]);
@@ -102,6 +102,58 @@ function referencedInputPaths(body: string): string[] {
     if (!isDeliveryTarget) paths.push(path);
   }
   return [...new Set(paths)];
+}
+/** Explicit absolute directories mentioned in text (e.g., "请检查 C:\\path\\workspace 下的 README.md"). */
+function referencedDirectories(body: string): string[] {
+  const dirs: string[] = [];
+  const winPattern = /([A-Za-z]:\\[^\s"'`，、；：。！？()[\]<>]+)/g;
+  const posixPattern = /(?:^|[\s（(\[，、；：。！？"'`])(\/(?:[\p{L}\p{N}_.-]+\/)+[\p{L}\p{N}_.-]+)(?=$|[\s，、；：。！？,.;:)\]）"'`])/gu;
+  for (const m of body.matchAll(winPattern)) {
+    const candidate = m[1]!.replace(/[\\/]+$/, "");
+    if (!/\.[\w]+$/.test(candidate)) dirs.push(candidate);
+  }
+  for (const m of body.matchAll(posixPattern)) {
+    const candidate = m[1]!.replace(/\/+$/, "");
+    if (!/\.[\w]+$/.test(candidate)) dirs.push(candidate);
+  }
+  return [...new Set(dirs)];
+}
+/** Capture completed native ask_user_question / ask_user answers as chronological human requirements. */
+function collectAnsweredQuestions(
+  agent: Agent,
+  startTurn: number,
+  alreadyCaptured: ReadonlySet<string>,
+): Array<{ callId: string; text: string }> {
+  const events = agent.session.snapshotEvents();
+  const startIdx = events.findIndex(
+    (e) => e.type === "turn/start" && e.data.turn >= startTurn,
+  );
+  if (startIdx < 0) return [];
+  const askCalls = new Map<string, string>();
+  const answered: Array<{ callId: string; text: string }> = [];
+  for (let i = startIdx; i < events.length; i++) {
+    const event = events[i]!;
+    if (event.type === "tool/call") {
+      const name = event.data.name.toLowerCase();
+      if (name === "ask_user_question" || name === "ask_user") {
+        askCalls.set(event.data.callId, event.data.name);
+      }
+    } else if (
+      event.type === "tool/result" &&
+      !event.data.message.isError &&
+      askCalls.has(event.data.message.toolCallId) &&
+      !alreadyCaptured.has(event.data.message.toolCallId)
+    ) {
+      const body = text(event.data.message).trim();
+      if (body) {
+        answered.push({
+          callId: event.data.message.toolCallId,
+          text: `[User answer to interactive question]: ${body}`,
+        });
+      }
+    }
+  }
+  return answered;
 }
 function isMissingSource(error: unknown): boolean {
   if (error === null || typeof error !== "object") return false;
@@ -223,6 +275,7 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
   const helpers = new Map<Agent, Helpers>();
   const mounted = new Map<Agent, () => void>();
   const running = new Map<Agent, Promise<Helpers>>();
+  const reworkAttempts = new WeakMap<Agent, { taskId: string; count: number }>();
   let generations = new WeakMap<Agent, string>();
   const writes = new WeakMap<Agent, Promise<void>>();
   const retired = new Set<Promise<void>>();
@@ -254,7 +307,14 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
     // sibling of an explicitly named input; resolve it only when unique.
     for (const [index, body] of requirements.entries()) {
       const paths = referencedInputPaths(body);
-      const directories = [...new Set(paths.filter(path => /[\\/]/.test(path)).map(path => dirname(path)))];
+      const directories = [
+        ...new Set([
+          ...paths
+            .filter((path) => /[\\/]/.test(path))
+            .map((path) => dirname(path)),
+          ...referencedDirectories(body),
+        ]),
+      ];
       for (const token of paths) {
         let path = token;
         let content: string | null = null;
@@ -497,8 +557,9 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
     const continuation = prior.success && !prior.data.finished && !priorCompleted;
     const base: Input = continuation
       ? { ...prior.data, turn: start.data.turn, startTurn: prior.data.startTurn ?? prior.data.turn }
-      : { taskId: randomUUID(), turn: start.data.turn, startTurn: start.data.turn, finished: false, requirements: [], sources: {}, sourceVersions: [], attachments: [] };
+      : { taskId: randomUUID(), turn: start.data.turn, startTurn: start.data.turn, finished: false, requirements: [], sources: {}, sourceVersions: [], attachments: [], answeredQuestionIds: [] };
     const input = await retainTaskInputs(agent, base, human, signal);
+    reworkAttempts.delete(agent);
     await host.update(agent.id, (r) => ({ ...r, operations: { ...r.operations, [sourceKey]: z.json().parse(input) } }));
     const old = helpers.get(agent);
     helpers.delete(agent);
@@ -554,9 +615,40 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
     let stopEvidence: (() => void) | undefined;
     const capabilitySuppressions: Array<() => void> = [];
     let candidateReview: ReturnType<Helpers["freezeCandidate"]> | undefined;
-    let settledPhase: "passed" | "rework" | undefined;
+    let settledPhase: "passed" | "rework" | "halted" | undefined;
     try {
       listener();
+      // Synchronize any mid-turn human answers from ask_user_question so Rubric
+      // Builder and Blind Verifier honor explicit user clarifications or waivers.
+      const savedNow = inputSchema.parse(host.record(agent.id)?.operations[sourceKey]);
+      const answered = collectAnsweredQuestions(
+        agent,
+        savedNow.startTurn ?? savedNow.turn,
+        new Set(savedNow.answeredQuestionIds),
+      );
+      if (answered.length > 0) {
+        const updatedInput: Input = {
+          ...savedNow,
+          requirements: [
+            ...savedNow.requirements,
+            ...answered.map((item) => item.text),
+          ],
+          answeredQuestionIds: [
+            ...savedNow.answeredQuestionIds,
+            ...answered.map((item) => item.callId),
+          ],
+        };
+        await host.update(agent.id, (r) => ({
+          ...r,
+          operations: { ...r.operations, [sourceKey]: z.json().parse(updatedInput) },
+        }));
+        reworkAttempts.delete(agent);
+        const stale = helpers.get(agent);
+        if (stale) {
+          helpers.delete(agent);
+          retire(stale);
+        }
+      }
       host.setVerification?.(agent.id, {
         turn: activeTurn,
         phase: "building-rubric",
@@ -687,17 +779,41 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
       if (verdict.status !== "Pass" || missingEvidence.length) {
         if (capabilityFailure && verdict.status === "Pass") throw capabilityFailure;
         const issues = verdict.issues.length ? verdict.issues : missingEvidence;
-        settledPhase = "rework";
-        host.setVerification?.(agent.id, {
-          turn: activeTurn,
-          phase: "rework",
-          issuesCount: issues.length,
-          issues: issues.slice(0, 8).map((item) => item.slice(0, 240)),
-          ...(rubricSummary ? { rubric: rubricSummary } : {}),
-          updatedAt: Date.now(),
+        const prev = reworkAttempts.get(agent);
+        const nextCount =
+          prev && prev.taskId === current.data.taskId ? prev.count + 1 : 1;
+        reworkAttempts.set(agent, {
+          taskId: current.data.taskId,
+          count: nextCount,
         });
-        agent.steer(msg(`Outcome verification did not pass. ${JSON.stringify(issues)}`));
+        const maxReworks = Math.max(1, host.config.maxVerificationReworks ?? 3);
+        const shouldHalt =
+          (verdict.runtime_blocked === true && nextCount >= 2) ||
+          nextCount > maxReworks;
+        if (shouldHalt) {
+          settledPhase = "halted";
+          host.setVerification?.(agent.id, {
+            turn: activeTurn,
+            phase: "halted",
+            issuesCount: issues.length,
+            issues: issues.slice(0, 8),
+            ...(rubricSummary ? { rubric: rubricSummary } : {}),
+            updatedAt: Date.now(),
+          });
+        } else {
+          settledPhase = "rework";
+          host.setVerification?.(agent.id, {
+            turn: activeTurn,
+            phase: "rework",
+            issuesCount: issues.length,
+            issues: issues.slice(0, 8),
+            ...(rubricSummary ? { rubric: rubricSummary } : {}),
+            updatedAt: Date.now(),
+          });
+          agent.steer(msg(`Outcome verification did not pass. ${JSON.stringify(issues)}`));
+        }
       } else {
+        reworkAttempts.delete(agent);
         settledPhase = "passed";
         host.setVerification?.(agent.id, {
           turn: activeTurn,
@@ -731,6 +847,24 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
     if (event.type === "turn/start") {
       if (host.record(session.id)?.project.mode === "enabled") {
         host.setVerification?.(session.id, undefined);
+      }
+      return;
+    }
+    if (event.type === "turn/end" && event.data.reason.kind !== "completed") {
+      const currentVerification = host.getVerification?.(session.id);
+      if (currentVerification) {
+        if (
+          currentVerification.phase === "building-rubric" ||
+          currentVerification.phase === "verifying"
+        ) {
+          host.setVerification?.(session.id, undefined);
+        } else if (currentVerification.phase === "rework") {
+          host.setVerification?.(session.id, {
+            ...currentVerification,
+            phase: "halted",
+            updatedAt: Date.now(),
+          });
+        }
       }
       return;
     }

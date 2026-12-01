@@ -10,6 +10,7 @@ export declare const en: {
     readonly teamSummaryRunning: "{running} running · {total} total";
     readonly teamSummaryIdle: "{total} workers";
     readonly toggleHint: "Enable MoA+ multi-agent mode (upgrade any idle conversation)";
+    readonly toggleEnabledHint: "MoA+ multi-agent mode enabled (locks after first turn)";
     readonly verificationIssues: "Gaps found";
     readonly verificationRubric: "Checklist";
     readonly loadingTimeline: "Loading timeline…";
@@ -87,6 +88,8 @@ export declare const en: {
     readonly "verification.passed": "Independent blind review passed";
     readonly "verification.rework": "Blind review found gaps · revising";
     readonly "verification.reworkCount": "Blind review found {count} gap(s) · revising";
+    readonly "verification.halted": "Blind review found unresolved gaps";
+    readonly "verification.haltedCount": "Blind review found {count} unresolved gap(s)";
 };
 export type ProjectKey = keyof typeof en;
 export declare const zh: Record<ProjectKey, string>;

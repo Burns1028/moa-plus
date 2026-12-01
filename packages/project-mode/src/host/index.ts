@@ -173,6 +173,7 @@ export default class ProjectMode extends TypertRemoteService {
       readHistory: (...args) => this.readHistory(...args),
       enqueue: (id, work) => this.enqueue(id, work),
       notify: () => this.notify(),
+      getVerification: (id) => this.verifications.get(id),
       setVerification: (id, status) => {
         if (status) this.verifications.set(id, status);
         else this.verifications.delete(id);

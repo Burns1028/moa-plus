@@ -471,7 +471,8 @@ window.__ModuleLoader__.load({
 					zod.z.literal("building-rubric"),
 					zod.z.literal("verifying"),
 					zod.z.literal("passed"),
-					zod.z.literal("rework")
+					zod.z.literal("rework"),
+					zod.z.literal("halted")
 				]),
 				"issuesCount": zod.z.union([zod.z.undefined(), zod.z.number()]).optional(),
 				"issues": zod.z.union([zod.z.undefined(), zod.z.array(zod.z.string())]).optional(),
@@ -1271,7 +1272,8 @@ window.__ModuleLoader__.load({
 						zod.z.literal("building-rubric"),
 						zod.z.literal("verifying"),
 						zod.z.literal("passed"),
-						zod.z.literal("rework")
+						zod.z.literal("rework"),
+						zod.z.literal("halted")
 					]),
 					"issuesCount": zod.z.union([zod.z.undefined(), zod.z.number()]).optional(),
 					"issues": zod.z.union([zod.z.undefined(), zod.z.array(zod.z.string())]).optional(),
@@ -1716,7 +1718,8 @@ window.__ModuleLoader__.load({
 					zod.z.literal("building-rubric"),
 					zod.z.literal("verifying"),
 					zod.z.literal("passed"),
-					zod.z.literal("rework")
+					zod.z.literal("rework"),
+					zod.z.literal("halted")
 				]),
 				"issuesCount": zod.z.union([zod.z.undefined(), zod.z.number()]).optional(),
 				"issues": zod.z.union([zod.z.undefined(), zod.z.array(zod.z.string())]).optional(),
@@ -2700,7 +2703,8 @@ window.__ModuleLoader__.load({
 													"building-rubric",
 													"verifying",
 													"passed",
-													"rework"
+													"rework",
+													"halted"
 												]
 											},
 											"issuesCount": { "type": "number" },
@@ -2736,7 +2740,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1053,
+						"line": 1054,
 						"column": 9
 					}
 				},
@@ -3014,7 +3018,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1069,
+						"line": 1070,
 						"column": 9
 					}
 				},
@@ -3824,7 +3828,8 @@ window.__ModuleLoader__.load({
 														"building-rubric",
 														"verifying",
 														"passed",
-														"rework"
+														"rework",
+														"halted"
 													]
 												},
 												"issuesCount": { "type": "number" },
@@ -3863,7 +3868,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1016,
+						"line": 1017,
 						"column": 10
 					}
 				},
@@ -3919,7 +3924,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1043,
+						"line": 1044,
 						"column": 10
 					}
 				},
@@ -4164,7 +4169,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1081,
+						"line": 1082,
 						"column": 9
 					}
 				},
@@ -4256,7 +4261,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1135,
+						"line": 1136,
 						"column": 3
 					}
 				},
@@ -4398,7 +4403,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1140,
+						"line": 1141,
 						"column": 9
 					}
 				},
@@ -5202,7 +5207,8 @@ window.__ModuleLoader__.load({
 												"building-rubric",
 												"verifying",
 												"passed",
-												"rework"
+												"rework",
+												"halted"
 											]
 										},
 										"issuesCount": { "type": "number" },
@@ -5237,7 +5243,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 990,
+						"line": 991,
 						"column": 9
 					}
 				},
@@ -5654,7 +5660,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1104,
+						"line": 1105,
 						"column": 10
 					}
 				}
@@ -6479,10 +6485,10 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 .pm-capsule .pm-worker-icon{width:16px;height:16px}
 .pm-verification{display:inline-flex;align-items:center;gap:7px;margin:6px 0 2px;padding:4px 10px;border-radius:999px;border:1px solid var(--dsw-alias-border-l4);font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
 .pm-verification[data-phase=passed]{color:var(--dsw-alias-label-tertiary)}
-.pm-verification[data-phase=rework]{border-color:var(--dsw-alias-state-warning-primary,#c87d1a);color:var(--dsw-alias-state-warning-primary,#c87d1a)}
+.pm-verification[data-phase=rework],.pm-verification[data-phase=halted]{border-color:var(--dsw-alias-state-warning-primary,#c87d1a);color:var(--dsw-alias-state-warning-primary,#c87d1a)}
 .pm-verification-details{margin:6px 0 2px;border:1px solid var(--dsw-alias-border-l4);border-radius:10px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);max-width:100%}
 .pm-verification-details[data-phase=passed]{color:var(--dsw-alias-label-tertiary)}
-.pm-verification-details[data-phase=rework]{border-color:var(--dsw-alias-state-warning-primary,#c87d1a);color:var(--dsw-alias-state-warning-primary,#c87d1a)}
+.pm-verification-details[data-phase=rework],.pm-verification-details[data-phase=halted]{border-color:var(--dsw-alias-state-warning-primary,#c87d1a);color:var(--dsw-alias-state-warning-primary,#c87d1a)}
 .pm-verification-details>summary{display:flex;align-items:center;gap:7px;list-style:none;cursor:pointer;padding:5px 10px;border-radius:10px}
 .pm-verification-details>summary::-webkit-details-marker{display:none}
 .pm-verification-details>summary:hover{background:var(--dsw-alias-interactive-bg-hover)}
@@ -6746,7 +6752,7 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 			});
 			if (!verification) return null;
 			const active = verification.phase === "building-rubric" || verification.phase === "verifying";
-			const label = verification.phase === "rework" && verification.issuesCount ? t("verification.reworkCount", { count: verification.issuesCount }) : t(`verification.${verification.phase}`);
+			const label = verification.phase === "rework" && verification.issuesCount ? t("verification.reworkCount", { count: verification.issuesCount }) : verification.phase === "halted" && verification.issuesCount ? t("verification.haltedCount", { count: verification.issuesCount }) : t(`verification.${verification.phase}`);
 			const icon = active ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, {
 				state: "ongoing",
 				size: 14
@@ -6793,7 +6799,7 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("details", {
 				className: "pm-verification-details",
 				"data-phase": verification.phase,
-				open: verification.phase === "rework",
+				open: verification.phase === "rework" || verification.phase === "halted",
 				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("summary", {
 					role: "status",
 					children: [
@@ -6817,7 +6823,7 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 			});
 		}
 		function WorkerCapsuleItem({ c, sessionId, closed, client, open, t }) {
-			const status = t(c.status), role = roleLabel(t, c.role), workspace = c.workspaceMode ? t(`workspace.${c.workspaceMode}`) : void 0, effort = c.effort ? t(`effort.${c.effort}`) : void 0, progress = c.text?.replace(/\s+/g, " ").trim(), running = c.status === "working" || c.status === "starting" || c.status === "stopping", active = running || c.status === "waiting-user", canStop = !closed && (c.status === "working" || c.status === "starting"), stopping = client.isStoppingWorker(c.workerId);
+			const status = t(c.status), role = roleLabel(t, c.role), workspace = c.workspaceMode ? t(`workspace.${c.workspaceMode}`) : void 0, effort = c.effort ? t(`effort.${c.effort}`) : void 0, progress = c.text ? (0, _deepseek_ai_dsh_client_ui_primitives.extractMarkdownPlainText)(c.text).replace(/\|+/g, " ").replace(/\s+/g, " ").trim() : void 0, running = c.status === "working" || c.status === "starting" || c.status === "stopping", active = running || c.status === "waiting-user", canStop = !closed && (c.status === "working" || c.status === "starting"), stopping = client.isStoppingWorker(c.workerId);
 			const elapsed = useElapsed(c.startedAt, running && !closed);
 			const detail = active && progress ? progress : status;
 			const metaLine = [
@@ -6943,7 +6949,7 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 					className: "pm-mode-button",
 					"aria-label": t("project"),
 					"aria-pressed": state.value?.enabled ?? false,
-					title: reason ? t(`blocked.${reason}`) : state.value?.enabled ? state.value.paths?.root : t("toggleHint"),
+					title: reason ? t(`blocked.${reason}`) : state.value?.enabled ? t("toggleEnabledHint") : t("toggleHint"),
 					disabled: state.busy || !state.value?.canToggle,
 					onClick: () => {
 						client.toggle(sessionId, !state.value?.enabled);
@@ -7630,6 +7636,7 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 			teamSummaryRunning: "{running} running · {total} total",
 			teamSummaryIdle: "{total} workers",
 			toggleHint: "Enable MoA+ multi-agent mode (upgrade any idle conversation)",
+			toggleEnabledHint: "MoA+ multi-agent mode enabled (locks after first turn)",
 			verificationIssues: "Gaps found",
 			verificationRubric: "Checklist",
 			loadingTimeline: "Loading timeline…",
@@ -7706,7 +7713,9 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 			"verification.verifying": "Independent blind review · verifying artifacts",
 			"verification.passed": "Independent blind review passed",
 			"verification.rework": "Blind review found gaps · revising",
-			"verification.reworkCount": "Blind review found {count} gap(s) · revising"
+			"verification.reworkCount": "Blind review found {count} gap(s) · revising",
+			"verification.halted": "Blind review found unresolved gaps",
+			"verification.haltedCount": "Blind review found {count} unresolved gap(s)"
 		};
 		const zh = {
 			timeline: "工作轴",
@@ -7720,6 +7729,7 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 			teamSummaryRunning: "{running} 运行中 · 共 {total} 个",
 			teamSummaryIdle: "共 {total} 个子智能体",
 			toggleHint: "开启 MoA+ 多智能体模式（空闲时可随时升级当前会话）",
+			toggleEnabledHint: "MoA+ 多智能体模式已开启（发送消息后锁定）",
 			verificationIssues: "发现缺口",
 			verificationRubric: "验收标准",
 			loadingTimeline: "正在加载工作轴…",
@@ -7796,7 +7806,9 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 			"verification.verifying": "独立盲检中 · 正在核验产物与约束",
 			"verification.passed": "独立盲检已通过",
 			"verification.rework": "盲检发现缺口 · 主协调器正在返工",
-			"verification.reworkCount": "盲检发现 {count} 处缺口 · 主协调器正在返工"
+			"verification.reworkCount": "盲检发现 {count} 处缺口 · 主协调器正在返工",
+			"verification.halted": "盲检发现未解决缺口",
+			"verification.haltedCount": "盲检发现 {count} 处未解决缺口"
 		};
 		// src/client/agent-message.tsx
 		/** Remove only the transport wrapper we authored; the delivered message stays unchanged. */

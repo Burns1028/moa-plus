@@ -1,6 +1,9 @@
 import * as React from "react";
 import { useEffect } from "react";
-import { StateDot } from "@deepseek-ai/dsh-client-ui-primitives";
+import {
+  StateDot,
+  extractMarkdownPlainText,
+} from "@deepseek-ai/dsh-client-ui-primitives";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type { SessionTarget } from "@deepseek-ai/dsh-api-session-controller/client";
 import type { ProjectKey } from "./locales.ts";
@@ -87,7 +90,9 @@ export function VerificationStrip({
   const label =
     verification.phase === "rework" && verification.issuesCount
       ? t("verification.reworkCount", { count: verification.issuesCount })
-      : t(`verification.${verification.phase}` as ProjectKey);
+      : verification.phase === "halted" && verification.issuesCount
+        ? t("verification.haltedCount", { count: verification.issuesCount })
+        : t(`verification.${verification.phase}` as ProjectKey);
   const icon = active ? (
     <StateDot state="ongoing" size={14} />
   ) : verification.phase === "passed" ? (
@@ -131,7 +136,7 @@ export function VerificationStrip({
     <details
       className="pm-verification-details"
       data-phase={verification.phase}
-      open={verification.phase === "rework"}
+      open={verification.phase === "rework" || verification.phase === "halted"}
     >
       <summary role="status">
         <span className="pm-verification-dot" aria-hidden="true">
@@ -185,7 +190,12 @@ function WorkerCapsuleItem({
       ? t(`workspace.${c.workspaceMode}` as ProjectKey)
       : undefined,
     effort = c.effort ? t(`effort.${c.effort}` as ProjectKey) : undefined,
-    progress = c.text?.replace(/\s+/g, " ").trim(),
+    progress = c.text
+      ? extractMarkdownPlainText(c.text)
+          .replace(/\|+/g, " ")
+          .replace(/\s+/g, " ")
+          .trim()
+      : undefined,
     running =
       c.status === "working" ||
       c.status === "starting" ||
@@ -360,7 +370,7 @@ export function ProjectToggle({
           reason
             ? t(`blocked.${reason}`)
             : state.value?.enabled
-              ? state.value.paths?.root
+              ? t("toggleEnabledHint")
               : t("toggleHint")
         }
         disabled={state.busy || !state.value?.canToggle}

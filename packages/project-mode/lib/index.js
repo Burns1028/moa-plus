@@ -1394,9 +1394,31 @@ Read this candidate's complete frozen answer with ${moaToolNames.readDelivery} a
 
 Choose checks that establish the requested properties; finish when evidence is sufficient. For each defect, cite its original requirement and an observed counterexample in the deliverable. Distinguish demonstrated DEFECTS from optional suggestions (never block Pass on unrequested style nitpicks). Report source conflicts as ambiguity and tool/environment limitations as specific verification gaps.
 
-Submit ${moaToolNames.submitReview} with status Pass, Partial or Block and a string array of concrete issues (empty for Pass). When protocol and Host prerequisites are satisfied, this submission ends the review. Resolve any returned protocol or evidence gap within this same candidate, then submit a fresh verdict. Rubric file: ${rubricPath}`;
+Submit ${moaToolNames.submitReview} with status Pass, Partial or Block and a string array of concrete issues (empty for Pass). Write each issue concisely in the same language as the user's request. Honor later user clarifications, interactive question answers, or explicit blocked-closure waivers chronologically. When protocol and Host prerequisites are satisfied, this submission ends the review. Resolve any returned protocol or evidence gap within this same candidate, then submit a fresh verdict. Rubric file: ${rubricPath}`;
 }
 // src/host/moa/worker-memory-policy.ts
+/**
+* Windows ACL record protection in dsh-sandbox-local only supports
+* `workspace-write` with a single writable workspace root. When the user
+* explicitly selects `danger-full-access` (or additional writable roots) on
+* Windows, attaching `readOnlyPaths` causes every shell command to fail with
+* `READ_ONLY_PATH_UNSUPPORTED`. Keep OS-level `restrictReadOnly` everywhere it
+* is supported, and fall back to tool/session isolation when Windows full-access
+* mode opts out of ACL confinement.
+*/
+function supportsSessionReadOnlyRestriction(policy, shell, agent) {
+	if (process.platform !== "win32" || !shell) return true;
+	if (typeof policy.resolve !== "function") return true;
+	try {
+		const resolved = policy.resolve({ session: agent.session });
+		if (!resolved) return true;
+		if (resolved.mode === "danger-full-access") return false;
+		if (("additionalWritableRoots" in resolved ? resolved.additionalWritableRoots : void 0)?.length) return false;
+	} catch {
+		return true;
+	}
+	return true;
+}
 /** Bind the native session policy; keep it until this activation's work joins. */
 function bindWorkerMemoryPolicy(ctx, agent, paths, previous) {
 	const presets = ctx.get("agentPresets");
@@ -1404,14 +1426,16 @@ function bindWorkerMemoryPolicy(ctx, agent, paths, previous) {
 	const shell = presets?.serviceFor(agent, "shell") ?? agent.ctx.reflect._getImpl("shell")?.value;
 	const policy = presets?.serviceFor(agent, "sandboxPolicy") ?? agent.ctx.reflect._getImpl("sandboxPolicy")?.value;
 	if (!filesystem?.supportsReadOnlyPaths || shell && !shell.supportsReadOnlyPaths || typeof policy?.restrictReadOnly !== "function") throw new Error("project-mode/native-readonly-path-incompatible: Workers require the matching native sandboxed filesystem, Bash executor, and session policy to protect Coordinator records");
-	if (previous?.filesystem === filesystem && previous.shell === shell && previous.policy === policy && previous.notes === paths.notes && previous.archived === paths.archived) return previous;
+	const restricted = supportsSessionReadOnlyRestriction(policy, shell, agent);
+	if (previous?.filesystem === filesystem && previous.shell === shell && previous.policy === policy && previous.notes === paths.notes && previous.archived === paths.archived && previous.restricted === restricted) return previous;
 	const binding = {
 		filesystem,
 		shell,
 		policy,
 		notes: paths.notes,
 		archived: paths.archived,
-		dispose: policy.restrictReadOnly(agent.id, [paths.notes, paths.archived])
+		restricted,
+		dispose: restricted ? policy.restrictReadOnly(agent.id, [paths.notes, paths.archived]) : () => {}
 	};
 	previous?.dispose();
 	return binding;
@@ -1449,7 +1473,8 @@ const inputSchema = z.object({
 	requirements: z.array(z.string()),
 	sources: z.record(z.string(), z.string().nullable()),
 	sourceVersions: z.array(sourceVersionSchema).default([]),
-	attachments: z.array(z.custom()).default([])
+	attachments: z.array(z.custom()).default([]),
+	answeredQuestionIds: z.array(z.string()).default([])
 });
 const boundSchema = criteriaSchema.extend({
 	taskId: z.string(),
@@ -1496,6 +1521,43 @@ function referencedInputPaths(body) {
 		if (!isDeliveryTarget) paths.push(path);
 	}
 	return [...new Set(paths)];
+}
+/** Explicit absolute directories mentioned in text (e.g., "请检查 C:\\path\\workspace 下的 README.md"). */
+function referencedDirectories(body) {
+	const dirs = [];
+	const winPattern = /([A-Za-z]:\\[^\s"'`，、；：。！？()[\]<>]+)/g;
+	const posixPattern = /(?:^|[\s（(\[，、；：。！？"'`])(\/(?:[\p{L}\p{N}_.-]+\/)+[\p{L}\p{N}_.-]+)(?=$|[\s，、；：。！？,.;:)\]）"'`])/gu;
+	for (const m of body.matchAll(winPattern)) {
+		const candidate = m[1].replace(/[\\/]+$/, "");
+		if (!/\.[\w]+$/.test(candidate)) dirs.push(candidate);
+	}
+	for (const m of body.matchAll(posixPattern)) {
+		const candidate = m[1].replace(/\/+$/, "");
+		if (!/\.[\w]+$/.test(candidate)) dirs.push(candidate);
+	}
+	return [...new Set(dirs)];
+}
+/** Capture completed native ask_user_question / ask_user answers as chronological human requirements. */
+function collectAnsweredQuestions(agent, startTurn, alreadyCaptured) {
+	const events = agent.session.snapshotEvents();
+	const startIdx = events.findIndex((e) => e.type === "turn/start" && e.data.turn >= startTurn);
+	if (startIdx < 0) return [];
+	const askCalls = /* @__PURE__ */ new Map();
+	const answered = [];
+	for (let i = startIdx; i < events.length; i++) {
+		const event = events[i];
+		if (event.type === "tool/call") {
+			const name = event.data.name.toLowerCase();
+			if (name === "ask_user_question" || name === "ask_user") askCalls.set(event.data.callId, event.data.name);
+		} else if (event.type === "tool/result" && !event.data.message.isError && askCalls.has(event.data.message.toolCallId) && !alreadyCaptured.has(event.data.message.toolCallId)) {
+			const body = text(event.data.message).trim();
+			if (body) answered.push({
+				callId: event.data.message.toolCallId,
+				text: `[User answer to interactive question]: ${body}`
+			});
+		}
+	}
+	return answered;
 }
 function isMissingSource(error) {
 	if (error === null || typeof error !== "object") return false;
@@ -1607,6 +1669,7 @@ function bindDeliveryReview(host) {
 	const helpers = /* @__PURE__ */ new Map();
 	const mounted = /* @__PURE__ */ new Map();
 	const running = /* @__PURE__ */ new Map();
+	const reworkAttempts = /* @__PURE__ */ new WeakMap();
 	let generations = /* @__PURE__ */ new WeakMap();
 	const writes = /* @__PURE__ */ new WeakMap();
 	const retired = /* @__PURE__ */ new Set();
@@ -1640,7 +1703,7 @@ function bindDeliveryReview(host) {
 		const requirements = added.map(text);
 		for (const [index, body] of requirements.entries()) {
 			const paths = referencedInputPaths(body);
-			const directories = [...new Set(paths.filter((path) => /[\\/]/.test(path)).map((path) => dirname(path)))];
+			const directories = [.../* @__PURE__ */ new Set([...paths.filter((path) => /[\\/]/.test(path)).map((path) => dirname(path)), ...referencedDirectories(body)])];
 			for (const token of paths) {
 				let path = token;
 				let content = null;
@@ -2019,9 +2082,11 @@ function bindDeliveryReview(host) {
 			requirements: [],
 			sources: {},
 			sourceVersions: [],
-			attachments: []
+			attachments: [],
+			answeredQuestionIds: []
 		};
 		const input = await retainTaskInputs(agent, base, human, signal);
+		reworkAttempts.delete(agent);
 		await host.update(agent.id, (r) => ({
 			...r,
 			operations: {
@@ -2079,6 +2144,28 @@ function bindDeliveryReview(host) {
 		let settledPhase;
 		try {
 			listener();
+			const savedNow = inputSchema.parse(host.record(agent.id)?.operations[sourceKey]);
+			const answered = collectAnsweredQuestions(agent, savedNow.startTurn ?? savedNow.turn, new Set(savedNow.answeredQuestionIds));
+			if (answered.length > 0) {
+				const updatedInput = {
+					...savedNow,
+					requirements: [...savedNow.requirements, ...answered.map((item) => item.text)],
+					answeredQuestionIds: [...savedNow.answeredQuestionIds, ...answered.map((item) => item.callId)]
+				};
+				await host.update(agent.id, (r) => ({
+					...r,
+					operations: {
+						...r.operations,
+						[sourceKey]: z.json().parse(updatedInput)
+					}
+				}));
+				reworkAttempts.delete(agent);
+				const stale = helpers.get(agent);
+				if (stale) {
+					helpers.delete(agent);
+					retire(stale);
+				}
+			}
 			host.setVerification?.(agent.id, {
 				turn: activeTurn,
 				phase: "building-rubric",
@@ -2206,17 +2293,37 @@ function bindDeliveryReview(host) {
 			if (verdict.status !== "Pass" || missingEvidence.length) {
 				if (capabilityFailure && verdict.status === "Pass") throw capabilityFailure;
 				const issues = verdict.issues.length ? verdict.issues : missingEvidence;
-				settledPhase = "rework";
-				host.setVerification?.(agent.id, {
-					turn: activeTurn,
-					phase: "rework",
-					issuesCount: issues.length,
-					issues: issues.slice(0, 8).map((item) => item.slice(0, 240)),
-					...rubricSummary ? { rubric: rubricSummary } : {},
-					updatedAt: Date.now()
+				const prev = reworkAttempts.get(agent);
+				const nextCount = prev && prev.taskId === current.data.taskId ? prev.count + 1 : 1;
+				reworkAttempts.set(agent, {
+					taskId: current.data.taskId,
+					count: nextCount
 				});
-				agent.steer(msg(`Outcome verification did not pass. ${JSON.stringify(issues)}`));
+				const maxReworks = Math.max(1, host.config.maxVerificationReworks ?? 3);
+				if (verdict.runtime_blocked === true && nextCount >= 2 || nextCount > maxReworks) {
+					settledPhase = "halted";
+					host.setVerification?.(agent.id, {
+						turn: activeTurn,
+						phase: "halted",
+						issuesCount: issues.length,
+						issues: issues.slice(0, 8),
+						...rubricSummary ? { rubric: rubricSummary } : {},
+						updatedAt: Date.now()
+					});
+				} else {
+					settledPhase = "rework";
+					host.setVerification?.(agent.id, {
+						turn: activeTurn,
+						phase: "rework",
+						issuesCount: issues.length,
+						issues: issues.slice(0, 8),
+						...rubricSummary ? { rubric: rubricSummary } : {},
+						updatedAt: Date.now()
+					});
+					agent.steer(msg(`Outcome verification did not pass. ${JSON.stringify(issues)}`));
+				}
 			} else {
+				reworkAttempts.delete(agent);
 				settledPhase = "passed";
 				host.setVerification?.(agent.id, {
 					turn: activeTurn,
@@ -2253,6 +2360,18 @@ function bindDeliveryReview(host) {
 	host.ctx.on("session/event", (session, event) => {
 		if (event.type === "turn/start") {
 			if (host.record(session.id)?.project.mode === "enabled") host.setVerification?.(session.id, void 0);
+			return;
+		}
+		if (event.type === "turn/end" && event.data.reason.kind !== "completed") {
+			const currentVerification = host.getVerification?.(session.id);
+			if (currentVerification) {
+				if (currentVerification.phase === "building-rubric" || currentVerification.phase === "verifying") host.setVerification?.(session.id, void 0);
+				else if (currentVerification.phase === "rework") host.setVerification?.(session.id, {
+					...currentVerification,
+					phase: "halted",
+					updatedAt: Date.now()
+				});
+			}
 			return;
 		}
 		if (event.type !== "turn/end" || event.data.reason.kind !== "completed") return;
@@ -5382,7 +5501,7 @@ var TurnCoordination = class {
 				const worker = this.host.worker(r, SessionId(m.workerId)), completed = r.completions.filter((c) => c.workerId === m.workerId && (m.completionIds?.includes(c.id) || c.assignmentIds.some((id) => r.assignments.some((a) => a.id === id && a.coordinatorTurn === turn && a.segmentStartSeq === m.segmentStartSeq)))), last = completed.at(-1);
 				const pending = r.assignments.some((a) => a.workerId === m.workerId && a.coordinatorTurn === turn && a.segmentStartSeq === m.segmentStartSeq && a.admission !== "rejected" && !completed.some((c) => c.assignmentIds.includes(a.id)));
 				const continued = parentReason === "handoff" && (pending || !last);
-				const interrupted = parentReason !== "completed" && parentReason !== "handoff" || pending;
+				const interrupted = pending || parentReason !== "completed" && parentReason !== "handoff" && !last;
 				return {
 					coordinatorSessionId: parentId,
 					coordinatorTurn: turn,
@@ -5717,6 +5836,7 @@ const Config = z$1.object({
 	]),
 	sessionScopedMemory: z$1.boolean().default(true),
 	workerReportInlineMaxChars: z$1.number().min(500).step(1).default(6e3),
+	maxVerificationReworks: z$1.number().min(1).step(1).default(3),
 	coordinatorHiddenTools: z$1.array(z$1.string()).default([
 		"subagent",
 		"subagent_fork",
@@ -6143,6 +6263,7 @@ let ProjectMode = (() => {
 				readHistory: (...args) => this.readHistory(...args),
 				enqueue: (id, work) => this.enqueue(id, work),
 				notify: () => this.notify(),
+				getVerification: (id) => this.verifications.get(id),
 				setVerification: (id, status) => {
 					if (status) this.verifications.set(id, status);
 					else this.verifications.delete(id);

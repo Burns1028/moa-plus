@@ -41,6 +41,7 @@ export interface HostAccess {
   ): Promise<WorkerHistoryPage>;
   enqueue(parentId: SessionId, work: () => Promise<void>): void;
   notify(): void;
+  getVerification?(sessionId: SessionId): VerificationStatusView | undefined;
   setVerification?(
     sessionId: SessionId,
     status: VerificationStatusView | undefined,
