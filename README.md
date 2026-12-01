@@ -33,12 +33,12 @@ Typing `@` in an enabled MoA+ Coordinator also exposes five built-in orchestrati
 
 ## Quick start
 
-Current stable release: **[MoA+ v0.3.1](https://github.com/Burns1028/moa-plus/releases/tag/v0.3.1)**. Requires **Node 24.9+**, npm, and Git.
+Current stable release: **[MoA+ v0.3.2](https://github.com/Burns1028/moa-plus/releases/tag/v0.3.2)**. Requires **Node 24.9+**, npm, and Git.
 
 Clone the repository and launch an isolated Web runtime (prepared with the matching DSH `0.2.1-rc.3` compatibility profile without touching your personal Desktop app or `~/.dsh`):
 
 ```sh
-git clone --branch v0.3.1 --single-branch https://github.com/Burns1028/moa-plus.git
+git clone --branch v0.3.2 --single-branch https://github.com/Burns1028/moa-plus.git
 cd moa-plus
 npm ci
 node scripts/apply-native-compat.mjs --dry-run
