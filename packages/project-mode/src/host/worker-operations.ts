@@ -322,12 +322,18 @@ export class WorkerOperations {
     const worker = this.host.worker(r, req.worker_id);
     if (req.action === "interrupt" && worker.lifecycle === "deleted")
       throw new Error("project-mode/worker-inactive");
-    if (req.action === "interrupt")
+    if (req.action === "interrupt") {
       this.host.ctx.subagents.interrupt(req.worker_id, {
         kind: "ancestor",
         agent,
       });
-    else if (worker.lifecycle !== "deleted") {
+      const target = this.host.ctx.agents.get(req.worker_id);
+      if (target?.moaHasPendingBackground) {
+        const joined = target.cancelAndJoin({ kind: "parent" });
+        this.host.notify();
+        await joined;
+      }
+    } else if (worker.lifecycle !== "deleted") {
       await this.host.update(agent.id, (r) => ({
         ...r,
         workers: r.workers.map((w) =>

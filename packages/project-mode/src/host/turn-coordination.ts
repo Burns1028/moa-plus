@@ -20,6 +20,7 @@ export class TurnCoordination {
     };
     this.host.listeners.add(wakeForInput);
     this.waiting.add(agent.id);
+    let backgroundWait: { identity: string; since: number } | undefined;
     try {
       wakeForInput();
       for (;;) {
@@ -93,6 +94,7 @@ export class TurnCoordination {
               v.status === "idle" && (v.queueLength || v.pendingSteerCount),
           );
           if (parked) {
+            backgroundWait = undefined;
             const worker = this.host.ctx.agents.get(parked.workerId);
             let ids: string[];
             if (worker)
@@ -146,6 +148,128 @@ export class TurnCoordination {
             );
             return;
           }
+          const busy = views.filter((v) => v.status === "busy");
+          const onlyIdleBackground =
+            !pending.length &&
+            !results.length &&
+            !this.host.pendingOperations(agent.id) &&
+            !views.some((v) => v.queueLength || v.pendingSteerCount) &&
+            busy.length > 0 &&
+            busy.every((v) => {
+              const live = this.host.ctx.agents.get(v.workerId);
+              return (
+                live !== undefined &&
+                live.status !== "running" &&
+                live.moaHasPendingBackground
+              );
+            });
+          if (onlyIdleBackground) {
+            const entries = busy
+              .map((v) => {
+                const live = this.host.ctx.agents.get(v.workerId)!;
+                const lastTurnEndSeq =
+                  [...live.session.snapshotEvents()]
+                    .reverse()
+                    .find((e) => e.type === "turn/end")?.seq ?? 0;
+                let runningJobs: Array<{ id: string; label: string }> = [];
+                try {
+                  const jobs = this.host.ctx.get("jobs");
+                  if (jobs) {
+                    runningJobs = jobs
+                      .list(v.workerId)
+                      .filter(
+                        (j) =>
+                          j.owner === v.workerId &&
+                          (j.status === "running" || j.status === "stopping"),
+                      )
+                      .map((j) => ({
+                        id: String(j.id),
+                        label: j.label.replace(/\s+/g, " ").trim().slice(0, 80),
+                      }))
+                      .sort((a, b) => a.id.localeCompare(b.id));
+                  }
+                } catch {
+                  /* Best-effort job metadata for notice. */
+                }
+                return {
+                  workerId: v.workerId,
+                  name: v.name,
+                  lastTurnEndSeq,
+                  runningJobs,
+                };
+              })
+              .sort((a, b) => a.workerId.localeCompare(b.workerId));
+            const identity = JSON.stringify([
+              "lingering-background",
+              entries.map((e) => [
+                e.workerId,
+                e.lastTurnEndSeq,
+                e.runningJobs.map((j) => j.id),
+              ]),
+            ]);
+            // If the Coordinator was already notified of this exact lingering
+            // background state and explicitly chose to conclude its turn (e.g.
+            // an intentionally running daemon/app), release turn closure cleanly.
+            if (r.reminders[identity]) return;
+            if (!backgroundWait || backgroundWait.identity !== identity) {
+              backgroundWait = { identity, since: Date.now() };
+            }
+            const graceMs = Math.max(
+              0,
+              this.host.config.idleBackgroundGraceMs ?? 90_000,
+            );
+            const remaining = graceMs - (Date.now() - backgroundWait.since);
+            if (remaining <= 0) {
+              await waitForTurn(
+                this.host.update(agent.id, (record) => {
+                  control.throwIfAborted();
+                  return {
+                    ...record,
+                    reminders: { ...record.reminders, [identity]: true },
+                  };
+                }),
+                control,
+              );
+              control.throwIfAborted();
+              const summary = entries
+                .map((e) => {
+                  const jobsText = e.runningJobs.length
+                    ? ` [${e.runningJobs.map((j) => (j.label ? `${j.id}: ${j.label}` : j.id)).join("; ")}]`
+                    : "";
+                  return `${e.name} (${e.workerId})${jobsText}`;
+                })
+                .join(", ");
+              agent.steer(
+                createUserMessage({
+                  source: {
+                    kind: "project-mode-notice",
+                    form: "notice",
+                    summary: "lingering background worker tool",
+                  },
+                  content: [
+                    {
+                      type: "text",
+                      text: `Project turn closure is waiting on lingering background tool(s) owned by idle worker(s) that already finished their turn: ${summary}. Call moa_stop on the worker to clean up an orphaned background shell/handle, or message the worker if you want it to inspect/stop the job; if the background process is intentionally long-running (e.g. a daemon or desktop app), explain that briefly to the user and conclude your turn to release the wait.`,
+                    },
+                  ],
+                }),
+              );
+              return;
+            }
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            try {
+              await Promise.race([
+                change,
+                new Promise<void>((resolve) => {
+                  timer = setTimeout(resolve, remaining);
+                }),
+              ]);
+            } finally {
+              if (timer !== undefined) clearTimeout(timer);
+            }
+            continue;
+          }
+          backgroundWait = undefined;
           await change;
         } finally {
           iteration.abort();

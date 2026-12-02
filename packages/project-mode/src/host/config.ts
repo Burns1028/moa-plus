@@ -18,6 +18,8 @@ export interface Config {
   workerReportInlineMaxChars: number;
   /** Maximum consecutive blind-verification rework cycles per task without new human input before halting cleanly. */
   maxVerificationReworks: number;
+  /** Grace window (ms) before TurnCoordination notifies Coordinator that idle Workers are only held open by lingering background tools. */
+  idleBackgroundGraceMs: number;
   coordinatorHiddenTools: string[];
   progressTextMaxChars: number;
   retryInitialDelayMs: number;
@@ -47,6 +49,7 @@ export const Config: z<Config> = z.object({
   sessionScopedMemory: z.boolean().default(true),
   workerReportInlineMaxChars: z.number().min(500).step(1).default(6000),
   maxVerificationReworks: z.number().min(1).step(1).default(3),
+  idleBackgroundGraceMs: z.number().min(0).default(90000),
   coordinatorHiddenTools: z
     .array(z.string())
     .default([

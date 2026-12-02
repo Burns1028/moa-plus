@@ -174,3 +174,167 @@ it.each(["ordinary", "result queued during worker observation"])("retains a slee
     expect(endedBeforeIngestion).toBe(0);
   } finally { release.resolve(); releaseView.resolve(); releaseIngest.resolve(); viewSpy?.mockRestore(); ingestSpy?.mockRestore(); await f.dispose(); }
 });
+
+it("steers the coordinator and releases turn closure cleanly when an idle worker leaves a long-running background tool behind", async () => {
+  const f = await fixture();
+  const neverExits = Promise.withResolvers<void>();
+  const signal = new AbortController().signal;
+  try {
+    Object.assign((f.ctx.projectMode as any).config, {
+      backgroundStrategy: "after-seconds",
+      backgroundAfterSeconds: 0,
+      idleBackgroundGraceMs: 40,
+    });
+    f.ctx.tools.register({
+      name: "daemon_launch",
+      description: "Starts a long-lived daemon process whose handle stays open",
+      parameters: { type: "object", properties: {} },
+      output: { schema: { type: "string" }, render: (_args, value) => [{ type: "text", text: String(value) }] },
+      execute: async (_args, exec) => {
+        await new Promise<void>((resolve) => {
+          const done = () => resolve();
+          exec.signal.addEventListener("abort", done, { once: true });
+          void neverExits.promise.then(done);
+        });
+        return "daemon exited";
+      },
+    });
+    const { agent: root } = await f.ctx.agents.create({
+      sessionId: SessionId("daemon-root"),
+      meta: { cwd: f.root },
+      agentOptions: { provider: "test", model: "test" },
+    });
+    await f.ctx.projectMode.setEnabled(root.id, true, 0, "enable");
+    let childId: SessionId | undefined;
+    let rootCalls = 0;
+    let childCalls = 0;
+    let sawLingeringNotice = false;
+    f.adapter.handler = async (options) => {
+      if (options.sessionId === root.id) {
+        rootCalls++;
+        if (rootCalls === 1) {
+          const receipt = await f.ctx.projectMode.controlForAgent(
+            root,
+            { action: "spawn", name: "CleanExpiredProfiles", task: "restart v2rayN" },
+            "spawn-daemon",
+            signal,
+          ) as { workerId: SessionId };
+          childId = receipt.workerId;
+          return response("dispatched worker");
+        }
+        const serialized = JSON.stringify(options.messages);
+        if (serialized.includes("lingering background tool(s)")) {
+          sawLingeringNotice = true;
+          return response("v2rayN is intentionally running in background; task complete.");
+        }
+        return response("initial final answer");
+      }
+      childCalls++;
+      if (childCalls === 1) {
+        return [
+          { type: "block-start", index: 0, blockType: "tool-call" },
+          { type: "tool-call-delta", index: 0, id: "daemon", name: "daemon_launch", argumentsDelta: "{}" },
+          { type: "block-end", index: 0, block: { type: "tool-call", id: "daemon", name: "daemon_launch", arguments: "{}" } },
+          { type: "finish", reason: { kind: "tool-calls" } },
+        ] as StreamChunk[];
+      }
+      return response("worker finished and verified daemon is healthy");
+    };
+    root.followup(createUserMessage({ source: { kind: "user" }, content: [{ type: "text", text: "clean expired profiles" }] }));
+    await root.whenIdle();
+    expect(sawLingeringNotice).toBe(true);
+    expect(childId).toBeDefined();
+    const ends = root.session.snapshotEvents().filter((e) => e.type === "turn/end");
+    expect(ends).toHaveLength(1);
+    expect(ends[0]!.type === "turn/end" && ends[0]!.data.reason.kind).toBe("completed");
+    const snapshot = await f.ctx.projectMode.snapshot(root.id);
+    expect(snapshot?.closedTurnOutcomes.some((o) => o.workerId === childId && o.status === "completed")).toBe(true);
+  } finally {
+    neverExits.resolve();
+    await f.dispose();
+  }
+});
+
+it("allows the coordinator to stop an orphaned background worker upon lingering-background steer", async () => {
+  const f = await fixture();
+  const neverExits = Promise.withResolvers<void>();
+  const signal = new AbortController().signal;
+  try {
+    Object.assign((f.ctx.projectMode as any).config, {
+      backgroundStrategy: "after-seconds",
+      backgroundAfterSeconds: 0,
+      idleBackgroundGraceMs: 40,
+    });
+    f.ctx.tools.register({
+      name: "orphaned_shell",
+      description: "Orphaned background shell handle",
+      parameters: { type: "object", properties: {} },
+      output: { schema: { type: "string" }, render: (_args, value) => [{ type: "text", text: String(value) }] },
+      execute: async (_args, exec) => {
+        await new Promise<void>((resolve) => {
+          const done = () => resolve();
+          exec.signal.addEventListener("abort", done, { once: true });
+          void neverExits.promise.then(done);
+        });
+        return "shell exited";
+      },
+    });
+    const { agent: root } = await f.ctx.agents.create({
+      sessionId: SessionId("orphan-root"),
+      meta: { cwd: f.root },
+      agentOptions: { provider: "test", model: "test" },
+    });
+    await f.ctx.projectMode.setEnabled(root.id, true, 0, "enable");
+    let childId: SessionId | undefined;
+    let rootCalls = 0;
+    let childCalls = 0;
+    let stoppedWorker = false;
+    f.adapter.handler = async (options) => {
+      if (options.sessionId === root.id) {
+        rootCalls++;
+        if (rootCalls === 1) {
+          const receipt = await f.ctx.projectMode.controlForAgent(
+            root,
+            { action: "spawn", name: "OrphanWorker", task: "run shell" },
+            "spawn-orphan",
+            signal,
+          ) as { workerId: SessionId };
+          childId = receipt.workerId;
+          return response("dispatched");
+        }
+        const serialized = JSON.stringify(options.messages);
+        if (serialized.includes("lingering background tool(s)") && childId && !stoppedWorker) {
+          stoppedWorker = true;
+          await f.ctx.projectMode.controlForAgent(
+            root,
+            { action: "interrupt", worker_id: childId },
+            "stop-orphan",
+            signal,
+          );
+          return response("cleaned up orphaned background shell");
+        }
+        return response("done");
+      }
+      childCalls++;
+      if (childCalls === 1) {
+        return [
+          { type: "block-start", index: 0, blockType: "tool-call" },
+          { type: "tool-call-delta", index: 0, id: "orphan", name: "orphaned_shell", argumentsDelta: "{}" },
+          { type: "block-end", index: 0, block: { type: "tool-call", id: "orphan", name: "orphaned_shell", arguments: "{}" } },
+          { type: "finish", reason: { kind: "tool-calls" } },
+        ] as StreamChunk[];
+      }
+      return response("worker done");
+    };
+    root.followup(createUserMessage({ source: { kind: "user" }, content: [{ type: "text", text: "run task" }] }));
+    await root.whenIdle();
+    expect(stoppedWorker).toBe(true);
+    expect(f.ctx.agents.get(childId!)?.moaHasPendingBackground ?? false).toBe(false);
+    const ends = root.session.snapshotEvents().filter((e) => e.type === "turn/end");
+    expect(ends).toHaveLength(1);
+    expect(ends[0]!.type === "turn/end" && ends[0]!.data.reason.kind).toBe("completed");
+  } finally {
+    neverExits.resolve();
+    await f.dispose();
+  }
+});
