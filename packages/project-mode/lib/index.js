@@ -1598,6 +1598,7 @@ function lastText(agent, from = 0) {
 	return event?.type === "assistant/message" ? text(event.data.message) : "";
 }
 var ReviewAgentFailure = class extends Error {};
+const MAX_VERIFIER_PROTOCOL_REPAIRS = 4;
 function missingVerdictGap(verdict) {
 	return verdict.status !== "Pass" && !verdict.issues.some((issue) => issue.trim().length > 0);
 }
@@ -1779,7 +1780,8 @@ function bindDeliveryReview(host) {
 			const snapshot = {
 				answer,
 				signal,
-				attempt
+				attempt,
+				protocolRepairs: 0
 			};
 			candidate = snapshot;
 			return {
@@ -1898,8 +1900,10 @@ function bindDeliveryReview(host) {
 					ctx.on("agent/turn-stopping", async ({ agent: stopping, signal }) => {
 						const current = candidate;
 						if (stopping !== agent || !current || current.signal.aborted || signal.aborted) return;
+						if (current.protocolRepairs >= MAX_VERIFIER_PROTOCOL_REPAIRS) return;
 						const problem = await current.attempt.protocolIssue(current.verdict);
 						if (!problem || candidate !== current || current.signal.aborted || signal.aborted) return;
+						current.protocolRepairs++;
 						current.verdict = void 0;
 						agent.steer(msg(problem));
 					});
@@ -2132,10 +2136,14 @@ function bindDeliveryReview(host) {
 			if (agent.inbox.nextStep.length) wake.abort();
 		};
 		host.listeners.add(listener);
+		const timeoutMs = Math.max(0, host.config.verificationTimeoutMs ?? 3e5);
+		const timeoutAbort = new AbortController();
+		const timeoutTimer = timeoutMs > 0 ? setTimeout(() => timeoutAbort.abort(/* @__PURE__ */ new Error(`MoA+ blind verification timed out after ${timeoutMs}ms`)), timeoutMs) : void 0;
 		const control = AbortSignal.any([
 			signal,
 			host.closing.signal,
-			wake.signal
+			wake.signal,
+			timeoutAbort.signal
 		]);
 		let active;
 		let stopEvidence;
@@ -2334,7 +2342,25 @@ function bindDeliveryReview(host) {
 			}
 		} catch (error) {
 			signal.throwIfAborted();
-			if (!wake.signal.aborted && !host.closing.signal.aborted) {
+			if (timeoutAbort.signal.aborted && !wake.signal.aborted && !host.closing.signal.aborted) {
+				if (active) {
+					if (active.builder.agent.status === "running") active.builder.agent.cancel({ kind: "parent" });
+					if (active.verifier.agent.status === "running") active.verifier.agent.cancel({ kind: "parent" });
+					if (helpers.get(agent) === active) {
+						helpers.delete(agent);
+						retire(active);
+					}
+				}
+				settledPhase = "halted";
+				const seconds = Math.max(1, Math.round(timeoutMs / 1e3));
+				host.setVerification?.(agent.id, {
+					turn: activeTurn,
+					phase: "halted",
+					issuesCount: 1,
+					issues: [`独立盲检超过 ${seconds}s 未完成，已自动中止核验并放行当前回复。`],
+					updatedAt: Date.now()
+				});
+			} else if (!wake.signal.aborted && !host.closing.signal.aborted) {
 				if (active && helpers.get(agent) === active) {
 					helpers.delete(agent);
 					retire(active);
@@ -2349,12 +2375,16 @@ function bindDeliveryReview(host) {
 				agent.steer(msg(`Outcome verification blocked: ${String(error)}. Repeat verification against the original requirements with a current rubric.`));
 			}
 		} finally {
+			if (timeoutTimer !== void 0) clearTimeout(timeoutTimer);
 			if (!settledPhase) host.setVerification?.(agent.id, void 0);
 			candidateReview?.dispose();
 			stopEvidence?.();
 			for (const remove of capabilitySuppressions) remove();
 			host.listeners.delete(listener);
-			if (control.aborted && active?.verifier.agent.status === "running") active.verifier.agent.cancel({ kind: "parent" });
+			if (control.aborted) {
+				if (active?.builder.agent.status === "running") active.builder.agent.cancel({ kind: "parent" });
+				if (active?.verifier.agent.status === "running") active.verifier.agent.cancel({ kind: "parent" });
+			}
 		}
 	});
 	host.ctx.on("session/event", (session, event) => {
@@ -2528,6 +2558,248 @@ function identityMessage(identity) {
 function workerReportingInstructions(contextIndex, notes, archived) {
 	return `Shared context index: ${contextIndex}. Notes: ${notes}; archive: ${archived} (Coordinator-owned, read-only).`;
 }
+// src/host/turn-coordination.ts
+/** Snapshot an idle live worker's lingering background job state (if any). */
+function inspectLingeringBackground(ctx, workerId, name) {
+	const live = ctx.agents.get(workerId);
+	if (!live || live.status === "running" || !live.moaHasPendingBackground) return void 0;
+	const lastTurnEndSeq = [...live.session.snapshotEvents()].reverse().find((e) => e.type === "turn/end")?.seq ?? 0;
+	let runningJobs = [];
+	try {
+		const jobs = ctx.get("jobs");
+		if (jobs) runningJobs = jobs.list(workerId).filter((j) => j.owner === workerId && (j.status === "running" || j.status === "stopping")).map((j) => ({
+			id: String(j.id),
+			label: j.label.replace(/\s+/g, " ").trim().slice(0, 80)
+		})).sort((a, b) => a.id.localeCompare(b.id));
+	} catch {}
+	return {
+		workerId,
+		name,
+		lastTurnEndSeq,
+		runningJobs
+	};
+}
+/** Deterministic per-worker reminder key for an idle worker's lingering background state. */
+function lingeringBackgroundKey(entry) {
+	return JSON.stringify([
+		"lingering-background",
+		entry.workerId,
+		entry.lastTurnEndSeq,
+		entry.runningJobs.map((j) => j.id)
+	]);
+}
+/** Event-driven native turn closure. No worker lock is held while waiting. */
+var TurnCoordination = class {
+	host;
+	waiting = /* @__PURE__ */ new Set();
+	constructor(host) {
+		this.host = host;
+	}
+	async guardTurn(agent, signal) {
+		const lifetime = AbortSignal.any([signal, this.host.closing.signal]);
+		const inputReady = new AbortController();
+		const control = AbortSignal.any([lifetime, inputReady.signal]);
+		const wakeForInput = () => {
+			if (agent.inbox.nextStep.length) inputReady.abort();
+		};
+		this.host.listeners.add(wakeForInput);
+		this.waiting.add(agent.id);
+		let backgroundWait;
+		const ingestedOrphanKeys = /* @__PURE__ */ new Set();
+		try {
+			wakeForInput();
+			for (;;) {
+				control.throwIfAborted();
+				const iteration = new AbortController();
+				const change = abortableChange(this.host.listeners, AbortSignal.any([control, iteration.signal]));
+				try {
+					change.catch(() => {});
+					await waitForTurn(this.host.settledJobs(agent.id), control);
+					control.throwIfAborted();
+					if (agent.inbox.nextStep.length) return;
+					const r = this.host.record(agent.id), views = await waitForTurn(Promise.all(r.workers.filter((w) => w.lifecycle !== "deleted" && w.lifecycle !== "provision-failed").map((w) => this.host.view(w, control))), control);
+					control.throwIfAborted();
+					if (this.host.record(agent.id).project.revision !== r.project.revision) continue;
+					if (views.some((v) => v.status === null)) throw new Error("project-mode/worker-activity-unavailable");
+					const pending = r.assignments.filter((a) => a.admission !== "rejected" && !r.completions.some((c) => c.assignmentIds.includes(a.id)) && r.workers.some((w) => w.id === a.workerId && w.lifecycle !== "deleted" && w.lifecycle !== "provision-failed"));
+					const uncertain = pending.find((a) => a.admission === "unknown");
+					if (uncertain) throw new Error(`project-mode/admission-uncertain: ${uncertain.operationId}`);
+					const results = r.deliveries.filter((d) => d.state !== "consumed" && d.state !== "suppressed");
+					const failed = results.find((d) => d.lastError && d.attempts > this.host.config.retryMaxAttempts);
+					if (failed) throw new Error(`project-mode/result-admission-failed: ${failed.completionId}: ${failed.lastError}`);
+					if (!pending.length && !results.length && !views.some((v) => v.status === "busy" || v.queueLength || v.pendingSteerCount) && !this.host.pendingOperations(agent.id)) return;
+					const parked = views.find((v) => v.status === "idle" && (v.queueLength || v.pendingSteerCount));
+					if (parked) {
+						backgroundWait = void 0;
+						const worker = this.host.ctx.agents.get(parked.workerId);
+						let ids;
+						if (worker) ids = [...worker.inbox.nextStep, ...worker.inbox.nextTurn].map((m) => m.id);
+						else try {
+							var _usingCtx$9 = _usingCtx();
+							const inbox = _usingCtx$9.u(await observeForTurn(this.host.ctx, parked.workerId, control)).projections?.values.inbox;
+							if (!inbox) throw new Error("project-mode/worker-activity-unavailable");
+							ids = [...inbox["next-step"], ...inbox["next-turn"]].map((m) => messageSchema.parse(m).id);
+						} catch (_) {
+							_usingCtx$9.e = _;
+						} finally {
+							_usingCtx$9.d();
+						}
+						control.throwIfAborted();
+						const identity = JSON.stringify([parked.workerId, ...ids]);
+						if (r.reminders[identity]) throw new Error(`project-mode/parked-worker-input: ${parked.workerId}; continue, delete, or ask the user`);
+						await waitForTurn(this.host.update(agent.id, (record) => {
+							control.throwIfAborted();
+							return {
+								...record,
+								reminders: {
+									...record.reminders,
+									[identity]: true
+								}
+							};
+						}), control);
+						control.throwIfAborted();
+						agent.steer(createUserMessage({
+							source: {
+								kind: "project-mode-notice",
+								form: "notice",
+								summary: "parked worker input"
+							},
+							content: [{
+								type: "text",
+								text: `Project has parked worker input: ${parked.name} (${parked.workerId}) is stopped with ${ids.length} pending inputs. Continue the worker, delete it, or ask the user how to proceed.`
+							}]
+						}));
+						return;
+					}
+					const busy = views.filter((v) => v.status === "busy");
+					if (pending.length > 0 && !results.length && !this.host.pendingOperations(agent.id) && !busy.length && !views.some((v) => v.queueLength || v.pendingSteerCount) && pending.every((a) => {
+						const view = views.find((v) => v.workerId === a.workerId);
+						return a.admission === "accepted" && view !== void 0 && view.status === "idle" && !view.queueLength && !view.pendingSteerCount;
+					})) {
+						backgroundWait = void 0;
+						const pairs = pending.map((a) => [a.workerId, a.id]).sort((a, b) => a[0] === b[0] ? a[1].localeCompare(b[1]) : a[0].localeCompare(b[0]));
+						const identity = JSON.stringify(["orphaned-pending", pairs]);
+						if (!ingestedOrphanKeys.has(identity)) {
+							ingestedOrphanKeys.add(identity);
+							const workerIds = [...new Set(pending.map((a) => SessionId(a.workerId)))];
+							await waitForTurn(Promise.all(workerIds.map((id) => this.host.ingest(id))), control);
+							continue;
+						}
+						if (r.reminders[identity]) return;
+						await waitForTurn(this.host.update(agent.id, (record) => {
+							control.throwIfAborted();
+							return {
+								...record,
+								reminders: {
+									...record.reminders,
+									[identity]: true
+								}
+							};
+						}), control);
+						control.throwIfAborted();
+						const workerSummary = [...new Set(pending.map((a) => a.workerId))].map((id) => {
+							return `${views.find((v) => v.workerId === id)?.name ?? id} (${id})`;
+						}).join(", ");
+						agent.steer(createUserMessage({
+							source: {
+								kind: "project-mode-notice",
+								form: "notice",
+								summary: "orphaned worker assignment"
+							},
+							content: [{
+								type: "text",
+								text: `Project has uncompleted assignment(s) on idle worker(s) with no queued input (likely interrupted by a crash or host restart): ${workerSummary}. Inspect or re-run the worker if needed, delete it, or conclude your turn to release the wait.`
+							}]
+						}));
+						return;
+					}
+					if (!pending.length && !results.length && !this.host.pendingOperations(agent.id) && !views.some((v) => v.queueLength || v.pendingSteerCount) && busy.length > 0 && busy.every((v) => inspectLingeringBackground(this.host.ctx, v.workerId, v.name) !== void 0)) {
+						const unacknowledged = busy.map((v) => inspectLingeringBackground(this.host.ctx, v.workerId, v.name)).sort((a, b) => a.workerId.localeCompare(b.workerId)).filter((e) => !r.reminders[lingeringBackgroundKey(e)]);
+						if (!unacknowledged.length) return;
+						const identity = JSON.stringify(unacknowledged.map((e) => lingeringBackgroundKey(e)));
+						if (!backgroundWait || backgroundWait.identity !== identity) backgroundWait = {
+							identity,
+							since: Date.now()
+						};
+						const remaining = Math.max(0, this.host.config.idleBackgroundGraceMs ?? 9e4) - (Date.now() - backgroundWait.since);
+						if (remaining <= 0) {
+							await waitForTurn(this.host.update(agent.id, (record) => {
+								control.throwIfAborted();
+								const nextReminders = { ...record.reminders };
+								for (const e of unacknowledged) nextReminders[lingeringBackgroundKey(e)] = true;
+								return {
+									...record,
+									reminders: nextReminders
+								};
+							}), control);
+							control.throwIfAborted();
+							const summary = unacknowledged.map((e) => {
+								const jobsText = e.runningJobs.length ? ` [${e.runningJobs.map((j) => j.label ? `${j.id}: ${j.label}` : j.id).join("; ")}]` : "";
+								return `${e.name} (${e.workerId})${jobsText}`;
+							}).join(", ");
+							agent.steer(createUserMessage({
+								source: {
+									kind: "project-mode-notice",
+									form: "notice",
+									summary: "lingering background worker tool"
+								},
+								content: [{
+									type: "text",
+									text: `Project turn closure is waiting on lingering background tool(s) owned by idle worker(s) that already finished their turn: ${summary}. Call moa_stop on the worker to clean up an orphaned background shell/handle, or message the worker if you want it to inspect/stop the job; if the background process is intentionally long-running (e.g. a daemon or desktop app), explain that briefly to the user and conclude your turn to release the wait.`
+								}]
+							}));
+							return;
+						}
+						let timer;
+						try {
+							await Promise.race([change, new Promise((resolve) => {
+								timer = setTimeout(resolve, remaining);
+							})]);
+						} finally {
+							if (timer !== void 0) clearTimeout(timer);
+						}
+						continue;
+					}
+					backgroundWait = void 0;
+					await change;
+				} finally {
+					iteration.abort();
+				}
+			}
+		} catch (error) {
+			lifetime.throwIfAborted();
+			if (inputReady.signal.aborted && error === inputReady.signal.reason) return;
+			throw error;
+		} finally {
+			this.host.listeners.delete(wakeForInput);
+			this.waiting.delete(agent.id);
+		}
+	}
+	async freezeTurn(parentId, turn, parentReason) {
+		await this.host.update(parentId, (r) => ({
+			...r,
+			outcomes: [...r.outcomes, ...r.memberships.filter((m) => m.coordinatorTurn === turn && !r.outcomes.some((o) => o.coordinatorTurn === turn && o.workerId === m.workerId && o.segmentStartSeq === m.segmentStartSeq)).map((m) => {
+				const worker = this.host.worker(r, SessionId(m.workerId)), completed = r.completions.filter((c) => c.workerId === m.workerId && (m.completionIds?.includes(c.id) || c.assignmentIds.some((id) => r.assignments.some((a) => a.id === id && a.coordinatorTurn === turn && a.segmentStartSeq === m.segmentStartSeq)))), last = completed.at(-1);
+				const pending = r.assignments.some((a) => a.workerId === m.workerId && a.coordinatorTurn === turn && a.segmentStartSeq === m.segmentStartSeq && a.admission !== "rejected" && !completed.some((c) => c.assignmentIds.includes(a.id)));
+				const continued = parentReason === "handoff" && (pending || !last);
+				const interrupted = pending || parentReason !== "completed" && parentReason !== "handoff" && !last;
+				return {
+					coordinatorSessionId: parentId,
+					coordinatorTurn: turn,
+					...m.segmentStartSeq === void 0 ? {} : { segmentStartSeq: m.segmentStartSeq },
+					workerId: m.workerId,
+					status: worker.lifecycle === "deleted" ? "deleted" : continued ? "continued" : interrupted ? "stopped" : last?.outcome === "completed" ? "completed" : last?.outcome === "aborted" ? "stopped" : "failed",
+					completionIds: completed.map((c) => c.id),
+					...interrupted && !continued ? { summary: "Coordinator turn interrupted; worker work may continue." } : {},
+					...last?.lastAssistant ? {
+						lastResultMessageId: last.lastAssistant.messageId,
+						lastResultSeq: last.lastAssistant.seq
+					} : {}
+				};
+			})]
+		}));
+	}
+};
 // src/host/moa/workspaces.ts
 const exec = promisify(execFile);
 const makeDirectory = "require('node:fs/promises').mkdir(process.argv[1], { recursive: true }).catch(error => { console.error(error); process.exitCode = 1; });";
@@ -3272,8 +3544,8 @@ var MoAAgents = class {
 		const key = `moa:fork:${operationId}`;
 		let stored = this.host.record(rootId)?.operations[key];
 		if (!stored) try {
-			var _usingCtx$9 = _usingCtx();
-			const observed = _usingCtx$9.u(await observeForTurn(this.host.ctx, sourceId, signal));
+			var _usingCtx$8 = _usingCtx();
+			const observed = _usingCtx$8.u(await observeForTurn(this.host.ctx, sourceId, signal));
 			const last = observed.events.at(-1);
 			stored = {
 				sourceId,
@@ -3288,9 +3560,9 @@ var MoAAgents = class {
 				}
 			}));
 		} catch (_) {
-			_usingCtx$9.e = _;
+			_usingCtx$8.e = _;
 		} finally {
-			_usingCtx$9.d();
+			_usingCtx$8.d();
 		}
 		if (stored.sourceId !== sourceId) throw new Error("moa/fork-replay-mismatch");
 		const seed = stored.seed;
@@ -3472,19 +3744,27 @@ var MoAAgents = class {
 				try {
 					const direct = await this.host.ctx.subagents.listChildren(agent.id, signal);
 					const ids = new Set(direct.map((child) => child.id));
-					const selected = (this.host.record(SessionId(record.project.coordinatorSessionId)) ?? record).workers.filter((worker) => ids.has(SessionId(worker.id)) && worker.lifecycle !== "deleted" && worker.lifecycle !== "provision-failed" && (!input.ids || input.ids.includes(worker.id)));
+					const current = this.host.record(SessionId(record.project.coordinatorSessionId)) ?? record;
+					const selected = current.workers.filter((worker) => ids.has(SessionId(worker.id)) && worker.lifecycle !== "deleted" && worker.lifecycle !== "provision-failed" && (!input.ids || input.ids.includes(worker.id)));
 					if (input.ids && input.ids.some((id) => !selected.some((worker) => worker.id === id))) throw new Error("moa/not-direct-child");
 					const children = await Promise.all(selected.map(async (worker) => {
 						const view = await this.host.inspect(worker, signal);
 						const live = this.host.ctx.agents.get(SessionId(worker.id));
+						const lingering = inspectLingeringBackground(this.host.ctx, SessionId(worker.id), worker.name);
+						const acknowledgedLingering = lingering !== void 0 && Boolean(current.reminders[lingeringBackgroundKey(lingering)]);
 						return {
 							...view,
-							lifecycleState: live ? this.lifecycle(live) : worker.lifecycle === "provisioning" ? "Idle" : "Zombie"
+							lifecycleState: live ? this.lifecycle(live) : worker.lifecycle === "provisioning" ? "Idle" : "Zombie",
+							...lingering ? {
+								hasPendingBackground: true,
+								backgroundJobs: lingering.runningJobs
+							} : {},
+							acknowledgedLingering
 						};
 					}));
 					const history = input.history ? await Promise.all(selected.map((worker) => this.host.readHistory(SessionId(record.project.coordinatorSessionId), SessionId(worker.id), input.history.offset, input.history.limit, signal))) : void 0;
 					const snapshot = {
-						children,
+						children: children.map(({ acknowledgedLingering: _ack, ...child }) => child),
 						...history ? { history } : {}
 					};
 					if (!input.wait) return snapshot;
@@ -3492,7 +3772,7 @@ var MoAAgents = class {
 						...snapshot,
 						reason: "interrupted"
 					};
-					if (children.every((child) => child.status === "idle")) return {
+					if (children.every((child) => child.status === "idle" || input.wait === "all" && child.acknowledgedLingering)) return {
 						...snapshot,
 						reason: "done"
 					};
@@ -4026,14 +4306,14 @@ function createNativeMessageBroker(host, judge) {
 			]);
 			const routes = Object.entries(record.operations).filter(([key]) => key.startsWith("moa:route:")).map(([, value]) => value);
 			for (const route of routes) try {
-				var _usingCtx$8 = _usingCtx();
+				var _usingCtx$7 = _usingCtx();
 				if (route.state !== "answered" || route.answer === void 0 || step && route.senderId !== step.agent.id) continue;
 				const current = host.record(SessionId(rootId));
 				if (current?.project.mode !== "enabled" || route.senderId !== rootId && !current.workers.some((worker) => worker.id === route.senderId && (worker.lifecycle === "active" || worker.lifecycle === "provisioning"))) continue;
 				const senderId = SessionId(route.senderId);
 				const live = host.ctx.agents.get(senderId);
 				if (!step && live && (live.status === "running" || live.moaStopped)) continue;
-				const observed = _usingCtx$8.u(await observeForTurn(host.ctx, senderId, signal));
+				const observed = _usingCtx$7.u(await observeForTurn(host.ctx, senderId, signal));
 				const pending = live ? [...live.inbox.nextStep, ...live.inbox.nextTurn] : [...observed.projections?.values.inbox?.["next-step"] ?? [], ...observed.projections?.values.inbox?.["next-turn"] ?? []].map((message) => messageSchema.parse(message));
 				if (hasCommittedAnswer(observed.events, route) || step?.messages.some((message) => isAnswer(message, route)) || pending.some((message) => isAnswer(message, route))) continue;
 				const message = nativeMessage({
@@ -4057,9 +4337,9 @@ function createNativeMessageBroker(host, judge) {
 					sender.send(message, "next-step", true);
 				});
 			} catch (_) {
-				_usingCtx$8.e = _;
+				_usingCtx$7.e = _;
 			} finally {
-				_usingCtx$8.d();
+				_usingCtx$7.d();
 			}
 		},
 		membership(actor, targetId) {
@@ -4563,12 +4843,12 @@ async function* followWorkerParent(host, rootId, workerId, signal) {
 	const ready = Promise.withResolvers();
 	const held = (async () => {
 		try {
-			var _usingCtx$7 = _usingCtx();
-			parentId = _usingCtx$7.u(await observeForTurn(host.ctx, workerId, control)).header.parentSession;
+			var _usingCtx$6 = _usingCtx();
+			parentId = _usingCtx$6.u(await observeForTurn(host.ctx, workerId, control)).header.parentSession;
 		} catch (_) {
-			_usingCtx$7.e = _;
+			_usingCtx$6.e = _;
 		} finally {
-			_usingCtx$7.d();
+			_usingCtx$6.d();
 		}
 		if (!parentId) throw new Error("moa/invalid-parent");
 		check();
@@ -4864,13 +5144,13 @@ var CompletionOutbox = class {
 		if (agent) state = projected(this.host.ctx, agent.session);
 		else if (this.workerCuts.has(workerId)) state = this.workerCuts.get(workerId);
 		else try {
-			var _usingCtx$6 = _usingCtx();
-			const observed = _usingCtx$6.u(await this.host.ctx.sessionQuery.observeSession(workerId));
+			var _usingCtx$5 = _usingCtx();
+			const observed = _usingCtx$5.u(await this.host.ctx.sessionQuery.observeSession(workerId));
 			state = observed.events.reduce(projection.apply, projection.init(observed.header, observed.inheritedEventCount));
 		} catch (_) {
-			_usingCtx$6.e = _;
+			_usingCtx$5.e = _;
 		} finally {
-			_usingCtx$6.d();
+			_usingCtx$5.d();
 		}
 		if (r.assignments.some((a) => a.workerId === workerId && (a.admission === "prepared" || a.admission === "unknown"))) return;
 		for (const finished of state.finished) {
@@ -5190,13 +5470,13 @@ var WorkerOperations = class {
 		const rootAgent = rootId === agent.id ? agent : this.host.ctx.agents.get(rootId);
 		const placement = rootAgent ? projected(this.host.ctx, rootAgent.session) : await (async () => {
 			try {
-				var _usingCtx$5 = _usingCtx();
-				const observed = _usingCtx$5.u(await this.host.ctx.sessionQuery.observeSession(rootId, { signal }));
+				var _usingCtx$4 = _usingCtx();
+				const observed = _usingCtx$4.u(await this.host.ctx.sessionQuery.observeSession(rootId, { signal }));
 				return observed.events.reduce(projection.apply, projection.init(observed.header, observed.inheritedEventCount));
 			} catch (_) {
-				_usingCtx$5.e = _;
+				_usingCtx$4.e = _;
 			} finally {
-				_usingCtx$5.d();
+				_usingCtx$4.d();
 			}
 		})();
 		const turn = rootAgent ? this.host.ctx.sessionProjections.stateOf(rootAgent.session, "turnBoundary").lastTurn : placement.turn;
@@ -5404,201 +5684,6 @@ var WorkerOperations = class {
 		} finally {
 			_usingCtx3.d();
 		}
-	}
-};
-// src/host/turn-coordination.ts
-/** Event-driven native turn closure. No worker lock is held while waiting. */
-var TurnCoordination = class {
-	host;
-	waiting = /* @__PURE__ */ new Set();
-	constructor(host) {
-		this.host = host;
-	}
-	async guardTurn(agent, signal) {
-		const lifetime = AbortSignal.any([signal, this.host.closing.signal]);
-		const inputReady = new AbortController();
-		const control = AbortSignal.any([lifetime, inputReady.signal]);
-		const wakeForInput = () => {
-			if (agent.inbox.nextStep.length) inputReady.abort();
-		};
-		this.host.listeners.add(wakeForInput);
-		this.waiting.add(agent.id);
-		let backgroundWait;
-		try {
-			wakeForInput();
-			for (;;) {
-				control.throwIfAborted();
-				const iteration = new AbortController();
-				const change = abortableChange(this.host.listeners, AbortSignal.any([control, iteration.signal]));
-				try {
-					change.catch(() => {});
-					await waitForTurn(this.host.settledJobs(agent.id), control);
-					control.throwIfAborted();
-					if (agent.inbox.nextStep.length) return;
-					const r = this.host.record(agent.id), views = await waitForTurn(Promise.all(r.workers.filter((w) => w.lifecycle !== "deleted" && w.lifecycle !== "provision-failed").map((w) => this.host.view(w, control))), control);
-					control.throwIfAborted();
-					if (this.host.record(agent.id).project.revision !== r.project.revision) continue;
-					if (views.some((v) => v.status === null)) throw new Error("project-mode/worker-activity-unavailable");
-					const pending = r.assignments.filter((a) => a.admission !== "rejected" && !r.completions.some((c) => c.assignmentIds.includes(a.id)) && r.workers.some((w) => w.id === a.workerId && w.lifecycle !== "deleted"));
-					const uncertain = pending.find((a) => a.admission === "unknown");
-					if (uncertain) throw new Error(`project-mode/admission-uncertain: ${uncertain.operationId}`);
-					const results = r.deliveries.filter((d) => d.state !== "consumed" && d.state !== "suppressed");
-					const failed = results.find((d) => d.lastError && d.attempts > this.host.config.retryMaxAttempts);
-					if (failed) throw new Error(`project-mode/result-admission-failed: ${failed.completionId}: ${failed.lastError}`);
-					if (!pending.length && !results.length && !views.some((v) => v.status === "busy" || v.queueLength || v.pendingSteerCount) && !this.host.pendingOperations(agent.id)) return;
-					const parked = views.find((v) => v.status === "idle" && (v.queueLength || v.pendingSteerCount));
-					if (parked) {
-						backgroundWait = void 0;
-						const worker = this.host.ctx.agents.get(parked.workerId);
-						let ids;
-						if (worker) ids = [...worker.inbox.nextStep, ...worker.inbox.nextTurn].map((m) => m.id);
-						else try {
-							var _usingCtx$4 = _usingCtx();
-							const inbox = _usingCtx$4.u(await observeForTurn(this.host.ctx, parked.workerId, control)).projections?.values.inbox;
-							if (!inbox) throw new Error("project-mode/worker-activity-unavailable");
-							ids = [...inbox["next-step"], ...inbox["next-turn"]].map((m) => messageSchema.parse(m).id);
-						} catch (_) {
-							_usingCtx$4.e = _;
-						} finally {
-							_usingCtx$4.d();
-						}
-						control.throwIfAborted();
-						const identity = JSON.stringify([parked.workerId, ...ids]);
-						if (r.reminders[identity]) throw new Error(`project-mode/parked-worker-input: ${parked.workerId}; continue, delete, or ask the user`);
-						await waitForTurn(this.host.update(agent.id, (record) => {
-							control.throwIfAborted();
-							return {
-								...record,
-								reminders: {
-									...record.reminders,
-									[identity]: true
-								}
-							};
-						}), control);
-						control.throwIfAborted();
-						agent.steer(createUserMessage({
-							source: {
-								kind: "project-mode-notice",
-								form: "notice",
-								summary: "parked worker input"
-							},
-							content: [{
-								type: "text",
-								text: `Project has parked worker input: ${parked.name} (${parked.workerId}) is stopped with ${ids.length} pending inputs. Continue the worker, delete it, or ask the user how to proceed.`
-							}]
-						}));
-						return;
-					}
-					const busy = views.filter((v) => v.status === "busy");
-					if (!pending.length && !results.length && !this.host.pendingOperations(agent.id) && !views.some((v) => v.queueLength || v.pendingSteerCount) && busy.length > 0 && busy.every((v) => {
-						const live = this.host.ctx.agents.get(v.workerId);
-						return live !== void 0 && live.status !== "running" && live.moaHasPendingBackground;
-					})) {
-						const entries = busy.map((v) => {
-							const lastTurnEndSeq = [...this.host.ctx.agents.get(v.workerId).session.snapshotEvents()].reverse().find((e) => e.type === "turn/end")?.seq ?? 0;
-							let runningJobs = [];
-							try {
-								const jobs = this.host.ctx.get("jobs");
-								if (jobs) runningJobs = jobs.list(v.workerId).filter((j) => j.owner === v.workerId && (j.status === "running" || j.status === "stopping")).map((j) => ({
-									id: String(j.id),
-									label: j.label.replace(/\s+/g, " ").trim().slice(0, 80)
-								})).sort((a, b) => a.id.localeCompare(b.id));
-							} catch {}
-							return {
-								workerId: v.workerId,
-								name: v.name,
-								lastTurnEndSeq,
-								runningJobs
-							};
-						}).sort((a, b) => a.workerId.localeCompare(b.workerId));
-						const identity = JSON.stringify(["lingering-background", entries.map((e) => [
-							e.workerId,
-							e.lastTurnEndSeq,
-							e.runningJobs.map((j) => j.id)
-						])]);
-						if (r.reminders[identity]) return;
-						if (!backgroundWait || backgroundWait.identity !== identity) backgroundWait = {
-							identity,
-							since: Date.now()
-						};
-						const remaining = Math.max(0, this.host.config.idleBackgroundGraceMs ?? 9e4) - (Date.now() - backgroundWait.since);
-						if (remaining <= 0) {
-							await waitForTurn(this.host.update(agent.id, (record) => {
-								control.throwIfAborted();
-								return {
-									...record,
-									reminders: {
-										...record.reminders,
-										[identity]: true
-									}
-								};
-							}), control);
-							control.throwIfAborted();
-							const summary = entries.map((e) => {
-								const jobsText = e.runningJobs.length ? ` [${e.runningJobs.map((j) => j.label ? `${j.id}: ${j.label}` : j.id).join("; ")}]` : "";
-								return `${e.name} (${e.workerId})${jobsText}`;
-							}).join(", ");
-							agent.steer(createUserMessage({
-								source: {
-									kind: "project-mode-notice",
-									form: "notice",
-									summary: "lingering background worker tool"
-								},
-								content: [{
-									type: "text",
-									text: `Project turn closure is waiting on lingering background tool(s) owned by idle worker(s) that already finished their turn: ${summary}. Call moa_stop on the worker to clean up an orphaned background shell/handle, or message the worker if you want it to inspect/stop the job; if the background process is intentionally long-running (e.g. a daemon or desktop app), explain that briefly to the user and conclude your turn to release the wait.`
-								}]
-							}));
-							return;
-						}
-						let timer;
-						try {
-							await Promise.race([change, new Promise((resolve) => {
-								timer = setTimeout(resolve, remaining);
-							})]);
-						} finally {
-							if (timer !== void 0) clearTimeout(timer);
-						}
-						continue;
-					}
-					backgroundWait = void 0;
-					await change;
-				} finally {
-					iteration.abort();
-				}
-			}
-		} catch (error) {
-			lifetime.throwIfAborted();
-			if (inputReady.signal.aborted && error === inputReady.signal.reason) return;
-			throw error;
-		} finally {
-			this.host.listeners.delete(wakeForInput);
-			this.waiting.delete(agent.id);
-		}
-	}
-	async freezeTurn(parentId, turn, parentReason) {
-		await this.host.update(parentId, (r) => ({
-			...r,
-			outcomes: [...r.outcomes, ...r.memberships.filter((m) => m.coordinatorTurn === turn && !r.outcomes.some((o) => o.coordinatorTurn === turn && o.workerId === m.workerId && o.segmentStartSeq === m.segmentStartSeq)).map((m) => {
-				const worker = this.host.worker(r, SessionId(m.workerId)), completed = r.completions.filter((c) => c.workerId === m.workerId && (m.completionIds?.includes(c.id) || c.assignmentIds.some((id) => r.assignments.some((a) => a.id === id && a.coordinatorTurn === turn && a.segmentStartSeq === m.segmentStartSeq)))), last = completed.at(-1);
-				const pending = r.assignments.some((a) => a.workerId === m.workerId && a.coordinatorTurn === turn && a.segmentStartSeq === m.segmentStartSeq && a.admission !== "rejected" && !completed.some((c) => c.assignmentIds.includes(a.id)));
-				const continued = parentReason === "handoff" && (pending || !last);
-				const interrupted = pending || parentReason !== "completed" && parentReason !== "handoff" && !last;
-				return {
-					coordinatorSessionId: parentId,
-					coordinatorTurn: turn,
-					...m.segmentStartSeq === void 0 ? {} : { segmentStartSeq: m.segmentStartSeq },
-					workerId: m.workerId,
-					status: worker.lifecycle === "deleted" ? "deleted" : continued ? "continued" : interrupted ? "stopped" : last?.outcome === "completed" ? "completed" : last?.outcome === "aborted" ? "stopped" : "failed",
-					completionIds: completed.map((c) => c.id),
-					...interrupted && !continued ? { summary: "Coordinator turn interrupted; worker work may continue." } : {},
-					...last?.lastAssistant ? {
-						lastResultMessageId: last.lastAssistant.messageId,
-						lastResultSeq: last.lastAssistant.seq
-					} : {}
-				};
-			})]
-		}));
 	}
 };
 // src/host/message-content.ts
@@ -5920,6 +6005,7 @@ const Config = z$1.object({
 	workerReportInlineMaxChars: z$1.number().min(500).step(1).default(6e3),
 	maxVerificationReworks: z$1.number().min(1).step(1).default(3),
 	idleBackgroundGraceMs: z$1.number().min(0).default(9e4),
+	verificationTimeoutMs: z$1.number().min(0).default(3e5),
 	coordinatorHiddenTools: z$1.array(z$1.string()).default([
 		"subagent",
 		"subagent_fork",

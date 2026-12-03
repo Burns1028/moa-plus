@@ -12,6 +12,10 @@ import {
 import { READ_ONLY_ROLES } from "./roles.ts";
 import { identityMessage, workerReportingInstructions } from "../prompts/identity.ts";
 import {
+  inspectLingeringBackground,
+  lingeringBackgroundKey,
+} from "../turn-coordination.ts";
+import {
   MoAWorkspaceManager,
   MoAWorkspacePrepareError,
   type MoAWorkspaceRecord,
@@ -811,6 +815,14 @@ export class MoAAgents {
             selected.map(async (worker) => {
               const view = await this.host.inspect(worker, signal);
               const live = this.host.ctx.agents.get(SessionId(worker.id));
+              const lingering = inspectLingeringBackground(
+                this.host.ctx,
+                SessionId(worker.id),
+                worker.name,
+              );
+              const acknowledgedLingering =
+                lingering !== undefined &&
+                Boolean(current.reminders[lingeringBackgroundKey(lingering)]);
               return {
                 ...view,
                 lifecycleState: live
@@ -818,6 +830,13 @@ export class MoAAgents {
                   : worker.lifecycle === "provisioning"
                     ? ("Idle" as const)
                     : ("Zombie" as const),
+                ...(lingering
+                  ? {
+                      hasPendingBackground: true,
+                      backgroundJobs: lingering.runningJobs,
+                    }
+                  : {}),
+                acknowledgedLingering,
               };
             }),
           );
@@ -834,11 +853,23 @@ export class MoAAgents {
                 ),
               )
             : undefined;
-          const snapshot = { children, ...(history ? { history } : {}) };
+          const publicChildren = children.map(
+            ({ acknowledgedLingering: _ack, ...child }) => child,
+          );
+          const snapshot = {
+            children: publicChildren,
+            ...(history ? { history } : {}),
+          };
           if (!input.wait) return snapshot;
           if (agent.inbox.nextStep.length)
             return { ...snapshot, reason: "interrupted" as const };
-          if (children.every((child) => child.status === "idle"))
+          if (
+            children.every(
+              (child) =>
+                child.status === "idle" ||
+                (input.wait === "all" && child.acknowledgedLingering),
+            )
+          )
             return { ...snapshot, reason: "done" as const };
           const remaining = deadline - Date.now();
           if (remaining <= 0) return { ...snapshot, reason: "timeout" as const };

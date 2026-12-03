@@ -20,6 +20,8 @@ export interface Config {
   maxVerificationReworks: number;
   /** Grace window (ms) before TurnCoordination notifies Coordinator that idle Workers are only held open by lingering background tools. */
   idleBackgroundGraceMs: number;
+  /** Maximum time (ms) hidden Rubric Builder / Blind Verifier may run before halting cleanly and releasing Coordinator turn closure (0 disables). */
+  verificationTimeoutMs: number;
   coordinatorHiddenTools: string[];
   progressTextMaxChars: number;
   retryInitialDelayMs: number;
@@ -50,6 +52,7 @@ export const Config: z<Config> = z.object({
   workerReportInlineMaxChars: z.number().min(500).step(1).default(6000),
   maxVerificationReworks: z.number().min(1).step(1).default(3),
   idleBackgroundGraceMs: z.number().min(0).default(90000),
+  verificationTimeoutMs: z.number().min(0).default(300000),
   coordinatorHiddenTools: z
     .array(z.string())
     .default([

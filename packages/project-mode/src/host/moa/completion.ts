@@ -180,6 +180,7 @@ function lastText(agent: Agent, from = 0): string {
   return event?.type === "assistant/message" ? text(event.data.message) : "";
 }
 class ReviewAgentFailure extends Error {}
+const MAX_VERIFIER_PROTOCOL_REPAIRS = 4;
 interface ReviewEvidence {
   rubricRead: boolean;
   inspectionRecorded: boolean;
@@ -358,9 +359,9 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
     generations.set(parent, generation);
     let rubric: string | undefined;
     let submitted: z.infer<typeof rubricSchema> | undefined;
-    let candidate: { answer: string; signal: AbortSignal; attempt: ReviewAttempt; verdict?: Verdict } | undefined;
+    let candidate: { answer: string; signal: AbortSignal; attempt: ReviewAttempt; verdict?: Verdict; protocolRepairs: number } | undefined;
     const freezeCandidate = (answer: string, signal: AbortSignal, attempt: ReviewAttempt) => {
-      const snapshot: NonNullable<typeof candidate> = { answer, signal, attempt };
+      const snapshot: NonNullable<typeof candidate> = { answer, signal, attempt, protocolRepairs: 0 };
       candidate = snapshot;
       return {
         readVerdict: () => snapshot.verdict,
@@ -447,8 +448,10 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
           ctx.on("agent/turn-stopping", async ({ agent: stopping, signal }) => {
             const current = candidate;
             if (stopping !== agent || !current || current.signal.aborted || signal.aborted) return;
+            if (current.protocolRepairs >= MAX_VERIFIER_PROTOCOL_REPAIRS) return;
             const problem = await current.attempt.protocolIssue(current.verdict);
             if (!problem || candidate !== current || current.signal.aborted || signal.aborted) return;
+            current.protocolRepairs++;
             current.verdict = undefined;
             agent.steer(msg(problem));
           });
@@ -610,7 +613,24 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
     const wake = new AbortController();
     const listener = () => { if (agent.inbox.nextStep.length) wake.abort(); };
     host.listeners.add(listener);
-    const control = AbortSignal.any([signal, host.closing.signal, wake.signal]);
+    const timeoutMs = Math.max(0, host.config.verificationTimeoutMs ?? 300_000);
+    const timeoutAbort = new AbortController();
+    const timeoutTimer =
+      timeoutMs > 0
+        ? setTimeout(
+            () =>
+              timeoutAbort.abort(
+                new Error(`MoA+ blind verification timed out after ${timeoutMs}ms`),
+              ),
+            timeoutMs,
+          )
+        : undefined;
+    const control = AbortSignal.any([
+      signal,
+      host.closing.signal,
+      wake.signal,
+      timeoutAbort.signal,
+    ]);
     let active: Helpers | undefined;
     let stopEvidence: (() => void) | undefined;
     const capabilitySuppressions: Array<() => void> = [];
@@ -824,7 +844,29 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
       }
     } catch (error) {
       signal.throwIfAborted();
-      if (!wake.signal.aborted && !host.closing.signal.aborted) {
+      if (timeoutAbort.signal.aborted && !wake.signal.aborted && !host.closing.signal.aborted) {
+        if (active) {
+          if (active.builder.agent.status === "running")
+            active.builder.agent.cancel({ kind: "parent" });
+          if (active.verifier.agent.status === "running")
+            active.verifier.agent.cancel({ kind: "parent" });
+          if (helpers.get(agent) === active) {
+            helpers.delete(agent);
+            retire(active);
+          }
+        }
+        settledPhase = "halted";
+        const seconds = Math.max(1, Math.round(timeoutMs / 1000));
+        host.setVerification?.(agent.id, {
+          turn: activeTurn,
+          phase: "halted",
+          issuesCount: 1,
+          issues: [
+            `独立盲检超过 ${seconds}s 未完成，已自动中止核验并放行当前回复。`,
+          ],
+          updatedAt: Date.now(),
+        });
+      } else if (!wake.signal.aborted && !host.closing.signal.aborted) {
         if (active && helpers.get(agent) === active) { helpers.delete(agent); retire(active); }
         // A failed native helper turn is an infrastructure failure, not evidence
         // that the user's deliverable needs more work. Let the native loop report
@@ -835,12 +877,16 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
         agent.steer(msg(`Outcome verification blocked: ${String(error)}. Repeat verification against the original requirements with a current rubric.`));
       }
     } finally {
+      if (timeoutTimer !== undefined) clearTimeout(timeoutTimer);
       if (!settledPhase) host.setVerification?.(agent.id, undefined);
       candidateReview?.dispose();
       stopEvidence?.();
       for (const remove of capabilitySuppressions) remove();
       host.listeners.delete(listener);
-      if (control.aborted && active?.verifier.agent.status === "running") active.verifier.agent.cancel({ kind: "parent" });
+      if (control.aborted) {
+        if (active?.builder.agent.status === "running") active.builder.agent.cancel({ kind: "parent" });
+        if (active?.verifier.agent.status === "running") active.verifier.agent.cancel({ kind: "parent" });
+      }
     }
   });
   host.ctx.on("session/event", (session, event) => {
