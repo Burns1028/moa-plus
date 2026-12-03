@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.3 — 2026-12-03
+
+- Prevent infinite Coordinator turn-closure deadlock when an idle Worker finishes its turn while leaving a long-lived background process/handle open (`idleBackgroundGraceMs` default `90000` ms): after the grace window, `TurnCoordination.guardTurn` steers the Coordinator once with exact Worker and running job details and releases turn closure cleanly if the Coordinator deliberately concludes without killing the daemon; `interrupt` now also invokes `cancelAndJoin` when `moaHasPendingBackground` is true so UI Stop cleans up orphaned background handles.
+- Simplify inline Worker capsules to minimal `[icon (+ active ring)] [full Worker name]` without inline stop buttons, role pills, progress snippets, or timers (full details remain in hover tooltips and the right `子智能体` panel), and expand `ProjectBranch` by default in the left sidebar so spawned Workers appear immediately under their Coordinator.
+- Fix Windows `danger-full-access` Worker `pwsh` execution by skipping incompatible Windows ACL `restrictReadOnly` when the resolved sandbox policy is `danger-full-access` or includes `additionalWritableRoots` while preserving strict protection in `workspace-write` and non-shell paths.
+- Harden blind completion verification convergence: capture `ask_user_question` human answers into `requirements`, resolve bare filenames against absolute directories mentioned in prompts, cap consecutive rework loops via `maxVerificationReworks` (default `3`, halting cleanly instead of looping), stop mid-word truncation of `issues`, and instruct the Verifier to write issues in the user's language.
+- Preserve already-completed Worker outcomes as `"completed"` when a Coordinator turn is later interrupted, replace the raw workspace path tooltip on the enabled `MoA+` toggle, and strip Markdown table formatting noise from plain-text summaries.
+
 ## 0.3.2 — 2026-12-01
 
 - Upgrade `workspace: "auto"` to isolate Git worktrees only when >= 2 write workers run concurrently (single write workers now operate directly in `shared` with zero merge friction; explicit `isolated` remains strict).
