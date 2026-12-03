@@ -17,6 +17,8 @@ export interface Config {
     maxVerificationReworks: number;
     /** Grace window (ms) before TurnCoordination notifies Coordinator that idle Workers are only held open by lingering background tools. */
     idleBackgroundGraceMs: number;
+    /** Maximum time (ms) hidden Rubric Builder / Blind Verifier may run before halting cleanly and releasing Coordinator turn closure (0 disables). */
+    verificationTimeoutMs: number;
     coordinatorHiddenTools: string[];
     progressTextMaxChars: number;
     retryInitialDelayMs: number;

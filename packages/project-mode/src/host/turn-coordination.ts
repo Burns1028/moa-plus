@@ -1,9 +1,64 @@
+import type { Context } from "@deepseek-ai/cordis";
 import { messageSchema } from "./state.ts";
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
 import { SessionId } from "@deepseek-ai/dsh-session";
 import type { Agent } from "@deepseek-ai/dsh-agent";
 import { abortableChange, waitForTurn, observeForTurn } from "./native.ts";
 import type { HostAccess } from "./host-access.ts";
+
+export interface LingeringBackgroundEntry {
+  workerId: SessionId;
+  name: string;
+  lastTurnEndSeq: number;
+  runningJobs: Array<{ id: string; label: string }>;
+}
+
+/** Snapshot an idle live worker's lingering background job state (if any). */
+export function inspectLingeringBackground(
+  ctx: Context,
+  workerId: SessionId,
+  name: string,
+): LingeringBackgroundEntry | undefined {
+  const live = ctx.agents.get(workerId);
+  if (!live || live.status === "running" || !live.moaHasPendingBackground)
+    return undefined;
+  const lastTurnEndSeq =
+    [...live.session.snapshotEvents()]
+      .reverse()
+      .find((e) => e.type === "turn/end")?.seq ?? 0;
+  let runningJobs: Array<{ id: string; label: string }> = [];
+  try {
+    const jobs = ctx.get("jobs");
+    if (jobs) {
+      runningJobs = jobs
+        .list(workerId)
+        .filter(
+          (j) =>
+            j.owner === workerId &&
+            (j.status === "running" || j.status === "stopping"),
+        )
+        .map((j) => ({
+          id: String(j.id),
+          label: j.label.replace(/\s+/g, " ").trim().slice(0, 80),
+        }))
+        .sort((a, b) => a.id.localeCompare(b.id));
+    }
+  } catch {
+    /* Best-effort job metadata for notice. */
+  }
+  return { workerId, name, lastTurnEndSeq, runningJobs };
+}
+
+/** Deterministic per-worker reminder key for an idle worker's lingering background state. */
+export function lingeringBackgroundKey(entry: LingeringBackgroundEntry): string {
+  return JSON.stringify([
+    "lingering-background",
+    entry.workerId,
+    entry.lastTurnEndSeq,
+    entry.runningJobs.map((j) => j.id),
+  ]);
+}
+
 /** Event-driven native turn closure. No worker lock is held while waiting. */
 export class TurnCoordination {
   readonly waiting = new Set<string>();
@@ -21,6 +76,7 @@ export class TurnCoordination {
     this.host.listeners.add(wakeForInput);
     this.waiting.add(agent.id);
     let backgroundWait: { identity: string; since: number } | undefined;
+    const ingestedOrphanKeys = new Set<string>();
     try {
       wakeForInput();
       for (;;) {
@@ -60,7 +116,10 @@ export class TurnCoordination {
               a.admission !== "rejected" &&
               !r.completions.some((c) => c.assignmentIds.includes(a.id)) &&
               r.workers.some(
-                (w) => w.id === a.workerId && w.lifecycle !== "deleted",
+                (w) =>
+                  w.id === a.workerId &&
+                  w.lifecycle !== "deleted" &&
+                  w.lifecycle !== "provision-failed",
               ),
           );
           const uncertain = pending.find((a) => a.admission === "unknown");
@@ -149,68 +208,114 @@ export class TurnCoordination {
             return;
           }
           const busy = views.filter((v) => v.status === "busy");
+          // Orphaned accepted assignments on completely idle workers (e.g. a
+          // Worker crashed or the host restarted mid-worker-turn without
+          // emitting turn/end) would otherwise deadlock every future turn.
+          const orphanedPending =
+            pending.length > 0 &&
+            !results.length &&
+            !this.host.pendingOperations(agent.id) &&
+            !busy.length &&
+            !views.some((v) => v.queueLength || v.pendingSteerCount) &&
+            pending.every((a) => {
+              const view = views.find((v) => v.workerId === a.workerId);
+              return (
+                a.admission === "accepted" &&
+                view !== undefined &&
+                view.status === "idle" &&
+                !view.queueLength &&
+                !view.pendingSteerCount
+              );
+            });
+          if (orphanedPending) {
+            backgroundWait = undefined;
+            const pairs = pending
+              .map((a) => [a.workerId, a.id] as const)
+              .sort((a, b) =>
+                a[0] === b[0]
+                  ? a[1].localeCompare(b[1])
+                  : a[0].localeCompare(b[0]),
+              );
+            const identity = JSON.stringify(["orphaned-pending", pairs]);
+            if (!ingestedOrphanKeys.has(identity)) {
+              ingestedOrphanKeys.add(identity);
+              const workerIds = [...new Set(pending.map((a) => SessionId(a.workerId)))];
+              await waitForTurn(
+                Promise.all(workerIds.map((id) => this.host.ingest(id))),
+                control,
+              );
+              continue;
+            }
+            if (r.reminders[identity]) return;
+            await waitForTurn(
+              this.host.update(agent.id, (record) => {
+                control.throwIfAborted();
+                return {
+                  ...record,
+                  reminders: { ...record.reminders, [identity]: true },
+                };
+              }),
+              control,
+            );
+            control.throwIfAborted();
+            const workerSummary = [...new Set(pending.map((a) => a.workerId))]
+              .map((id) => {
+                const name = views.find((v) => v.workerId === id)?.name ?? id;
+                return `${name} (${id})`;
+              })
+              .join(", ");
+            agent.steer(
+              createUserMessage({
+                source: {
+                  kind: "project-mode-notice",
+                  form: "notice",
+                  summary: "orphaned worker assignment",
+                },
+                content: [
+                  {
+                    type: "text",
+                    text: `Project has uncompleted assignment(s) on idle worker(s) with no queued input (likely interrupted by a crash or host restart): ${workerSummary}. Inspect or re-run the worker if needed, delete it, or conclude your turn to release the wait.`,
+                  },
+                ],
+              }),
+            );
+            return;
+          }
           const onlyIdleBackground =
             !pending.length &&
             !results.length &&
             !this.host.pendingOperations(agent.id) &&
             !views.some((v) => v.queueLength || v.pendingSteerCount) &&
             busy.length > 0 &&
-            busy.every((v) => {
-              const live = this.host.ctx.agents.get(v.workerId);
-              return (
-                live !== undefined &&
-                live.status !== "running" &&
-                live.moaHasPendingBackground
-              );
-            });
+            busy.every(
+              (v) =>
+                inspectLingeringBackground(
+                  this.host.ctx,
+                  v.workerId,
+                  v.name,
+                ) !== undefined,
+            );
           if (onlyIdleBackground) {
             const entries = busy
-              .map((v) => {
-                const live = this.host.ctx.agents.get(v.workerId)!;
-                const lastTurnEndSeq =
-                  [...live.session.snapshotEvents()]
-                    .reverse()
-                    .find((e) => e.type === "turn/end")?.seq ?? 0;
-                let runningJobs: Array<{ id: string; label: string }> = [];
-                try {
-                  const jobs = this.host.ctx.get("jobs");
-                  if (jobs) {
-                    runningJobs = jobs
-                      .list(v.workerId)
-                      .filter(
-                        (j) =>
-                          j.owner === v.workerId &&
-                          (j.status === "running" || j.status === "stopping"),
-                      )
-                      .map((j) => ({
-                        id: String(j.id),
-                        label: j.label.replace(/\s+/g, " ").trim().slice(0, 80),
-                      }))
-                      .sort((a, b) => a.id.localeCompare(b.id));
-                  }
-                } catch {
-                  /* Best-effort job metadata for notice. */
-                }
-                return {
-                  workerId: v.workerId,
-                  name: v.name,
-                  lastTurnEndSeq,
-                  runningJobs,
-                };
-              })
+              .map(
+                (v) =>
+                  inspectLingeringBackground(
+                    this.host.ctx,
+                    v.workerId,
+                    v.name,
+                  )!,
+              )
               .sort((a, b) => a.workerId.localeCompare(b.workerId));
-            const identity = JSON.stringify([
-              "lingering-background",
-              entries.map((e) => [
-                e.workerId,
-                e.lastTurnEndSeq,
-                e.runningJobs.map((j) => j.id),
-              ]),
-            ]);
-            // If the Coordinator was already notified of this exact lingering
-            // background state and explicitly chose to conclude its turn (e.g.
+            const unacknowledged = entries.filter(
+              (e) => !r.reminders[lingeringBackgroundKey(e)],
+            );
+            // If the Coordinator was already notified of every lingering
+            // background worker and explicitly chose to conclude its turn (e.g.
             // an intentionally running daemon/app), release turn closure cleanly.
-            if (r.reminders[identity]) return;
+            if (!unacknowledged.length) return;
+            const identity = JSON.stringify(
+              unacknowledged.map((e) => lingeringBackgroundKey(e)),
+            );
             if (!backgroundWait || backgroundWait.identity !== identity) {
               backgroundWait = { identity, since: Date.now() };
             }
@@ -223,15 +328,19 @@ export class TurnCoordination {
               await waitForTurn(
                 this.host.update(agent.id, (record) => {
                   control.throwIfAborted();
+                  const nextReminders = { ...record.reminders };
+                  for (const e of unacknowledged) {
+                    nextReminders[lingeringBackgroundKey(e)] = true;
+                  }
                   return {
                     ...record,
-                    reminders: { ...record.reminders, [identity]: true },
+                    reminders: nextReminders,
                   };
                 }),
                 control,
               );
               control.throwIfAborted();
-              const summary = entries
+              const summary = unacknowledged
                 .map((e) => {
                   const jobsText = e.runningJobs.length
                     ? ` [${e.runningJobs.map((j) => (j.label ? `${j.id}: ${j.label}` : j.id)).join("; ")}]`

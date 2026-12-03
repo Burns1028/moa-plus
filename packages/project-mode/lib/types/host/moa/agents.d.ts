@@ -89,6 +89,11 @@ export declare class MoAAgents {
     observe(agent: Agent, input: TeamObservation, signal: AbortSignal): Promise<{
         history?: import("../index.ts").WorkerHistoryPage[] | undefined;
         children: {
+            hasPendingBackground?: boolean | undefined;
+            backgroundJobs?: {
+                id: string;
+                label: string;
+            }[] | undefined;
             lifecycleState: "Idle" | "Waiting" | "Running" | "Aborting" | "Zombie";
             workerId: SessionId;
             parentSessionId?: SessionId;
@@ -113,6 +118,11 @@ export declare class MoAAgents {
         reason: "interrupted";
         history?: import("../index.ts").WorkerHistoryPage[] | undefined;
         children: {
+            hasPendingBackground?: boolean | undefined;
+            backgroundJobs?: {
+                id: string;
+                label: string;
+            }[] | undefined;
             lifecycleState: "Idle" | "Waiting" | "Running" | "Aborting" | "Zombie";
             workerId: SessionId;
             parentSessionId?: SessionId;
@@ -137,6 +147,11 @@ export declare class MoAAgents {
         reason: "done";
         history?: import("../index.ts").WorkerHistoryPage[] | undefined;
         children: {
+            hasPendingBackground?: boolean | undefined;
+            backgroundJobs?: {
+                id: string;
+                label: string;
+            }[] | undefined;
             lifecycleState: "Idle" | "Waiting" | "Running" | "Aborting" | "Zombie";
             workerId: SessionId;
             parentSessionId?: SessionId;
@@ -161,6 +176,11 @@ export declare class MoAAgents {
         reason: "timeout";
         history?: import("../index.ts").WorkerHistoryPage[] | undefined;
         children: {
+            hasPendingBackground?: boolean | undefined;
+            backgroundJobs?: {
+                id: string;
+                label: string;
+            }[] | undefined;
             lifecycleState: "Idle" | "Waiting" | "Running" | "Aborting" | "Zombie";
             workerId: SessionId;
             parentSessionId?: SessionId;
