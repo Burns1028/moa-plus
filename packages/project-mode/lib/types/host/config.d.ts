@@ -15,6 +15,8 @@ export interface Config {
     workerReportInlineMaxChars: number;
     /** Maximum consecutive blind-verification rework cycles per task without new human input before halting cleanly. */
     maxVerificationReworks: number;
+    /** Grace window (ms) before TurnCoordination notifies Coordinator that idle Workers are only held open by lingering background tools. */
+    idleBackgroundGraceMs: number;
     coordinatorHiddenTools: string[];
     progressTextMaxChars: number;
     retryInitialDelayMs: number;
