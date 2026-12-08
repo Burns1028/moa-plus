@@ -6472,8 +6472,8 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 .pm-capsules{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:8px 0}
 .pm-capsules>li{display:inline-flex;min-width:0;max-width:100%}
 .pm-capsule{box-sizing:border-box;display:inline-flex;width:auto;min-width:0;max-width:min(100%,260px);height:28px;gap:6px;align-items:center;text-align:left;border:1px solid var(--dsw-alias-border-l4);border-radius:999px;padding:4px 10px 4px 7px;font-size:12px;line-height:18px}
-.pm-capsule-icon{position:relative;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;flex:none}
-.pm-capsule-icon .pm-capsule-running{position:absolute;left:-3px;top:-3px;pointer-events:none}
+.pm-capsule-icon{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;flex:none}
+.pm-capsule-running{flex:none;display:block}
 .pm-capsule strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
 .pm-worker-icon{display:block;flex:0 0 auto;width:24px;height:24px}
 .pm-capsule .pm-worker-icon{width:16px;height:16px}
@@ -6816,8 +6816,8 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 				})]
 			});
 		}
-		function WorkerCapsuleItem({ c, closed, open, t }) {
-			const status = t(c.status), role = roleLabel(t, c.role), workspace = c.workspaceMode ? t(`workspace.${c.workspaceMode}`) : void 0, effort = c.effort ? t(`effort.${c.effort}`) : void 0, progress = c.text ? (0, _deepseek_ai_dsh_client_ui_primitives.extractMarkdownPlainText)(c.text).replace(/\|+/g, " ").replace(/\s+/g, " ").trim() : void 0, running = !closed && (c.status === "working" || c.status === "starting" || c.status === "stopping");
+		function WorkerCapsuleItem({ c, open, t }) {
+			const status = t(c.status), role = roleLabel(t, c.role), workspace = c.workspaceMode ? t(`workspace.${c.workspaceMode}`) : void 0, effort = c.effort ? t(`effort.${c.effort}`) : void 0, progress = c.text ? (0, _deepseek_ai_dsh_client_ui_primitives.extractMarkdownPlainText)(c.text).replace(/\|+/g, " ").replace(/\s+/g, " ").trim() : void 0, running = c.status === "working" || c.status === "starting" || c.status === "stopping";
 			const metaLine = [
 				role,
 				workspace,
@@ -6838,14 +6838,18 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 				onClick: () => open(c.address),
 				"aria-label": t("openWorker", { name: c.name }),
 				title: tooltip,
-				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
-					className: "pm-capsule-icon",
-					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(WorkerIcon, { workerId: c.workerId }), running && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, {
+				children: [
+					running && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, {
 						state: "ongoing",
-						size: 22,
+						size: 14,
 						className: "pm-capsule-running"
-					})]
-				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("strong", { children: c.name })]
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: "pm-capsule-icon",
+						children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(WorkerIcon, { workerId: c.workerId })
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("strong", { children: c.name })
+				]
 			}) });
 		}
 		function WorkerCapsuleList({ client, sessionId, turn, closed, segmentStartSeq, open, t }) {
@@ -6857,7 +6861,6 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 				"aria-label": t("workers"),
 				children: capsules.map((c) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)(WorkerCapsuleItem, {
 					c,
-					closed,
 					open,
 					t
 				}, c.key))
@@ -6927,7 +6930,7 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 .pm-workers-list{padding:12px 7px;border-right:1px solid var(--dsw-alias-border-primary,#8883);overflow:auto;min-width:0}
 .pm-workers-list button{display:flex;align-items:center;gap:8px;width:100%;padding:9px 8px;border:0;border-radius:8px;background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer}
 .pm-workers-list button:hover,.pm-workers-list button[aria-pressed=true]{background:var(--dsw-alias-interactive-bg-hover,#8882)}
-.pm-panel-worker-icon{position:relative;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;flex:none}.pm-panel-worker-icon .pm-panel-running{position:absolute;left:-3px;top:-3px;pointer-events:none}
+.pm-panel-worker-icon{display:inline-flex;align-items:center;gap:4px;height:16px;flex:none}.pm-panel-worker-icon .pm-panel-running{flex:none;display:block}
 .pm-panel-worker-icon>.pm-worker-icon{width:16px;height:16px}
 .pm-worker-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pm-worker-copy{min-width:0;flex:1}.pm-worker-phase{font-size:11px;color:var(--dsw-alias-label-secondary,#999);display:block;margin-top:2px}
 .pm-worker-axis{overflow:auto;padding:18px 20px;min-width:0}.pm-worker-axis header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:18px}.pm-worker-axis h3{font-size:14px;margin:0;font-weight:600;overflow-wrap:anywhere}.pm-worker-title-group{min-width:0;flex:1}.pm-worker-meta{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}.pm-worker-meta span{font-size:11px;line-height:15px;padding:1px 6px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover,#8882);color:var(--dsw-alias-label-secondary,#999)}.pm-worker-actions{display:flex;align-items:center;gap:10px;flex:none}.pm-worker-stop{color:var(--dsw-alias-state-danger-primary,#c44)!important}.pm-worker-stop:disabled{opacity:.5;cursor:default}
@@ -7156,11 +7159,11 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 							title: w.name,
 							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
 								className: "pm-panel-worker-icon",
-								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(WorkerIcon, { workerId: w.workerId }), (w.phase === "working" || w.phase === "starting" || w.phase === "stopping") && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, {
+								children: [(w.phase === "working" || w.phase === "starting" || w.phase === "stopping") && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, {
 									state: "ongoing",
-									size: 22,
+									size: 14,
 									className: "pm-panel-running"
-								})]
+								}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(WorkerIcon, { workerId: w.workerId })]
 							}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
 								className: "pm-worker-copy",
 								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
@@ -7452,9 +7455,10 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 .pm-branch-toggle{display:flex;align-items:center;justify-content:center;width:12px;height:20px;padding:0;border:0;background:none;color:inherit;cursor:pointer;flex:none}
 .pm-branch-toggle:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px;border-radius:3px}
 .pm-worker-branch{display:flex;flex-direction:column;gap:2px;margin-top:2px}
+.pm-worker-branch>[role=treeitem]>span:nth-child(2){width:auto!important;min-width:16px}
 .pm-worker-branch .pm-worker-icon{width:16px;height:16px;display:block;flex:none}
-.pm-worker-identity{position:relative;display:inline-flex;width:16px;height:16px;flex:none}
-.pm-worker-identity .pm-worker-running{position:absolute;inset:-3px;pointer-events:none}
+.pm-worker-identity{display:inline-flex;align-items:center;gap:4px;height:16px;flex:none}
+.pm-worker-identity .pm-worker-running{flex:none;display:block}
 `;
 		function savedExpansion(id) {
 			try {
@@ -7530,11 +7534,11 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 						title: w.name,
 						icon: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
 							className: "pm-worker-identity",
-							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(WorkerIcon, { workerId: w.workerId }), (w.phase === "working" || w.phase === "starting" || w.phase === "stopping") && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, {
+							children: [(w.phase === "working" || w.phase === "starting" || w.phase === "stopping") && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, {
 								state: "ongoing",
-								size: 22,
+								size: 14,
 								className: "pm-worker-running"
-							})]
+							}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(WorkerIcon, { workerId: w.workerId })]
 						}),
 						trailing: p.t(w.phase),
 						selected: p.currentSessionId === w.workerId,

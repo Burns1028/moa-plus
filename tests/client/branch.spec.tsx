@@ -86,7 +86,15 @@ it("adds only expandable worker rows and preserves the native child address and 
     const view = render(<ProjectBranch {...(f.props as any)} />);
     // Workers expand by default so spawned children are immediately visible
     const child = screen.getByRole("button", { name: "BuilderWorking" });
-    const identity = child.querySelector("svg")!.outerHTML;
+    const spinner = child.querySelector(".pm-worker-running");
+    const icon = child.querySelector(".pm-worker-icon");
+    expect(spinner).not.toBeNull();
+    expect(icon).not.toBeNull();
+    // Loading indicator renders to the left of (before) the worker icon, not wrapping over it
+    expect(
+      spinner!.compareDocumentPosition(icon!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    const identity = icon!.outerHTML;
     fireEvent.click(child);
     expect(f.open).toHaveBeenCalledWith({
       parentSessionId: "parent",
@@ -98,10 +106,9 @@ it("adds only expandable worker rows and preserves the native child address and 
     next.revision = 2;
     next.workers[0] = { ...next.workers[0], name: "Renamed", phase: "idle" };
     act(() => f.client.store.accept(next));
-    expect(
-      screen.getByRole("button", { name: "RenamedIdle" }).querySelector("svg")!
-        .outerHTML,
-    ).toBe(identity);
+    const idleRow = screen.getByRole("button", { name: "RenamedIdle" });
+    expect(idleRow.querySelector(".pm-worker-running")).toBeNull();
+    expect(idleRow.querySelector(".pm-worker-icon")!.outerHTML).toBe(identity);
     fireEvent.click(screen.getByRole("button", { name: "Collapse Workers" }));
     expect(f.parentOpen).not.toHaveBeenCalled();
     expect(screen.queryByText("Renamed")).toBeNull();

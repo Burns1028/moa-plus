@@ -140,6 +140,14 @@ it("renders a minimal capsule with only icon and worker name while keeping full 
     // Minimal capsule shows only the worker's name (no noisy status, timer, role pill, or stop button)
     expect(capsule.textContent).toBe("Builder");
     expect(screen.queryByRole("button", { name: "Stop Builder" })).toBeNull();
+    // Active worker renders loading indicator to the left of (before) the worker icon inside the capsule
+    const spinner = capsule.querySelector(".pm-capsule-running");
+    const icon = capsule.querySelector(".pm-capsule-icon");
+    expect(spinner).not.toBeNull();
+    expect(icon).not.toBeNull();
+    expect(
+      spinner!.compareDocumentPosition(icon!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     // Rich details remain cleanly accessible in hover tooltip without Markdown table pipes
     const title = capsule.getAttribute("title") ?? "";
     expect(title).toContain("Investigator");

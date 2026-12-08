@@ -171,12 +171,10 @@ export function VerificationStrip({
 
 function WorkerCapsuleItem({
   c,
-  closed,
   open,
   t,
 }: {
   c: WorkerCapsule;
-  closed: boolean;
   open: SharedProps["open"];
   t: Translator;
 }) {
@@ -193,10 +191,9 @@ function WorkerCapsuleItem({
           .trim()
       : undefined,
     running =
-      !closed &&
-      (c.status === "working" ||
-        c.status === "starting" ||
-        c.status === "stopping");
+      c.status === "working" ||
+      c.status === "starting" ||
+      c.status === "stopping";
   const metaLine = [role, workspace, c.workspaceBranch, effort, c.model]
     .filter(Boolean)
     .join(" · ");
@@ -220,15 +217,15 @@ function WorkerCapsuleItem({
         aria-label={t("openWorker", { name: c.name })}
         title={tooltip}
       >
+        {running && (
+          <StateDot
+            state="ongoing"
+            size={14}
+            className="pm-capsule-running"
+          />
+        )}
         <span className="pm-capsule-icon">
           <WorkerIcon workerId={c.workerId} />
-          {running && (
-            <StateDot
-              state="ongoing"
-              size={22}
-              className="pm-capsule-running"
-            />
-          )}
         </span>
         <strong>{c.name}</strong>
       </button>
@@ -261,7 +258,6 @@ export function WorkerCapsuleList({
         <WorkerCapsuleItem
           key={c.key}
           c={c}
-          closed={closed}
           open={open}
           t={t}
         />

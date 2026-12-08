@@ -19,8 +19,8 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 .pm-capsules{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:8px 0}
 .pm-capsules>li{display:inline-flex;min-width:0;max-width:100%}
 .pm-capsule{box-sizing:border-box;display:inline-flex;width:auto;min-width:0;max-width:min(100%,260px);height:28px;gap:6px;align-items:center;text-align:left;border:1px solid var(--dsw-alias-border-l4);border-radius:999px;padding:4px 10px 4px 7px;font-size:12px;line-height:18px}
-.pm-capsule-icon{position:relative;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;flex:none}
-.pm-capsule-icon .pm-capsule-running{position:absolute;left:-3px;top:-3px;pointer-events:none}
+.pm-capsule-icon{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;flex:none}
+.pm-capsule-running{flex:none;display:block}
 .pm-capsule strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
 .pm-worker-icon{display:block;flex:0 0 auto;width:24px;height:24px}
 .pm-capsule .pm-worker-icon{width:16px;height:16px}
