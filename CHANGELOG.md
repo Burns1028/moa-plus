@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.4 — 2026-12-09
+
+- Guard against orphaned accepted assignments left by crashed or restarted Workers in `TurnCoordination.guardTurn` (excluding `provision-failed` workers from `pending`, performing a final `ingest` check, steering the Coordinator once with an actionable notice, and releasing turn closure cleanly once acknowledged instead of bricking future turns).
+- Bound blind-verifier protocol-repair steers per frozen candidate (`MAX_VERIFIER_PROTOCOL_REPAIRS = 4`) so stubborn protocol mismatches converge through the outer rework guard instead of looping infinitely.
+- Add `verificationTimeoutMs` (default `300000` ms, `0` disables) to halt hung hidden Rubric Builder / Blind Verifier helpers cleanly and release Coordinator turn closure, and ensure `active.builder.agent` is also cancelled on abort.
+- Surface `hasPendingBackground` and `backgroundJobs` in `moa_observe` and skip already-acknowledged idle background daemons in `moa_observe({ wait: "all" })` instead of spinning until timeout.
+- Move the 14px running loading spinner inline to the left of Worker icons (`[Loading] [Icon] [Name]`) across the left sidebar (`branch.tsx`), inline conversation capsules (`components.tsx`), and right `子智能体` panel (`worker-timeline.tsx`), and preserve running indicators on continued handoff capsules.
+
 ## 0.3.3 — 2026-12-03
 
 - Prevent infinite Coordinator turn-closure deadlock when an idle Worker finishes its turn while leaving a long-lived background process/handle open (`idleBackgroundGraceMs` default `90000` ms): after the grace window, `TurnCoordination.guardTurn` steers the Coordinator once with exact Worker and running job details and releases turn closure cleanly if the Coordinator deliberately concludes without killing the daemon; `interrupt` now also invokes `cancelAndJoin` when `moaHasPendingBackground` is true so UI Stop cleans up orphaned background handles.
