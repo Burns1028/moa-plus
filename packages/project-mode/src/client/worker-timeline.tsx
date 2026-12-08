@@ -351,16 +351,16 @@ export function WorkersPanel({
             title={w.name}
           >
             <span className="pm-panel-worker-icon">
-              <WorkerIcon workerId={w.workerId} />
               {(w.phase === "working" ||
                 w.phase === "starting" ||
                 w.phase === "stopping") && (
                 <StateDot
                   state="ongoing"
-                  size={22}
+                  size={14}
                   className="pm-panel-running"
                 />
               )}
+              <WorkerIcon workerId={w.workerId} />
             </span>
             <span className="pm-worker-copy">
               <span className="pm-worker-name">{w.name}</span>

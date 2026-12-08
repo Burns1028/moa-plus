@@ -21,9 +21,10 @@ const branchStyles = `
 .pm-branch-toggle{display:flex;align-items:center;justify-content:center;width:12px;height:20px;padding:0;border:0;background:none;color:inherit;cursor:pointer;flex:none}
 .pm-branch-toggle:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px;border-radius:3px}
 .pm-worker-branch{display:flex;flex-direction:column;gap:2px;margin-top:2px}
+.pm-worker-branch>[role=treeitem]>span:nth-child(2){width:auto!important;min-width:16px}
 .pm-worker-branch .pm-worker-icon{width:16px;height:16px;display:block;flex:none}
-.pm-worker-identity{position:relative;display:inline-flex;width:16px;height:16px;flex:none}
-.pm-worker-identity .pm-worker-running{position:absolute;inset:-3px;pointer-events:none}
+.pm-worker-identity{display:inline-flex;align-items:center;gap:4px;height:16px;flex:none}
+.pm-worker-identity .pm-worker-running{flex:none;display:block}
 `;
 
 type BranchProps = PropsRuntime<"sidebar.workspaces.session.branch"> &
@@ -125,14 +126,14 @@ export function ProjectBranch(p: BranchProps) {
                 title: w.name,
                 icon: (
                   <span className="pm-worker-identity">
-                    <WorkerIcon workerId={w.workerId} />
                     {(w.phase === "working" || w.phase === "starting" || w.phase === "stopping") && (
                       <StateDot
                         state="ongoing"
-                        size={22}
+                        size={14}
                         className="pm-worker-running"
                       />
                     )}
+                    <WorkerIcon workerId={w.workerId} />
                   </span>
                 ),
                 trailing: p.t(w.phase),
