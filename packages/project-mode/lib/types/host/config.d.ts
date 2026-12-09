@@ -3,6 +3,8 @@ export type CompletionVerificationMode = boolean | "on-demand" | "risk-triggered
 export interface Config {
     backgroundStrategy: "after-seconds" | "new-message" | "llm-judge";
     backgroundAfterSeconds: number;
+    /** Unconditionally promote any slow foreground tool to background after this many seconds even without incoming messages (0 disables). */
+    slowToolBackgroundAfterSeconds: number;
     completionVerification: CompletionVerificationMode;
     dataDirectory: string;
     /** Keep Coordinator cognitively thin by suppressing heavy execution/noisy tools. */

@@ -655,3 +655,61 @@ it("query timeout leaves work alive and cancel reports stopping until actual cle
   expect(f.ctx.jobs.get(receipt.jobId,f.agent.id).status).toBe("killed");const final=await query();expect(final.value).toMatchObject({status:"finished",job:{status:"killed"}});expect(final).toEqual(await query());
  }finally{cleanup.resolve();await f.dispose();}
 });
+
+it("auto-backgrounds a slow tool under llm-judge with zero incoming messages, exposes active notice, and injects completion system message",async()=>{
+ const ctx=new Context();
+ const gate=Promise.withResolvers<string>();
+ await mountAgentLoopTestDependencies(ctx,{workingDirectory:true});await ctx.plugin(AgentLoop,{agents:[]});await ctx.plugin(Jobs);
+ const adapter=new Adapter();ctx.llm.registerAdapter(["test"],adapter);
+ const {agent}=await ctx.agents.create({sessionId:SessionId("slow-auto-bg"),agentOptions:{provider:"test",model:"test"}});
+ const off=await bindBackground(ctx,agent,{backgroundStrategy:"llm-judge",backgroundAfterSeconds:10,slowToolBackgroundAfterSeconds:0.03});
+ try{
+  ctx.tools.register({name:"slow_build",description:"Slow build tool",parameters:{type:"object"},output:{schema:{type:"string"},render:(_a,v)=>[{type:"text",text:String(v)}]},execute:()=>gate.promise});
+  let sawActiveContext=false,sawCompletionSystemMsg=false;
+  adapter.handler=(req)=>{
+   const serialized=JSON.stringify(req.messages);
+   if(adapter.requests.length===1)return calls("slow_build");
+   if(adapter.requests.length===2){
+    sawActiveContext=serialized.includes("该工具已转后台执行")&&serialized.includes("slow_build");
+    return response("waiting for slow_build");
+   }
+   sawCompletionSystemMsg=serialized.includes("[系统消息]")&&serialized.includes("slow_build")&&serialized.includes("BUILD_OK_123");
+   return response("received final slow_build output");
+  };
+  agent.followup(user("run slow build"));
+  await agent.whenIdle();
+  // Promoted automatically without any incoming message
+  const placeholder=agent.session.snapshotEvents().find(e=>e.type==="tool/result"&&(e.data.meta as any)?.moaBackground);
+  expect(placeholder).toBeDefined();
+  expect(sawActiveContext).toBe(true);
+  expect(agent.moaHasPendingBackground).toBe(true);
+  // Finish background tool -> completion system message wakes agent with full result
+  gate.resolve("BUILD_OK_123");
+  await until(()=>agent.session.snapshotEvents().some(e=>e.type==="user/message"&&e.data.source.kind==="moa-background-result"));
+  await agent.whenIdle();
+  expect(sawCompletionSystemMsg).toBe(true);
+  expect(agent.moaHasPendingBackground).toBe(false);
+  const delivered=agent.session.snapshotEvents().find(e=>e.type==="user/message"&&e.data.source.kind==="moa-background-result");
+  expect(delivered?.type==="user/message"&&(delivered.data.source as any).form).toBe("notice");
+ }finally{gate.resolve("cleanup");await off();await ctx.fiber.dispose();}
+});
+
+it("disables unconditional slow-tool background promotion when slowToolBackgroundAfterSeconds is 0",async()=>{
+ const ctx=new Context();
+ const gate=Promise.withResolvers<string>();
+ await mountAgentLoopTestDependencies(ctx,{workingDirectory:true});await ctx.plugin(AgentLoop,{agents:[]});await ctx.plugin(Jobs);
+ const adapter=new Adapter();ctx.llm.registerAdapter(["test"],adapter);
+ const {agent}=await ctx.agents.create({sessionId:SessionId("slow-auto-bg-off"),agentOptions:{provider:"test",model:"test"}});
+ const off=await bindBackground(ctx,agent,{backgroundStrategy:"llm-judge",backgroundAfterSeconds:0.01,slowToolBackgroundAfterSeconds:0});
+ try{
+  ctx.tools.register({name:"slow_off",description:"Slow tool",parameters:{type:"object"},output:{schema:{type:"string"},render:(_a,v)=>[{type:"text",text:String(v)}]},execute:()=>gate.promise});
+  adapter.handler=()=>adapter.requests.length===1?calls("slow_off"):response("finished inline");
+  agent.followup(user("run slow tool"));
+  await new Promise(r=>setTimeout(r,60));
+  expect(agent.session.snapshotEvents().some(e=>e.type==="tool/result"&&(e.data.meta as any)?.moaBackground)).toBe(false);
+  gate.resolve("INLINE_RESULT");
+  await agent.whenIdle();
+  expect(agent.session.snapshotEvents().some(e=>e.type==="tool/result"&&(e.data.meta as any)?.moaBackground)).toBe(false);
+  expect(JSON.stringify(adapter.requests.at(-1))).toContain("INLINE_RESULT");
+ }finally{gate.resolve("cleanup");await off();await ctx.fiber.dispose();}
+});
