@@ -11,6 +11,7 @@ it("defaults to risk-triggered verification and Thin Coordinator while completin
   expect(Config({}).completionVerification).toBe("risk-triggered");
   expect(Config({}).thinCoordinator).toBe(true);
   expect(Config({}).sessionScopedMemory).toBe(true);
+  expect(Config({}).slowToolBackgroundAfterSeconds).toBe(180);
   expect(Config({ completionVerification: "on-demand" }).completionVerification).toBe(
     "on-demand",
   );

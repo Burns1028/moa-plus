@@ -23,7 +23,14 @@ declare module "@deepseek-ai/dsh-session/types" {
   interface PluginRecordMap { "plugin:moa/background-result": BackgroundResultData; }
 }
 declare module "@deepseek-ai/dsh-llm" {
-  interface MessageSourceMap { "moa-background-result": { kind: "moa-background-result"; tool_call_id: string }; }
+  interface MessageSourceMap {
+    "moa-background-result": {
+      kind: "moa-background-result";
+      tool_call_id: string;
+      form?: "notice";
+      summary?: string;
+    };
+  }
 }
 declare module "@deepseek-ai/dsh-jobs/view" {
   interface JobKindMap { "moa-tool": "moa-tool"; }
@@ -71,11 +78,46 @@ function consumed(agent: Agent, message: UserMessage): boolean {
 }
 
 /** Install policy and receipts on one native owner; the loop retains all execution ownership. */
-export async function bindBackground(ctx: Context, agent: Agent, config: Pick<Config, "backgroundStrategy" | "backgroundAfterSeconds">): Promise<() => Promise<void>> {
+export async function bindBackground(
+  ctx: Context,
+  agent: Agent,
+  config: Pick<Config, "backgroundStrategy" | "backgroundAfterSeconds"> &
+    Partial<Pick<Config, "slowToolBackgroundAfterSeconds">>,
+): Promise<() => Promise<void>> {
   const jobs = requireNativeBackground(ctx, agent);
   if (!Number.isFinite(config.backgroundAfterSeconds) || config.backgroundAfterSeconds < 0) throw new Error("backgroundAfterSeconds must be finite and nonnegative");
+  const slowSeconds = config.slowToolBackgroundAfterSeconds ?? 180;
+  if (!Number.isFinite(slowSeconds) || slowSeconds < 0) throw new Error("slowToolBackgroundAfterSeconds must be finite and nonnegative");
   const detachController = jobs.attachController("moa-background");
   const disposers: (() => void)[] = [];
+  const toolNameForReceipt = (receipt: Pick<BackgroundReceipt, "callSeq">): string | undefined => {
+    const call = agent.session
+      .snapshotEvents()
+      .find((e) => e.type === "tool/call" && e.seq === receipt.callSeq);
+    return call?.type === "tool/call" ? call.data.name : undefined;
+  };
+  const systemPrompt = agent.ctx.get("systemPrompt");
+  if (systemPrompt) {
+    disposers.push(
+      systemPrompt.context({
+        name: "project-mode:background-tools",
+        order: 660,
+        required: true,
+        interpolate: false,
+        text: () => {
+          const completed = new Set(records(agent).map((item) => backgroundHandle(item.receipt)));
+          const active = receipts(agent).filter((receipt) => !completed.has(backgroundHandle(receipt)));
+          if (!active.length) return "";
+          const lines = active.map((receipt) => {
+            const handle = backgroundHandle(receipt);
+            const name = toolNameForReceipt(receipt);
+            return `- ${name ?? "tool"} | tool_call_id: ${handle} | job: ${receipt.jobId}`;
+          });
+          return `[后台工具状态] 以下工具已自动转后台执行（该工具已转后台执行）：\n${lines.join("\n")}\n请勿重复调用同一工具。可使用 ${moaToolNames.jobStatus} 查询/等待进度，或使用 ${moaToolNames.jobStop} 取消；工具运行完成后系统会自动补发一条系统消息将完整结果送达给你。`;
+        },
+      }),
+    );
+  }
   const live = new Map<string, Promise<void>>();
   const watchers = new Set<() => void>();
   const pending = new Map<string, { receipt: BackgroundReceipt; result: BackgroundResultData["result"]; additionalContexts: readonly UserMessage[] }>();
@@ -111,10 +153,19 @@ export async function bindBackground(ctx: Context, agent: Agent, config: Pick<Co
     if (!record) {
       let job: JobView | undefined;
       try { job = jobs!.get(receipt.jobId, agent.id); } catch { /* recovered process-local job is unavailable */ }
+      const toolName = toolNameForReceipt(receipt);
       const delivery = createUserMessage({
-        source: { kind: "moa-background-result", tool_call_id: handle },
+        source: {
+          kind: "moa-background-result",
+          form: "notice",
+          summary: toolName ? `后台工具 ${toolName} 执行完成` : "后台工具执行完成",
+          tool_call_id: handle,
+        },
         content: [
-          { type: "text", text: `Background tool completed: ${handle}; original call ${receipt.callId}; job ${receipt.jobId}.\n${JSON.stringify({ isError: result.isError, error: result.error, meta: result.meta, job })}` },
+          {
+            type: "text",
+            text: `[系统消息] 后台工具${toolName ? `「${toolName}」` : ""}已执行完成（该工具此前已转后台执行）。tool_call_id: ${handle}；original call: ${receipt.callId}；job: ${receipt.jobId}。\nBackground tool completed: ${handle}; original call ${receipt.callId}; job ${receipt.jobId}.\n${JSON.stringify({ isError: result.isError, error: result.error, meta: result.meta, job })}`,
+          },
           ...result.content,
         ],
       });
@@ -232,7 +283,13 @@ export async function bindBackground(ctx: Context, agent: Agent, config: Pick<Co
   })();
 }
 
-function watchActivity(ctx: Context, agent: Agent, activity: ToolActivityStarted, config: Pick<Config, "backgroundStrategy" | "backgroundAfterSeconds">): () => void {
+function watchActivity(
+  ctx: Context,
+  agent: Agent,
+  activity: ToolActivityStarted,
+  config: Pick<Config, "backgroundStrategy" | "backgroundAfterSeconds"> &
+    Partial<Pick<Config, "slowToolBackgroundAfterSeconds">>,
+): () => void {
   // Protocol waits own their timeout, inbox interruption and final Tool Result.
   const args = activity.execution.arguments as { mode?: unknown; wait?: unknown } | undefined;
   if (([moaToolNames.message, "SendMessage"].includes(activity.execution.name) && args?.mode === "request") ||
@@ -241,11 +298,17 @@ function watchActivity(ctx: Context, agent: Agent, activity: ToolActivityStarted
   const abort = new AbortController();
   const signal = AbortSignal.any([activity.execution.signal, abort.signal]);
   let threshold = config.backgroundAfterSeconds <= 0;
+  const slowSeconds = config.slowToolBackgroundAfterSeconds ?? 180;
+  let slowExceeded = false;
   let revision = 0, examined = -1;
   let judging = false, transferred = false;
   const eligible = () => agent.inbox.nextStep.filter(m => m.source.kind !== "moa-background-result");
   const inspect = async () => {
     if (judging || transferred || signal.aborted) return;
+    if (slowExceeded) {
+      transferred = (await activity.requestBackground({ kind: "after-seconds" })).kind === "background";
+      return;
+    }
     if (!threshold && !activity.execution.backgroundOnMessage) return;
     if (!threshold && eligible().length === 0) return;
     if (threshold && config.backgroundStrategy === "after-seconds") {
@@ -266,6 +329,9 @@ function watchActivity(ctx: Context, agent: Agent, activity: ToolActivityStarted
           transferred = (await activity.requestBackground({ kind: judge ? "llm-judge" : "new-message", messageIds })).kind === "background";
       }
     } finally { judging = false; }
+    if (slowExceeded && !transferred && !signal.aborted) {
+      transferred = (await activity.requestBackground({ kind: "after-seconds" })).kind === "background";
+    }
   };
   const run = () => { void inspect().catch(error => { if (!signal.aborted) ctx.logger.warn(`MOA background policy: ${String(error)}`); }); };
   const off = agent.ctx.on("agent/inbox/inserted", ({message}) => {
@@ -273,6 +339,7 @@ function watchActivity(ctx: Context, agent: Agent, activity: ToolActivityStarted
     revision++; run();
   });
   const timer = threshold ? undefined : setTimeout(() => { threshold = true; examined = -1; run(); }, Math.max(0, config.backgroundAfterSeconds * 1000));
+  const slowTimer = slowSeconds > 0 ? setTimeout(() => { slowExceeded = true; run(); }, slowSeconds * 1000) : undefined;
   run();
-  return () => { clearTimeout(timer); abort.abort(); off(); };
+  return () => { clearTimeout(timer); clearTimeout(slowTimer); abort.abort(); off(); };
 }

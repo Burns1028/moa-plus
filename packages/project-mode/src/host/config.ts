@@ -6,6 +6,8 @@ export type CompletionVerificationMode =
 export interface Config {
   backgroundStrategy: "after-seconds" | "new-message" | "llm-judge";
   backgroundAfterSeconds: number;
+  /** Unconditionally promote any slow foreground tool to background after this many seconds even without incoming messages (0 disables). */
+  slowToolBackgroundAfterSeconds: number;
   completionVerification: CompletionVerificationMode;
   dataDirectory: string;
   /** Keep Coordinator cognitively thin by suppressing heavy execution/noisy tools. */
@@ -31,6 +33,7 @@ export interface Config {
 export const Config: z<Config> = z.object({
   backgroundStrategy: z.union(["after-seconds", "new-message", "llm-judge"]).default("llm-judge"),
   backgroundAfterSeconds: z.number().min(0).default(10),
+  slowToolBackgroundAfterSeconds: z.number().min(0).default(180),
   completionVerification: z
     .union([z.const("risk-triggered"), z.const("on-demand"), z.boolean()])
     .default("risk-triggered"),
