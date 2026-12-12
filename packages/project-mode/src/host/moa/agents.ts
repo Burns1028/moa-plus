@@ -712,6 +712,16 @@ export class MoAAgents {
           );
           this.host.notify();
           await joined;
+          if (!continuation && !options.destroy && target.moaStopped) {
+            await this.host.update(rootId, (r) => ({
+              ...r,
+              workers: r.workers.map((w) =>
+                w.id === childId && target.moaStopped
+                  ? { ...w, reportsPaused: true }
+                  : w,
+              ),
+            }));
+          }
           return continuation?.id ?? "";
         };
         if (continuation && agent.id === rootId)

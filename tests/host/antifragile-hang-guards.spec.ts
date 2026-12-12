@@ -377,6 +377,34 @@ it("does not spin moa_observe(wait=all) on an already-acknowledged idle backgrou
     expect(observed.reason).toBe("done");
     expect(observed.children).toHaveLength(1);
     expect(observed.children[0].hasPendingBackground).toBe(true);
+
+    // A different Worker's old assignment survived a crash. The acknowledged
+    // daemon stays running while that idle Worker's recovery notice is handled.
+    const { workerId } = await f.ctx.projectMode.controlForAgent(
+      root, { action: "spawn", name: "OtherWorker", task: "review" }, "other", signal,
+    ) as { workerId: SessionId };
+    await f.ctx.agents.get(workerId)?.whenIdle();
+    const host = f.ctx.projectMode as any;
+    await expect.poll(() => host.record(root.id).completions.some(
+      (c: { workerId: string }) => c.workerId === workerId,
+    )).toBe(true);
+    await root.whenIdle();
+    await host.update(root.id, (r: any) => ({
+      ...r,
+      assignments: [...r.assignments, {
+        id: "orphan", operationId: "old-op", coordinatorTurn: 1, workerId,
+        delivery: "steer", messageId: "lost-turn", admission: "accepted",
+      }],
+    }));
+    root.followup(createUserMessage({
+      source: { kind: "user" }, content: [{ type: "text", text: "recover" }],
+    }));
+    await root.whenIdle();
+    expect(root.session.snapshotEvents().filter(e =>
+      e.type === "user/message" && e.data.source.kind === "project-mode-notice" &&
+      e.data.source.summary === "orphaned worker assignment",
+    )).toHaveLength(1);
+    expect(f.ctx.agents.get(observed.children[0].workerId)?.moaHasPendingBackground).toBe(true);
   } finally {
     neverExits.resolve();
     await f.dispose();
