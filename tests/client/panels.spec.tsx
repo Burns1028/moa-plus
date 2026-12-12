@@ -893,3 +893,108 @@ it("omits removed and uncreated workers, switches away from a deleted selection 
   expect(screen.queryByText("Output child")).toBeNull();
   expect(b.streamSignals.every((signal) => signal.aborted)).toBe(true);
 });
+
+it("opens the current child, preserving a manual selection only within the same conversation", async () => {
+  const b = await bench();
+  const control = vi.fn(async () => ({ ok: true, value: { accepted: true } }));
+  Object.assign(b.remote, { control });
+  b.client.store.accept({
+    ...snapshot(),
+    revision: 2,
+    workers: [
+      ...snapshot().workers,
+      { ...snapshot().workers[0], workerId: sid("other"), name: "Scout" },
+    ],
+  });
+  const entry = b.slots
+    .entries("sidebar.right.pane.tab")
+    .find((e: any) => e.options.key === "project-mode-workers")!;
+  const Component = entry.component as any;
+  const signal = new AbortController().signal;
+  const panel = (id: string) => (
+    <Component
+      {...entry.inject?.()}
+      sessionId={sid(id)}
+      t={t}
+      useTabInfo={() => ({ tab: { visible: true, signal, actions: {} } })}
+    />
+  );
+  const ui = render(panel("other"));
+  await screen.findByText("Output other");
+  fireEvent.click(screen.getByRole("button", { name: en.stopAction }));
+  await vi.waitFor(() =>
+    expect(control).toHaveBeenCalledWith(
+      sid("parent"),
+      { action: "interrupt", worker_id: sid("other") },
+      expect.any(String),
+      expect.any(AbortSignal),
+    ),
+  );
+  fireEvent.click(screen.getByRole("button", { name: /Builder/ }));
+  await screen.findByText("Output child");
+  ui.rerender(panel("other"));
+  expect(screen.getByText("Output child")).toBeTruthy();
+  ui.rerender(panel("child"));
+  await screen.findByText("Output child");
+  ui.rerender(panel("other"));
+  await screen.findByText("Output other");
+  expect(screen.queryByText("Output child")).toBeNull();
+});
+
+it("shows a failed Stop and lets the user retry without reloading the timeline", async () => {
+  const b = await bench();
+  const control = vi.fn()
+    .mockRejectedValueOnce(new Error("transport reset"))
+    .mockResolvedValue({ ok: true, value: { accepted: true } });
+  Object.assign(b.remote, { control });
+  drawTimeline(b);
+  await screen.findByText("Output child");
+  fireEvent.click(screen.getByRole("button", { name: en.stopAction }));
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain(t("stopFailed", { name: "Builder" }));
+  fireEvent.click(within(alert).getByRole("button", { name: en.retry }));
+  await vi.waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  expect(control).toHaveBeenCalledTimes(2);
+  expect(b.remote.timeline).toHaveBeenCalledTimes(1);
+});
+
+it("identifies a rejected Stop all request and retries only the affected worker", async () => {
+  const b = await bench();
+  const control = vi.fn()
+    .mockResolvedValueOnce({ ok: true, value: { accepted: true } })
+    .mockResolvedValueOnce({ ok: false, error: { message: "unavailable" } })
+    .mockResolvedValue({ ok: true, value: { accepted: true } });
+  Object.assign(b.remote, { control });
+  b.client.store.accept({
+    ...snapshot(),
+    revision: 2,
+    workers: [
+      ...snapshot().workers,
+      { ...snapshot().workers[0], workerId: sid("other"), name: "Scout" },
+    ],
+  });
+  drawTimeline(b);
+  await screen.findByText("Output child");
+  fireEvent.click(screen.getByRole("button", { name: en.stopAll }));
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain(t("stopFailed", { name: "Scout" }));
+  expect(alert.textContent).not.toContain("Builder");
+  fireEvent.click(within(alert).getByRole("button", { name: en.retry }));
+  await vi.waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  expect(control.mock.calls.map((args) => args[1].worker_id)).toEqual([
+    "child", "other", "other",
+  ]);
+});
+
+it("labels resumed worker turns without rendering internal payloads as inputs", async () => {
+  const turns = (["workerResult", "backgroundResult"] as const).map((notice, i) =>
+    timelineTurn(2 - i, {
+      inputs: [{ id: notice, seq: i, time: i, notice, text: "" }],
+    }),
+  );
+  const b = await bench(undefined, undefined, turns);
+  drawTimeline(b);
+  await screen.findByText(en.workerResult);
+  expect(screen.getByText(en.backgroundResult)).toBeTruthy();
+  expect(screen.queryByText(en.emptyInput)).toBeNull();
+});

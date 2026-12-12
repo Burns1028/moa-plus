@@ -1,6 +1,7 @@
 export const panelStyles = `
 .pm-workers-panel{display:grid;grid-template-columns:minmax(128px,29%) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);height:100%;min-height:0;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px}
-.pm-team-bar{grid-column:1 / -1;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 14px;border-bottom:1px solid var(--dsw-alias-border-primary,#8883);font-size:12px;color:var(--dsw-alias-label-secondary,#999)}
+.pm-team-bar{grid-column:1 / -1;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;max-height:10em;overflow:auto;gap:10px;padding:8px 14px;border-bottom:1px solid var(--dsw-alias-border-primary,#8883);font-size:12px;color:var(--dsw-alias-label-secondary,#999)}
+.pm-stop-failure{flex-basis:100%;overflow-wrap:anywhere;color:var(--dsw-alias-state-danger-primary,#c44)}
 .pm-team-bar button{border:0;background:transparent;padding:2px 6px;border-radius:5px;font:inherit;font-size:12px;color:var(--dsw-alias-state-danger-primary,#c44);cursor:pointer}
 .pm-team-bar button:hover{background:var(--dsw-alias-interactive-bg-hover,#8882)}
 .pm-team-bar button:disabled{opacity:.5;cursor:default}
