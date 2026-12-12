@@ -65,7 +65,6 @@ export async function fixture(
     workspace?: boolean;
     completionVerification?: boolean | "on-demand" | "risk-triggered";
     thinCoordinator?: boolean;
-    coordinatorReadPreviewChars?: number;
     sessionScopedMemory?: boolean;
     workerReportInlineMaxChars?: number;
     backgroundStrategy?: "after-seconds" | "new-message" | "llm-judge";
@@ -106,7 +105,6 @@ export async function fixture(
   const plugin = await ctx.plugin(ProjectMode, {
     completionVerification: options.completionVerification ?? false,
     ...(options.thinCoordinator === undefined ? {} : { thinCoordinator: options.thinCoordinator }),
-    ...(options.coordinatorReadPreviewChars === undefined ? {} : { coordinatorReadPreviewChars: options.coordinatorReadPreviewChars }),
     ...(options.sessionScopedMemory === undefined ? {} : { sessionScopedMemory: options.sessionScopedMemory }),
     ...(options.workerReportInlineMaxChars === undefined ? {} : { workerReportInlineMaxChars: options.workerReportInlineMaxChars }),
     ...(options.backgroundStrategy === undefined ? {} : { backgroundStrategy: options.backgroundStrategy }),

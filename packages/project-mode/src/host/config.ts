@@ -12,8 +12,6 @@ export interface Config {
   dataDirectory: string;
   /** Keep Coordinator cognitively thin by suppressing heavy execution/noisy tools. */
   thinCoordinator: boolean;
-  /** Soft character budget for an unpaged thin Coordinator read. Zero uses the native window. */
-  coordinatorReadPreviewChars: number;
   /** Heavy execution and high-entropy inspection tools reserved for Workers when thinCoordinator is true. */
   coordinatorHeavyTools: string[];
   /** Isolate per-session notes.md / archived.md / reports under .moa/sessions/<projectId> while sharing context/. */
@@ -41,7 +39,6 @@ export const Config: z<Config> = z.object({
     .default("risk-triggered"),
   dataDirectory: z.string().default("."),
   thinCoordinator: z.boolean().default(true),
-  coordinatorReadPreviewChars: z.number().min(0).step(1).default(2048),
   coordinatorHeavyTools: z
     .array(z.string())
     .default([
