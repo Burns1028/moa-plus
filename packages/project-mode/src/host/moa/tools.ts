@@ -4,6 +4,7 @@ import { SessionId } from "@deepseek-ai/dsh-session";
 import { z } from "zod";
 import type { MoAAgents } from "./agents.ts";
 import type { HostAccess } from "../host-access.ts";
+import type { CompletionVerificationMode } from "../config.ts";
 import { toolOperationId } from "../native.ts";
 import { peerMessageSchema, type MoAMessageBroker } from "./messages.ts";
 
@@ -157,12 +158,14 @@ const assignmentSchema = z.object({
     .max(20),
 });
 const roleDescription =
-  "Investigator: read/inspect/web/shell diagnostic evidence gathering (no file edit/write). Executor: full native execution tools for running commands, editing files, builds and tests. Critic: blind independent verification with read/inspect/shell checks (no file edit/write). Researcher: web_search, web_fetch, read, glob and grep.";
-export function createWorkDispatcher(agents: MoAAgents) {
+  "Investigator: read-only diagnosis with read/inspect/web/shell. Executor: full native tools for running commands, editing files, builds and tests. Critic: independently test a specific disputed claim with read-only evidence. Researcher: web_search, web_fetch, read, glob and grep.";
+export function createWorkDispatcher(agents: MoAAgents, verification: CompletionVerificationMode) {
+  const review = verification === true || verification === "risk-triggered"
+    ? " The Host independently verifies Executor deliverables before final delivery. Assign extra reviewers only a distinct unresolved question."
+    : "";
   return defineTool({
     name: moaToolNames.dispatch,
-    description:
-      "Assign 1–20 specialist workers. Each has its own context. Use one owner for related inspection, execution and checks. Batch independent assignments to run in parallel.",
+    description: "Assign 1–20 specialists. One Executor owns a deliverable from reading the inputs through implementation and self-checks. Batch independent assignments to run in parallel." + review,
     parameters: {
       tasks: {
         type: "array",

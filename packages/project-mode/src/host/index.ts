@@ -232,7 +232,7 @@ export default class ProjectMode extends TypertRemoteService {
     this.workers = new WorkerOperations(this.access);
     this.moa = new MoAAgents(this.access, this.workers);
     this.moaTools = [
-      createWorkDispatcher(this.moa),
+      createWorkDispatcher(this.moa, this.config.completionVerification),
       createContextBrancher(this.moa),
       createTeamObserver(this.moa),
       createWorkStopper(this.moa),

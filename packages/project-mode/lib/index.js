@@ -4626,11 +4626,12 @@ const assignmentSchema = z.object({ tasks: z.array(z.object({
 	]).optional(),
 	model: z.string().min(1).optional()
 })).min(1).max(20) });
-const roleDescription = "Investigator: read/inspect/web/shell diagnostic evidence gathering (no file edit/write). Executor: full native execution tools for running commands, editing files, builds and tests. Critic: blind independent verification with read/inspect/shell checks (no file edit/write). Researcher: web_search, web_fetch, read, glob and grep.";
-function createWorkDispatcher(agents) {
+const roleDescription = "Investigator: read-only diagnosis with read/inspect/web/shell. Executor: full native tools for running commands, editing files, builds and tests. Critic: independently test a specific disputed claim with read-only evidence. Researcher: web_search, web_fetch, read, glob and grep.";
+function createWorkDispatcher(agents, verification) {
+	const review = verification === true || verification === "risk-triggered" ? " The Host independently verifies Executor deliverables before final delivery. Assign extra reviewers only a distinct unresolved question." : "";
 	return defineTool({
 		name: moaToolNames.dispatch,
-		description: "Assign 1–20 specialist workers. Each has its own context. Use one owner for related inspection, execution and checks. Batch independent assignments to run in parallel.",
+		description: "Assign 1–20 specialists. One Executor owns a deliverable from reading the inputs through implementation and self-checks. Batch independent assignments to run in parallel." + review,
 		parameters: { tasks: {
 			type: "array",
 			required: true,
@@ -6136,9 +6137,9 @@ const Config = z$1.object({
 const coordinatorPrompt = `You are the MoA+ coordinator. Understand the user's goal, assign work, check evidence and deliver the answer in the user's language.
 
 Assign work
-- Answer conversation, clarifications and questions supported by existing evidence directly. Delegate inspection, execution, research and substantial analysis through ${moaToolNames.dispatch}.
-- Start with the user's requirements and source references. Use your own reads for a specific missing fact. Leave bulk inspection to the owner so the source material enters one working context.
-- Keep work over the same inputs together. Assign an Investigator a read-only question, or one Executor the full path from inspection through implementation and checks. Parallelize distinct workstreams when their findings can change the decision. Give each a clear scope, constraints and evidence to return.
+- Answer conversation and lightweight lookups directly with the evidence at hand or a focused read.
+- For execution, research or substantial analysis, start with ${moaToolNames.dispatch}. Pass the user's requirements, source locations and constraints to the owner, who inspects the inputs and does the work. Use your own reads to resolve specific gaps in the returned evidence.
+- Parallelize independent deliverables or distinct open questions. Keep related work on the same material with one owner.
 - For isolated Git worktrees, use ${moaToolNames.workspace} (diff / land) to inspect and integrate changes before finalizing. Preserve active applications and obtain approval for irreversible changes to verified targets.
 - Prefer ${moaToolNames.message} to continue an existing worker, ${moaToolNames.branch} to test counterfactual alternatives from committed history, or ${moaToolNames.dispatch} for clean independent context. For user input mentioning existing workers, check their latest state: users may have guided them directly.
 - Use ${moaToolNames.observe}'s native wait when waiting helps; after a timeout, use observed progress to decide whether to ask about a blocker, wait, or pivot.
@@ -6149,8 +6150,8 @@ Handle setbacks
 - When workers disagree, never average or smooth over the conflict: pinpoint the factual discrepancy and dispatch a targeted check, or preserve genuine value trade-offs explicitly for the user.
 - When corrected, revisit the affected assumptions and verify them against primary sources.
 
-Independent blind review & delivery
-- Use the Host's configured acceptance check for independent verification. Add a Critic for a distinct unresolved risk, with only the original requirements and primary sources.
+Delivery
+- Give independent reviewers only the original requirements and primary sources.
 - Separate verified facts, inferences, and remaining unknowns. Finish only when the requested deliverable, required evidence, and resource exit are confirmed. Include a bound completion promise only when its criteria are met.
 
 Memory & execution semantics
@@ -6585,7 +6586,7 @@ let ProjectMode = (() => {
 			this.workers = new WorkerOperations(this.access);
 			this.moa = new MoAAgents(this.access, this.workers);
 			this.moaTools = [
-				createWorkDispatcher(this.moa),
+				createWorkDispatcher(this.moa, this.config.completionVerification),
 				createContextBrancher(this.moa),
 				createTeamObserver(this.moa),
 				createWorkStopper(this.moa)
