@@ -24,7 +24,6 @@ import {
   segmentHistoryTarget,
 } from "./tail.ts";
 import {
-  ProjectToggle,
   VerificationStrip,
   WorkerCapsuleList,
   type SharedProps,
@@ -36,6 +35,7 @@ import { useSelected } from "./hooks.ts";
 import { AgentMessage } from "./agent-message.tsx";
 import { UserUpdate, UserUpdateReceipt, userUpdateDefinition } from "./user-update.tsx";
 import { moaToolNames } from "../shared/tool-names.ts";
+import { registerFirstRunGuide } from "./first-run-guide.tsx";
 export const inject = [
   "remote",
   "sessions",
@@ -100,6 +100,7 @@ function applyProjectClient(ctx: Context) {
     ),
   );
   ctx.effect(() => ctx.locale.register("project-mode", { en, zh }));
+  const GuidedProjectToggle = registerFirstRunGuide(ctx, client);
   ctx.effect(() => ctx.uiConversation.events.register(humanBoundaryDefinition));
   ctx.effect(() => ctx.uiConversation.events.register(workerTailDefinition));
   ctx.effect(() => ctx.uiConversation.events.register(userUpdateDefinition));
@@ -140,16 +141,7 @@ function applyProjectClient(ctx: Context) {
         locale: "project-mode",
         inject: shared,
       },
-      (
-        p: PropsRuntime<"conversation.input.left"> &
-          PropsLocale<"project-mode"> &
-          Omit<SharedProps, "t">,
-      ) => (
-        <ProjectToggle
-          {...p}
-          running={p.useSession((session) => session.running)}
-        />
-      ),
+      GuidedProjectToggle,
     ),
   );
   ctx.slots.inject("conversation.chat.node", () =>

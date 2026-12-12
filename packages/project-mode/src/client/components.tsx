@@ -270,11 +270,15 @@ export function ProjectToggle({
   client,
   sessionId,
   running,
+  buttonRef,
+  guideDescriptionId,
   open,
   t,
 }: SharedProps & {
   sessionId: SessionId;
   running: boolean;
+  buttonRef?: React.Ref<HTMLButtonElement>;
+  guideDescriptionId?: string;
 }) {
   useStylesheet("moa-core", styles);
   const state = useSelected(client.subscribeModes, () =>
@@ -325,8 +329,10 @@ export function ProjectToggle({
     <span className="pm-toggle" aria-busy={state.busy}>
       <button
         type="button"
+        ref={buttonRef}
         className="pm-mode-button"
         aria-label={t("project")}
+        aria-describedby={guideDescriptionId}
         aria-pressed={state.value?.enabled ?? false}
         title={
           reason
