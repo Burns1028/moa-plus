@@ -14,7 +14,7 @@ import {
   createUserMessenger,
   createPeerMessenger,
 } from "./moa/tools.ts";
-import { applyRoleRestrictions } from "./moa/roles.ts";
+import { applyRoleRestrictions, bindReadPreview } from "./moa/roles.ts";
 import { bindWorkerMemoryPolicy, type WorkerMemoryPolicyBinding } from "./moa/worker-memory-policy.ts";
 import { withManagedAgent } from "./moa/residency.ts";
 import { followWorkerParent } from "./worker-parent-retention.ts";
@@ -668,6 +668,8 @@ export default class ProjectMode extends TypertRemoteService {
             for (const tool of this.moaTools)
               tools.push(agent.ctx.tools.register(tool));
           if (enabled) {
+            if (this.config.thinCoordinator && this.config.coordinatorReadPreviewChars > 0)
+              tools.push(bindReadPreview(agent, this.config.coordinatorReadPreviewChars));
             tools.push(agent.ctx.tools.register(this.userMessageTool));
             tools.push(agent.ctx.tools.register(this.notesTool));
             tools.push(agent.ctx.tools.register(this.workspaceTool));

@@ -2527,6 +2527,39 @@ async function withManagedAgent(host, id, signal, use) {
 	});
 }
 // src/host/moa/roles.ts
+const readWindow = z.strictObject({
+	path: z.string(),
+	offset: z.literal(1),
+	totalLines: z.number().int(),
+	lines: z.array(z.strictObject({
+		number: z.number().int(),
+		text: z.string()
+	}))
+});
+/** Let the native read renderer produce a consistent continuation and file card.
+* Explicit windows, SDK clients and downstream policy decisions retain their own result. */
+function bindReadPreview(agent, budget) {
+	return agent.ctx.on("tools/post-execute", async (exec, result, next) => {
+		const decision = await next();
+		if (exec.agent !== agent || exec.name !== "read" || exec.parent !== void 0 || exec.signal.aborted || result.isError || decision.kind !== "accept" || "content" in decision || "value" in decision) return decision;
+		const args = exec.arguments;
+		if (!args || typeof args !== "object" || !("file_path" in args) || "limit" in args || "offset" in args) return decision;
+		const parsed = readWindow.safeParse(result.value);
+		if (!parsed.success) return decision;
+		const { lines } = parsed.data;
+		let length = 0;
+		const end = lines.findIndex(({ text }) => (length += text.length + 1) > budget);
+		if (end < 0 || lines.length < 2) return decision;
+		return {
+			kind: "accept",
+			value: {
+				...parsed.data,
+				lines: lines.slice(0, Math.max(1, end))
+			},
+			additionalContexts: decision.additionalContexts
+		};
+	});
+}
 const READ_ONLY_ROLES = /* @__PURE__ */ new Set([
 	"Investigator",
 	"Critic",
@@ -6103,6 +6136,7 @@ const Config = z$1.object({
 	]).default("risk-triggered"),
 	dataDirectory: z$1.string().default("."),
 	thinCoordinator: z$1.boolean().default(true),
+	coordinatorReadPreviewChars: z$1.number().min(0).step(1).default(2048),
 	coordinatorHeavyTools: z$1.array(z$1.string()).default([
 		"pwsh",
 		"bash",
@@ -6869,6 +6903,7 @@ let ProjectMode = (() => {
 					try {
 						if (controls) for (const tool of this.moaTools) tools.push(agent.ctx.tools.register(tool));
 						if (enabled) {
+							if (this.config.thinCoordinator && this.config.coordinatorReadPreviewChars > 0) tools.push(bindReadPreview(agent, this.config.coordinatorReadPreviewChars));
 							tools.push(agent.ctx.tools.register(this.userMessageTool));
 							tools.push(agent.ctx.tools.register(this.notesTool));
 							tools.push(agent.ctx.tools.register(this.workspaceTool));
