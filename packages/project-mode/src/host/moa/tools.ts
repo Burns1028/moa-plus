@@ -165,12 +165,15 @@ export function createWorkDispatcher(agents: MoAAgents, verification: Completion
     : "";
   return defineTool({
     name: moaToolNames.dispatch,
-    description: "Assign 1–20 specialists. One Executor owns a deliverable from reading the inputs through implementation and self-checks. Batch independent assignments to run in parallel." + review,
+    description: "Delegate a self-contained request with owner, or give specialists explicit tasks. Choose exactly one form." + review,
     parameters: {
+      owner: {
+        type: "string",
+        description: "Coordinator only. Name one Executor to receive this turn's single human text verbatim, inspect the inputs, execute and check the result.",
+      },
       tasks: {
         type: "array",
-        required: true,
-        description: "Agents to start in parallel",
+        description: "Explicit assignments for independent workstreams, attachments, prior context or a specific role.",
         items: {
           type: "object",
           properties: {
@@ -223,10 +226,15 @@ export function createWorkDispatcher(agents: MoAAgents, verification: Completion
     output,
     async execute(args, exec) {
       if (!exec.agent) throw new Error("moa/agent-required");
+      if ((args.owner === undefined) === (args.tasks === undefined))
+        throw new Error("moa/choose-owner-or-tasks: supply either owner or tasks");
+      const tasks = args.owner === undefined
+        ? assignmentSchema.parse(args).tasks
+        : [agents.currentAssignment(exec.agent, z.string().trim().min(1).parse(args.owner))];
       return JSON.stringify(
         await agents.dispatch(
           exec.agent,
-          assignmentSchema.parse(args).tasks,
+          tasks,
           toolOperationId(exec),
           exec.signal,
         ),

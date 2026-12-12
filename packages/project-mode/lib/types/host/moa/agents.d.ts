@@ -58,11 +58,14 @@ export declare class MoAAgents {
     descriptor(id: SessionId): AgentDescriptor | undefined;
     lifecycle(agent: Agent): "Idle" | "Waiting" | "Running" | "Aborting" | "Zombie";
     private workspaceManager;
-    dispatch(agent: Agent, tasks: WorkAssignment[], operationId: string, signal: AbortSignal, seed?: readonly SessionEvent[]): Promise<(import("../index.ts").ControlReceipt | import("../index.ts").WorkerView | import("../index.ts").WorkerHistoryPage)[]>;
+    /** Forward one self-contained human request, never runtime context, previous
+     * turns, attachment placeholders or an arbitrary subset of corrections. */
+    currentAssignment(agent: Agent, name: string): WorkAssignment;
+    dispatch(agent: Agent, tasks: WorkAssignment[], operationId: string, signal: AbortSignal, seed?: readonly SessionEvent[]): Promise<(import("../index.ts").WorkerView | import("../index.ts").WorkerHistoryPage | import("../index.ts").ControlReceipt)[]>;
     private startAssignments;
     branch(agent: Agent, sourceId: SessionId, item: WorkAssignment, operationId: string, signal: AbortSignal): Promise<string | number | true | import("zod").JSONType[] | {
         [key: string]: import("zod").JSONType;
-    } | import("../index.ts").ControlReceipt | import("../index.ts").WorkerView | import("../index.ts").WorkerHistoryPage>;
+    } | import("../index.ts").WorkerView | import("../index.ts").WorkerHistoryPage | import("../index.ts").ControlReceipt>;
     private recoveryState;
     needsRecovery(record: import("../state.ts").RecordState): boolean;
     private clearWorkspace;

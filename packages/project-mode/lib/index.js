@@ -3441,6 +3441,23 @@ var MoAAgents = class {
 			subprocess: presets?.serviceFor(agent, "subprocess") ?? agent.ctx.get("subprocess")
 		});
 	}
+	/** Forward one self-contained human request, never runtime context, previous
+	* turns, attachment placeholders or an arbitrary subset of corrections. */
+	currentAssignment(agent, name) {
+		this.host.requireCoordinator(agent);
+		const events = agent.session.snapshotEvents();
+		const start = events.findLastIndex((e) => e.type === "turn/start" || e.type === "turn/end");
+		const input = start >= 0 && events[start]?.type === "turn/start" ? events.slice(start + 1).filter((e) => e.type === "user/message" && e.surfaceOp === "append" && e.data.source.kind === "user") : [];
+		const request = input[0];
+		if (input.length !== 1 || !request || !agent.session.surface.nodes.includes(request.seq) || !request.data.content.every((block) => block.type === "text")) throw new Error("moa/explicit-task-required: use tasks with the applicable instructions and file references");
+		const task = request.data.content.map((block) => block.text).join("\n");
+		if (!task.trim()) throw new Error("moa/explicit-task-required: provide a task description");
+		return {
+			name,
+			task,
+			role: "Executor"
+		};
+	}
 	dispatch(agent, tasks, operationId, signal, seed) {
 		const key = JSON.stringify([agent.id, operationId]);
 		const pending = this.dispatches.get(key);
@@ -4631,71 +4648,78 @@ function createWorkDispatcher(agents, verification) {
 	const review = verification === true || verification === "risk-triggered" ? " The Host independently verifies Executor deliverables before final delivery. Assign extra reviewers only a distinct unresolved question." : "";
 	return defineTool({
 		name: moaToolNames.dispatch,
-		description: "Assign 1–20 specialists. One Executor owns a deliverable from reading the inputs through implementation and self-checks. Batch independent assignments to run in parallel." + review,
-		parameters: { tasks: {
-			type: "array",
-			required: true,
-			description: "Agents to start in parallel",
-			items: {
-				type: "object",
-				properties: {
-					name: {
-						type: "string",
-						required: true
+		description: "Delegate a self-contained request with owner, or give specialists explicit tasks. Choose exactly one form." + review,
+		parameters: {
+			owner: {
+				type: "string",
+				description: "Coordinator only. Name one Executor to receive this turn's single human text verbatim, inspect the inputs, execute and check the result."
+			},
+			tasks: {
+				type: "array",
+				description: "Explicit assignments for independent workstreams, attachments, prior context or a specific role.",
+				items: {
+					type: "object",
+					properties: {
+						name: {
+							type: "string",
+							required: true
+						},
+						task: {
+							type: "string",
+							required: true
+						},
+						role: {
+							type: "string",
+							required: true,
+							enum: [...publicRoleEnum],
+							description: roleDescription
+						},
+						workspace: {
+							type: "string",
+							enum: [
+								"auto",
+								"shared",
+								"isolated"
+							],
+							description: "auto (default): shared for read-only roles, non-Git dirs, or a single writer; isolated Git worktrees when >=2 write workers run concurrently. Pass isolated explicitly to force a worktree."
+						},
+						evidence_required: {
+							type: "string",
+							description: "Concrete proof the worker must bring back (file paths, commands/exit codes, exact records)."
+						},
+						constraints: {
+							type: "string",
+							description: "Explicit prohibitions and scope boundaries (e.g., do not kill running user GUI apps or modify files)."
+						},
+						effort: {
+							type: "string",
+							enum: [
+								"low",
+								"medium",
+								"high"
+							],
+							description: "Optional reasoning effort routing: low/medium for fast parallel lookups, high for deep debugging, coding, or blind critique."
+						},
+						model: {
+							type: "string",
+							description: "Optional model ID override when heterogeneous models are configured."
+						},
+						reportTo: {
+							type: "string",
+							description: "Omit to report to the creating Agent. To change recipient, use an actual existing session ID, never a role label or null."
+						},
+						nested: { type: "boolean" }
 					},
-					task: {
-						type: "string",
-						required: true
-					},
-					role: {
-						type: "string",
-						required: true,
-						enum: [...publicRoleEnum],
-						description: roleDescription
-					},
-					workspace: {
-						type: "string",
-						enum: [
-							"auto",
-							"shared",
-							"isolated"
-						],
-						description: "auto (default): shared for read-only roles, non-Git dirs, or a single writer; isolated Git worktrees when >=2 write workers run concurrently. Pass isolated explicitly to force a worktree."
-					},
-					evidence_required: {
-						type: "string",
-						description: "Concrete proof the worker must bring back (file paths, commands/exit codes, exact records)."
-					},
-					constraints: {
-						type: "string",
-						description: "Explicit prohibitions and scope boundaries (e.g., do not kill running user GUI apps or modify files)."
-					},
-					effort: {
-						type: "string",
-						enum: [
-							"low",
-							"medium",
-							"high"
-						],
-						description: "Optional reasoning effort routing: low/medium for fast parallel lookups, high for deep debugging, coding, or blind critique."
-					},
-					model: {
-						type: "string",
-						description: "Optional model ID override when heterogeneous models are configured."
-					},
-					reportTo: {
-						type: "string",
-						description: "Omit to report to the creating Agent. To change recipient, use an actual existing session ID, never a role label or null."
-					},
-					nested: { type: "boolean" }
-				},
-				additionalProperties: false
+					additionalProperties: false
+				}
 			}
-		} },
+		},
 		output,
 		async execute(args, exec) {
 			if (!exec.agent) throw new Error("moa/agent-required");
-			return JSON.stringify(await agents.dispatch(exec.agent, assignmentSchema.parse(args).tasks, toolOperationId(exec), exec.signal));
+			if (args.owner === void 0 === (args.tasks === void 0)) throw new Error("moa/choose-owner-or-tasks: supply either owner or tasks");
+			const tasks = args.owner === void 0 ? assignmentSchema.parse(args).tasks : [agents.currentAssignment(exec.agent, z.string().trim().min(1).parse(args.owner))];
+			return JSON.stringify(await agents.dispatch(exec.agent, tasks, toolOperationId(exec), exec.signal));
 		}
 	});
 }
@@ -6137,9 +6161,9 @@ const Config = z$1.object({
 const coordinatorPrompt = `You are the MoA+ coordinator. Understand the user's goal, assign work, check evidence and deliver the answer in the user's language.
 
 Assign work
-- Answer conversation and lightweight lookups directly with the evidence at hand or a focused read.
-- For execution, research or substantial analysis, start with ${moaToolNames.dispatch}. Pass the user's requirements, source locations and constraints to the owner, who inspects the inputs and does the work. Use your own reads to resolve specific gaps in the returned evidence.
-- Parallelize independent deliverables or distinct open questions. Keep related work on the same material with one owner.
+- Answer conversation and simple lookups directly. Use glob to find a path and read for a specific fact.
+- For a self-contained task requiring execution, start with ${moaToolNames.dispatch} using {"owner":"<short name>"}. The owner receives the exact request and handles discovery, analysis, execution and checks. Evaluate the returned evidence and resolve specific gaps.
+- Use explicit tasks for earlier context, attachments or specialized roles. Parallelize independent deliverables. Keep work over the same inputs with one owner.
 - For isolated Git worktrees, use ${moaToolNames.workspace} (diff / land) to inspect and integrate changes before finalizing. Preserve active applications and obtain approval for irreversible changes to verified targets.
 - Prefer ${moaToolNames.message} to continue an existing worker, ${moaToolNames.branch} to test counterfactual alternatives from committed history, or ${moaToolNames.dispatch} for clean independent context. For user input mentioning existing workers, check their latest state: users may have guided them directly.
 - Use ${moaToolNames.observe}'s native wait when waiting helps; after a timeout, use observed progress to decide whether to ask about a blocker, wait, or pivot.
@@ -6615,7 +6639,7 @@ let ProjectMode = (() => {
 				const hideHeavy = this.config.thinCoordinator && this.record(agent.id)?.project.mode === "enabled";
 				return {
 					...prompt,
-					sections: prompt.sections.filter((s) => !hiddenToolSections.has(s.name) && !(hideHeavy && heavyToolSections.has(s.name)))
+					sections: prompt.sections.filter((s) => !hiddenToolSections.has(s.name) && !(hideHeavy && (s.name === "tool:read" || s.name === "tool:glob")) && !(hideHeavy && heavyToolSections.has(s.name)))
 				};
 			});
 			this.ctx.systemPrompt.context({

@@ -282,6 +282,7 @@ export default class ProjectMode extends TypertRemoteService {
           sections: prompt.sections.filter(
             (s) =>
               !hiddenToolSections.has(s.name) &&
+              !(hideHeavy && (s.name === "tool:read" || s.name === "tool:glob")) &&
               !(hideHeavy && heavyToolSections.has(s.name)),
           ),
         };

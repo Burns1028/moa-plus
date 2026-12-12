@@ -194,6 +194,25 @@ export class MoAAgents {
       subprocess: presets?.serviceFor(agent, "subprocess") ?? agent.ctx.get("subprocess"),
     });
   }
+  /** Forward one self-contained human request, never runtime context, previous
+   * turns, attachment placeholders or an arbitrary subset of corrections. */
+  currentAssignment(agent: Agent, name: string): WorkAssignment {
+    this.host.requireCoordinator(agent);
+    const events = agent.session.snapshotEvents();
+    const start = events.findLastIndex((e) => e.type === "turn/start" || e.type === "turn/end");
+    const input = start >= 0 && events[start]?.type === "turn/start"
+      ? events.slice(start + 1).filter((e): e is SessionEvent<"user/message"> =>
+          e.type === "user/message" && e.surfaceOp === "append" && e.data.source.kind === "user")
+      : [];
+    const request = input[0];
+    if (input.length !== 1 || !request || !agent.session.surface.nodes.includes(request.seq) ||
+        !request.data.content.every((block) => block.type === "text"))
+      throw new Error("moa/explicit-task-required: use tasks with the applicable instructions and file references");
+    const task = request.data.content.map((block) => block.text).join("\n");
+    if (!task.trim()) throw new Error("moa/explicit-task-required: provide a task description");
+    return { name, task, role: "Executor" };
+  }
+
   dispatch(
     agent: Agent,
     tasks: WorkAssignment[],
