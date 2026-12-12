@@ -74,6 +74,7 @@
     "react": "^18.2.0",
     "@deepseek-ai/dsh-client-ui-conversation": "^0.2.1-rc.3 || ^0.2.2-rc.1",
     "@deepseek-ai/dsh-client-ui-chat": "^0.2.1-rc.3 || ^0.2.2-rc.1",
+    "@deepseek-ai/dsh-client-ui-tool": "^0.2.1-rc.3 || ^0.2.2-rc.1",
     "@deepseek-ai/dsh-client-ui-workspace": "^0.2.1-rc.3 || ^0.2.2-rc.1",
     "@deepseek-ai/dsh-client-ui-renderer": "^0.2.1-rc.3 || ^0.2.2-rc.1",
     "@deepseek-ai/dsh-client-ui-slots": "^0.2.1-rc.3 || ^0.2.2-rc.1",
@@ -96,6 +97,9 @@
     "zod": "4.4.3"
   },
   "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-client-ui-tool": {
+      "optional": true
+    },
     "@deepseek-ai/dsh-api-session-controller": {
       "optional": true
     },

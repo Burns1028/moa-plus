@@ -11,6 +11,7 @@ import {
   createSharedContextAccess,
   createCoordinatorNotesAccess,
   createWorkspaceTool,
+  createUserMessenger,
   createPeerMessenger,
 } from "./moa/tools.ts";
 import { applyRoleRestrictions } from "./moa/roles.ts";
@@ -152,6 +153,7 @@ export default class ProjectMode extends TypertRemoteService {
   private moaTools!: ReturnType<typeof defineTool>[];
   private contextTool!: ReturnType<typeof createSharedContextAccess>;
   private notesTool!: ReturnType<typeof createCoordinatorNotesAccess>;
+  private userMessageTool!: ReturnType<typeof createUserMessenger>;
   private workspaceTool!: ReturnType<typeof createWorkspaceTool>;
   private completionAttach?: (agent: Agent) => void;
   private messageTool!: ReturnType<typeof createPeerMessenger>;
@@ -237,6 +239,7 @@ export default class ProjectMode extends TypertRemoteService {
     ];
     this.contextTool = createSharedContextAccess(this.moa);
     this.notesTool = createCoordinatorNotesAccess(this.moa);
+    this.userMessageTool = createUserMessenger(this.access);
     this.workspaceTool = createWorkspaceTool(this.moa);
     this.turns = new TurnCoordination(this.access);
     this.messages = createNativeMessageBroker(
@@ -665,6 +668,7 @@ export default class ProjectMode extends TypertRemoteService {
             for (const tool of this.moaTools)
               tools.push(agent.ctx.tools.register(tool));
           if (enabled) {
+            tools.push(agent.ctx.tools.register(this.userMessageTool));
             tools.push(agent.ctx.tools.register(this.notesTool));
             tools.push(agent.ctx.tools.register(this.workspaceTool));
           }

@@ -501,10 +501,11 @@ it("retains all three sections for a turn without new input, output or artifacts
   expect(timelineEntry(2).querySelectorAll("h4")).toHaveLength(3);
 });
 
-it("registers a native Workers tab and progressively opens it once only after a visible Worker exists", async () => {
+it("keeps the current sidebar layout and focus when a Worker appears", async () => {
   const b = await bench();
   expect(b.types.has("project-mode-workers")).toBe(true);
-  // Start with no visible workers — right sidebar stays untouched.
+  const fileTab = { id: "current-file", kind: "text" };
+  b.sidebar.tabsIn().push(fileTab);
   act(() =>
     b.client.store.accept({
       ...snapshot(),
@@ -512,34 +513,25 @@ it("registers a native Workers tab and progressively opens it once only after a 
       workers: [],
     }),
   );
-  const entry = b.slots
-    .entries("conversation.session.header.actions")
-    .find((e: any) => e.options.id === "project-mode.panels")!;
-  const props = {
+  const entries = b.slots.entries("conversation.session.header.actions");
+  render(<>{entries.map(entry => React.createElement(entry.component as React.ComponentType<any>, {
+    key: entry.options.id,
     ...entry.inject?.(),
     sessionId: sid("parent"),
     useSession: (select: any) => select({ openState: "open" }),
-  };
-  const Component = entry.component as any;
-  const ui = render(<Component {...props} />);
-  await new Promise((r) => setTimeout(r, 30));
-  expect(b.sidebar.openTabIn).not.toHaveBeenCalled();
-  expect(b.sidebar.openResourceIn).not.toHaveBeenCalled();
-
-  // Once a visible worker joins, Workers opens once without forcing notes.md open.
+  }))}</>);
   act(() =>
     b.client.store.accept({
       ...snapshot(),
       revision: 3,
     }),
   );
-  await vi.waitFor(() => expect(b.sidebar.openTabIn).toHaveBeenCalledTimes(1));
+  await act(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+  expect(b.sidebar.openTabIn).not.toHaveBeenCalled();
+  expect(b.sidebar.focus).not.toHaveBeenCalled();
   expect(b.sidebar.openResourceIn).not.toHaveBeenCalled();
-  b.sidebar.tabsIn().splice(0);
-  ui.unmount();
-  render(<Component {...props} />);
-  await new Promise((r) => setTimeout(r, 30));
-  expect(b.sidebar.openTabIn).toHaveBeenCalledTimes(1);
+  expect(b.sidebar.tabsIn()).toEqual([fileTab]);
+  expect(b.remote.timeline).not.toHaveBeenCalled();
   await b.fiber.dispose();
   expect(b.types.size).toBe(0);
 });
@@ -704,7 +696,7 @@ it("selects workers inside one native tab, renders per-turn inputs/outputs/artif
   expect(b.streamDisposals).toHaveBeenCalled();
 });
 
-it("offers explicit reopen actions only while a Project is selected", async () => {
+it("opens the Workers timeline from the Views menu of a selected Project", async () => {
   const b = await bench();
   const entry = b.slots
     .entries("conversation.session.header.views.actions")
@@ -717,6 +709,8 @@ it("offers explicit reopen actions only while a Project is selected", async () =
     sid("parent"),
     "project-mode-workers",
   );
+  drawTimeline(b);
+  expect(await screen.findByText("Output child")).toBeDefined();
   act(() => b.sidebar.mounted.set(sid("ordinary")));
   expect(screen.queryByRole("menuitem", { name: "Workers" })).toBeNull();
 });

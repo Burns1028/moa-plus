@@ -3,6 +3,7 @@ import { defineTool } from "@deepseek-ai/dsh-tools";
 import { SessionId } from "@deepseek-ai/dsh-session";
 import { z } from "zod";
 import type { MoAAgents } from "./agents.ts";
+import type { HostAccess } from "../host-access.ts";
 import { toolOperationId } from "../native.ts";
 import { peerMessageSchema, type MoAMessageBroker } from "./messages.ts";
 
@@ -394,6 +395,28 @@ export function createWorkspaceTool(agents: MoAAgents) {
           exec.signal,
         ),
       );
+    },
+  });
+}
+
+export function createUserMessenger(host: Pick<HostAccess, "requireCoordinator">) {
+  return defineTool({
+    name: moaToolNames.sendUserMessage,
+    nativeOnly: true,
+    description:
+      "Show the user a concise update in the main conversation and continue the task immediately.",
+    parameters: {
+      text: { type: "string", required: true, description: "Update to display to the user" },
+    },
+    output: {
+      schema: output.schema,
+      render: () => [{ type: "text", text: "Sent." }],
+      presentationMeta: (_args, text: string) => ({ moaUserMessage: text }),
+    },
+    async execute(args, exec) {
+      if (!exec.agent) throw new Error("moa/agent-required");
+      host.requireCoordinator(exec.agent);
+      return z.string().trim().min(1).parse(args.text);
     },
   });
 }

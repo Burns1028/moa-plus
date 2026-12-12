@@ -60,9 +60,10 @@ Configure a model in native settings, open a new conversation, and toggle **MoA+
 MoA+ integrates directly into DSH's native interface and interaction model:
 
 - **Per-conversation toggle**: click the **MoA+** wordmark before the first message to enable the mode; once started, the conversation keeps that identity.
+- **Updates in the main chat**. The Coordinator can share a finding while work continues. Open a Worker to follow its conversations. After the final answer, earlier updates are available in the turn’s process.
 - **Capsules are live child conversations**: click any Worker capsule (or expand the Coordinator in the sidebar) to open its native conversation and give direct instructions; the Coordinator observes your updates automatically.
 - **Live human steering**: while Workers execute, the Coordinator stays clean and responsive to native `steer`, `queue`, attachments, and file references.
-- **Workers timeline & working notes**: inspect turn-by-turn Worker inputs, outputs, and file artifacts in the closable `Workers` tab alongside the session's `notes.md` view.
+- **Workers timeline & working notes**. Open *Views → Workers* for each Worker’s inputs, outputs, and files by turn. The same menu opens the session’s working notes.
 
 ---
 

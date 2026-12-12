@@ -115,6 +115,16 @@ The broker persists routing and operation receipts. A late explicit reply become
 
 Cold targets are restored through the actual durable parent chain. Intermediate cold parents receive no invented prompt or false completed task. Cross-family target IDs do not grant access.
 
+## moa_send_user_message
+
+The Coordinator can post a short update in its current conversation and continue working in the same turn.
+
+```json
+{ "text": "The export contains the missing rows. I’m checking which reports need to be regenerated." }
+```
+
+Use an update when a finding changes what the user should expect. The native tool result records the message. Use the native question control when progress needs a decision, and deliver the outcome in the final answer. Workers report to their recipient through `moa_message`.
+
 ## moa_observe
 
 Inspect direct managed children without running a model:

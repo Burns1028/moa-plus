@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from "react";
-import { render, cleanup, act, screen } from "@testing-library/react";
+import { render, cleanup, act, fireEvent, screen } from "@testing-library/react";
 import { it, expect, vi } from "vitest";
 import { Context } from "@deepseek-ai/cordis";
 import { createSnapshotStore } from "@deepseek-ai/dsh-client-store";
@@ -73,6 +73,7 @@ it("registers on real native SlotRegistry without taking child owners, and unloa
         "sidebar.workspaces": { kind: "single", scope: "root" },
         "conversation.input.left": { kind: "list", scope: "session" },
         "conversation.chat.node": { kind: "keyed", scope: "session" },
+        "tool.call.toolview": { kind: "keyed", scope: "session" },
         "conversation.chat.turnTail": { kind: "list", scope: "session" },
         "conversation.composer": { kind: "chain", scope: "session" },
       },
@@ -122,6 +123,20 @@ it("registers on real native SlotRegistry without taking child owners, and unloa
     );
     expect(ui.container.firstChild).toBeNull();
     cleanup();
+    const receipt = slots.entriesOfSlot("tool.call.toolview").find(e => e.options.key === "moa_send_user_message")!;
+    const Receipt = receipt.component as React.ComponentType<any>, inspect = vi.fn();
+    for (const [phase, block, expected] of [
+      ["start", { argsRaw: '{"text":"Unsent draft"}' }, "updateSending"],
+      ["result", { isError: true, error: { code: "interrupted" } }, "updateInterrupted"],
+      ["result", { isError: true }, "updateFailed"],
+      ["result", { isError: false, meta: { moaUserMessage: "Delivered text" } }, "updateSent"],
+    ] as const) {
+      const view = render(React.createElement(Receipt, { phase, block, inspect, t: (key: string) => key }));
+      expect(view.container.textContent).toBe(expected);
+      fireEvent.click(view.getByRole("button", { name: expected }));
+      view.unmount();
+    }
+    expect(inspect).toHaveBeenCalledTimes(4);
     expect(slots.entriesOfSlot("conversation.chat.turnTail")).toHaveLength(0);
     expect(submission.behavior(sid("parent"))).toBe("steer");
     const client = (active.inject?.() as any).client;

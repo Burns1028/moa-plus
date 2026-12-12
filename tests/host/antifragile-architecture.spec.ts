@@ -69,6 +69,7 @@ describe("First-principles antifragile MoA+ architecture", () => {
         meta: { cwd: f.root },
         agentOptions: { provider: "test", model: "test" },
       });
+      expect(f.ctx.tools.get("moa_send_user_message", agent)).toBeUndefined();
       await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
 
       let coordTools: string[] = [];
@@ -113,6 +114,7 @@ describe("First-principles antifragile MoA+ architecture", () => {
           "moa_dispatch",
           "moa_branch",
           "moa_message",
+          "moa_send_user_message",
           "moa_observe",
           "moa_stop",
           "moa_context",
@@ -135,6 +137,7 @@ describe("First-principles antifragile MoA+ architecture", () => {
             name: "exe",
             task: "Implement fix",
             role: "Executor",
+            nested: true,
           },
           {
             name: "cri",
@@ -175,6 +178,48 @@ describe("First-principles antifragile MoA+ architecture", () => {
         expect.arrayContaining(["pwsh", "write", "edit", "read", "glob"]),
       );
       expect(executorTools).not.toContain("moa_notes");
+      for (const tools of [investigatorTools, executorTools, criticTools]) {
+        expect(tools).not.toContain("moa_send_user_message");
+      }
+    } finally {
+      await f.dispose();
+    }
+  });
+
+  it.each([
+    { text: "  第二份样本也复现了问题。  ", isError: false },
+    { text: "   ", isError: true },
+  ])("settles a Coordinator update within the existing human turn (isError=$isError)", async ({ text, isError }) => {
+    const f = await fixture(undefined, { completionVerification: "risk-triggered" });
+    try {
+      const { agent } = await f.ctx.agents.create({
+        sessionId: SessionId("coordinator-update"),
+        meta: { cwd: f.root },
+        agentOptions: { provider: "test", model: "test" },
+      });
+      await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
+      f.adapter.handler = () => f.adapter.requests.length === 1
+        ? call("moa_send_user_message", { text }, "update")
+        : response("Final answer");
+      agent.followup(user("Check the sample"));
+      await agent.whenIdle();
+
+      expect(f.adapter.requests).toHaveLength(2);
+      const events = agent.session.snapshotEvents();
+      expect(events.filter(e => e.type === "turn/start")).toHaveLength(1);
+      const inputs = events.filter(e => e.type === "user/message")
+        .map(e => e.data.source.kind)
+        .filter(kind => kind !== "runtime-context" && kind !== "moa-notes");
+      expect(inputs).toEqual(["user"]);
+      const results = events.filter(e => e.type === "tool/result").map(e => e.data);
+      expect(results).toMatchObject([{ message: { toolCallId: "update", isError } }]);
+      if (isError) expect(results[0].meta).toBeUndefined();
+      else {
+        expect(results[0].meta).toEqual({ moaUserMessage: text.trim() });
+        expect(results[0].message.content).toEqual([{ type: "text", text: "Sent." }]);
+      }
+      expect(events.findLast(e => e.type === "assistant/message")?.data.message.content)
+        .toMatchObject([{ type: "text", text: "Final answer" }]);
     } finally {
       await f.dispose();
     }
