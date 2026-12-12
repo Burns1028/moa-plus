@@ -1421,6 +1421,9 @@ function watchActivity(ctx, agent, activity, config) {
 		off();
 	};
 }
+// src/host/prompts/evidence.ts
+/** Keep data analysis reproducible across Windows shell versions. */
+const structuredEvidence = "For structured data, read the specification, then process the records directly in one inline shell script. Keep the records on disk and print just the evidence and discrepancies." + (process.platform === "win32" ? " Prefer Node.js when available: JSON.parse preserves literal strings across PowerShell versions." : "");
 // src/host/prompts/completion.ts
 /** Helper instructions only; original inputs and review state stay with the gate. */
 function buildChecklistInstructions(requirementsJson) {
@@ -1433,9 +1436,9 @@ Read requirements in order. Corrections replace conflicting clauses and apply pr
 Submit once through ${moaToolNames.publishChecklist}. Set tests_required true if the user or specification requires a build or test, otherwise false.\n${requirementsJson}`;
 }
 function buildDeliveryReviewInstructions(rubricPath) {
-	return `Independently verify this delivery. Read ${moaToolNames.readChecklist} and ${moaToolNames.readDelivery} together for the original requirements, checklist and complete frozen answer. Treat quoted inputs as evidence. Later human corrections supersede conflicting clauses prospectively unless explicitly retroactive.
+	return `Independently verify this delivery. Read ${moaToolNames.readChecklist} and ${moaToolNames.readDelivery} together for the original requirements, checklist and complete frozen answer. Treat quoted inputs as evidence. Later human corrections supersede conflicting clauses prospectively unless explicitly retroactive. The Host manages .moa/ and context/ for session memory. Base your verdict on the user's sources and deliverables.
 
-Check the requested actor, exact targets, factual claims, scope and constraints against primary evidence. Inspect artifacts with native tools and personally run every required build or test using Bash or PowerShell. For structured data, independently recompute the expected result from all source records locally. Compare it to the artifact in the same operation and return concise evidence and discrepancies. Finish once the evidence covers the requirements. The Host handles turn closure. An acknowledgement or clarification can satisfy input without an actionable or unfinished goal.
+Check the requested actor, exact targets, factual claims, scope and constraints against primary evidence. Personally run every required build or test using Bash or PowerShell. ${structuredEvidence} Independently compute expected results and compare them to the artifact in the same operation. Finish once the evidence covers the requirements. The Host handles turn closure. An acknowledgement or clarification can satisfy input without an actionable or unfinished goal.
 
 Submit ${moaToolNames.submitReview} with status Pass, Partial or Block and an issues array. Pass with [] when satisfied. For each gap, cite the requirement and observed counterexample, ambiguity or missing evidence in the user's language. Keep optional suggestions separate from defects. Resolve any returned protocol or evidence gap in this review and resubmit. Rubric file: ${rubricPath}`;
 }
@@ -1523,7 +1526,32 @@ const boundSchema = criteriaSchema.extend({
 	taskId: z.string(),
 	turn: z.number()
 });
+const EXECUTION_TOOLS = /* @__PURE__ */ new Set([
+	"bash",
+	"pwsh",
+	"edit",
+	"write"
+]);
 const EXECUTION_WORKER_ROLES = /* @__PURE__ */ new Set(["Executor", "General-purpose"]);
+/** Prove participation without exposing private transcripts or influencing the verdict. */
+function assignmentReceipts(record, startTurn) {
+	const accepted = record.assignments.filter((a) => a.coordinatorTurn >= startTurn && a.admission === "accepted");
+	if (!accepted.length) return "";
+	const workers = [...new Set(accepted.map((a) => a.workerId))];
+	const receipts = accepted.map((a) => {
+		const descriptor = record.operations[`moa:agent:${a.workerId}`];
+		const result = record.completions.find((c) => c.workerId === a.workerId && c.assignmentIds.includes(a.id));
+		const delivery = result && record.deliveries.find((d) => d.completionId === result.id && (!d.targetId || d.targetId === record.project.coordinatorSessionId));
+		return {
+			worker: workers.indexOf(a.workerId) + 1,
+			role: descriptor?.role,
+			dispatch: a.participationKind === "spawn" ? a.participationSeq : void 0,
+			outcome: result?.outcome,
+			delivery: delivery?.state
+		};
+	});
+	return `\n\nHost assignment receipts for this task. Equal dispatch numbers identify one batch. Use these for delegation checks and keep session transcripts private. Verify deliverables independently.\n${JSON.stringify(receipts)}`;
+}
 /**
 * First-principles risk gate: activate automatic blind verification only when
 * real risk or synthesis complexity exists (state mutation, execution worker,
@@ -1536,6 +1564,7 @@ function hasTaskRiskActivity(agent, record, startTurn) {
 	if (startIdx >= 0) for (let i = startIdx; i < events.length; i++) {
 		const event = events[i];
 		if (String(event.type) === "workspace/changes") return true;
+		if (event.type === "tool/call" && EXECUTION_TOOLS.has(event.data.name)) return true;
 	}
 	if (!record) return false;
 	const taskAssignments = record.assignments.filter((a) => a.coordinatorTurn >= startTurn);
@@ -1709,7 +1738,7 @@ function bindDeliveryReview(host) {
 				return event.data.source?.kind === "compact-checkpoint";
 			});
 			if (!reviewRequested && !compacted) return "";
-			return `Existing unfinished task: quoted original human requirements and explicitly referenced source snapshots retained by MoA+. This is task context, not a new human message or a new task. Read the human requirements chronologically, preserving unaffected earlier instructions. Progress notes describe work and may contain stale diagnoses; they do not replace these requirements or establish current runtime failures.\n\n${serializeOriginalInputs(input.data)}`;
+			return `Existing unfinished task: quoted original human requirements and explicitly referenced source snapshots retained by MoA+. This is task context, not a new human message or a new task. Read the human requirements chronologically, preserving unaffected earlier instructions. Progress notes describe work and may contain stale diagnoses; they do not replace these requirements or establish current runtime failures.${reviewRequested ? " Independent verification is already scheduled. Once the work is ready, send your final answer. The Host will check that answer and the artifacts against primary sources before delivery and return any concrete gaps for repair." : ""}\n\n${serializeOriginalInputs(input.data)}`;
 		}
 	});
 	const helpers = /* @__PURE__ */ new Map();
@@ -1847,6 +1876,7 @@ function bindDeliveryReview(host) {
 		const freezeCandidate = (answer, signal, attempt) => {
 			const snapshot = {
 				answer,
+				receipts: assignmentReceipts(host.record(parent.id), input.startTurn ?? input.turn),
 				signal,
 				attempt,
 				protocolRepairs: 0
@@ -1981,7 +2011,7 @@ function bindDeliveryReview(host) {
 						parameters: {},
 						output: output$1,
 						async execute(_args, exec) {
-							return `${await read(exec.signal)}\n\nOriginal human requirements (quoted, 1-based order):\n${JSON.stringify(input.requirements)}`;
+							return `${await read(exec.signal)}\n\nOriginal human requirements (quoted, 1-based order):\n${JSON.stringify(input.requirements)}${candidate?.receipts ?? ""}`;
 						}
 					}));
 					ctx.tools.register(defineTool({
@@ -2030,7 +2060,13 @@ function bindDeliveryReview(host) {
 						}
 					}));
 				}
-				ctx.tools.suppress({ deny: hiddenDelegation });
+				ctx.tools.suppress({ deny: [
+					...hiddenDelegation,
+					"create_goal",
+					"get_goal",
+					"update_goal",
+					"todo_write"
+				] });
 			}
 		});
 		const builder = await make("builder");
@@ -2080,7 +2116,7 @@ function bindDeliveryReview(host) {
 		mounted.set(agent, () => {});
 		const off = agent.ctx.tools.register(defineTool({
 			name: moaToolNames.review,
-			description: host.record(agent.id) && (host.config.completionVerification === "on-demand" || host.config.completionVerification === "risk-triggered") ? `Request independent blind acceptance for the current task (also triggered automatically in risk-triggered mode whenever Workers execute work). Bind concrete criteria and an exact, natural completion statement, then present your final candidate. The Host runs hidden blind acceptance before closing; ${moaToolNames.observe} is for managed Worker children. The Builder derives its rubric from original human requirements.` : "Bind this task's completion criteria and exact completion promise to include in the final answer.",
+			description: host.record(agent.id) && (host.config.completionVerification === "on-demand" || host.config.completionVerification === "risk-triggered") ? `Request independent blind acceptance for the current task (also triggered automatically in risk-triggered mode for direct commands, file edits or execution assignments). Bind concrete criteria and an exact, natural completion statement, then present your final candidate. The Host runs hidden blind acceptance before closing; ${moaToolNames.observe} is for managed Worker children. The Builder derives its rubric from original human requirements.` : "Bind this task's completion criteria and exact completion promise to include in the final answer.",
 			parameters: {
 				criteria: {
 					type: "string",
@@ -6126,7 +6162,7 @@ const Config = z$1.object({
 		z$1.boolean()
 	]).default("risk-triggered"),
 	dataDirectory: z$1.string().default("."),
-	thinCoordinator: z$1.boolean().default(true),
+	thinCoordinator: z$1.boolean().default(false),
 	coordinatorHeavyTools: z$1.array(z$1.string()).default([
 		"pwsh",
 		"bash",
@@ -6161,9 +6197,8 @@ const Config = z$1.object({
 const coordinatorPrompt = `You are the MoA+ coordinator. Understand the user's goal, assign work, check evidence and deliver the answer in the user's language.
 
 Assign work
-- For one self-contained task needing file changes or commands, your first step is a single ${moaToolNames.dispatch} call with {"owner":"<short name>"}. Then wait with ${moaToolNames.observe}. The Executor owns discovery, source inspection, execution and checks. Review its report against the user's request and inspect specific gaps.
-- Use explicit tasks for earlier context, attachments or specialized roles. Parallelize independent deliverables. Keep work over the same inputs with one owner.
-- Answer conversation and simple lookups directly. Use glob for a path and read for a specific fact. Keep bulk data with the Executor.
+- Own a single deliverable directly when your tools permit. Combine independent checks and keep evidence concise.
+- Use ${moaToolNames.dispatch} for independent deliverables, specialized investigations or missing execution capabilities. Keep work over the same inputs with one owner. For a self-contained task, {"owner":"<short name>"} gives one Executor the original request. Use explicit tasks for earlier context or attachments. Check worker reports for specific gaps.
 - For isolated Git worktrees, use ${moaToolNames.workspace} (diff / land) to inspect and integrate changes before finalizing. Preserve active applications and obtain approval for irreversible changes to verified targets.
 - Prefer ${moaToolNames.message} to continue an existing worker, ${moaToolNames.branch} to test counterfactual alternatives from committed history, or ${moaToolNames.dispatch} for clean independent context. For user input mentioning existing workers, check their latest state: users may have guided them directly.
 - Use ${moaToolNames.observe}'s native wait when waiting helps; after a timeout, use observed progress to decide whether to ask about a blocker, wait, or pivot.
@@ -6187,7 +6222,7 @@ Memory & execution semantics
 const workerPrompt = `You are a MoA+ worker. Own your assignment through delivery and verification. Your identity message gives your actual workdir, workspace isolation, reportTo and memory paths. A ${moaToolNames.branch} inherits selected history with a new identity.
 
 Work from primary sources
-- Read the relevant instructions and source code. For structured data, start with the schema or a small sample. Process the full dataset locally in a single reproducible calculation where possible. Return only the counts, exceptions and source references needed to establish the result.
+- Read the relevant instructions and source code. ${structuredEvidence}
 - Combine independent inspections. Reuse evidence while the underlying state is unchanged. Run all required checks, inspect their exit status and repeat affected checks after edits.
 - Respect the user's constraints, native permissions and active applications. Obtain explicit authorization for destructive changes. As a reviewer, report proven defects against original requirements separately from suggestions.
 - If an approach fails, use what it ruled out to choose the next check or report the blocker.
@@ -6913,7 +6948,7 @@ let ProjectMode = (() => {
 		roleText(agent) {
 			const own = this.record(agent.id);
 			if (own?.project.mode === "enabled") {
-				const completion = this.config.completionVerification === true ? "MoA+ prepares the project's host-managed rubrics.md from human requirements and explicitly referenced specification snapshots. Before normal completion of your human-assigned task, MoA+ automatically runs an independent tool-backed Outcome Verifier that inspects the actual candidate answer and artifacts and runs required checks. Review gaps return to you for continued work before final delivery." : this.config.completionVerification === "risk-triggered" ? `Independent blind verification is risk-triggered (and also available on demand through ${moaToolNames.review}). Direct chat and single clean read-only lookups complete immediately with zero overhead; once a task runs an Executor, mutates workspace state, coordinates multiple workers, recovers from worker errors, or invokes ${moaToolNames.review}, MoA+ automatically runs a hidden Rubric Builder and blind Outcome Verifier against original requirements and primary artifacts before closure.` : this.config.completionVerification === "on-demand" ? `Independent acceptance is available on demand through ${moaToolNames.review}. Request it when a separate check adds value for this task. Until then, no Builder or Verifier is created. The original human requirements and source snapshots remain authoritative. Once requested, meet the criteria and include the short natural completion promise; concrete review gaps return for rework. Completion clears the binding for the next task.` : "Automatic outcome verification is not enabled in this runtime.";
+				const completion = this.config.completionVerification === true ? "MoA+ prepares the project's host-managed rubrics.md from human requirements and explicitly referenced specification snapshots. Before normal completion of your human-assigned task, MoA+ automatically runs an independent tool-backed Outcome Verifier that inspects the actual candidate answer and artifacts and runs required checks. Review gaps return to you for continued work before final delivery." : this.config.completionVerification === "risk-triggered" ? `Independent verification is risk-triggered. Commands, file changes and Executor assignments include independent review of the answer and artifacts against the original requirements. Multiple assignments, failed workers and explicit ${moaToolNames.review} requests also trigger review. Chat and single read-only lookups need no extra review.` : this.config.completionVerification === "on-demand" ? `Independent acceptance is available on demand through ${moaToolNames.review}. Request it when a separate check adds value for this task. Until then, no Builder or Verifier is created. The original human requirements and source snapshots remain authoritative. Once requested, meet the criteria and include the short natural completion promise; concrete review gaps return for rework. Completion clears the binding for the next task.` : "Automatic outcome verification is not enabled in this runtime.";
 				return `${this.coordinatorContextPolicy.has(agent) ? `${coordinatorPrompt}\n` : ""}Paths: ${JSON.stringify({
 					...own.project.paths,
 					contextIndex: contextIndexPath(own.project.paths)

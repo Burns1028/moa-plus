@@ -8,6 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import type { HostAccess } from "../host-access.ts";
 import type { RecordState } from "../state.ts";
+import type { AgentDescriptor } from "./agents.ts";
 import { waitForTurn, presentNativeTools } from "../native.ts";
 import { buildDeliveryReviewInstructions, buildChecklistInstructions } from "../prompts/completion.ts";
 import { bindWorkerMemoryPolicy, type WorkerMemoryPolicyBinding } from "./worker-memory-policy.ts";
@@ -28,7 +29,27 @@ const sourceVersionSchema = z.object({ path: z.string(), requirement: z.number()
 const inputSchema = z.object({ taskId: z.string(), turn: z.number(), startTurn: z.number().optional(), finished: z.boolean().default(false), requirements: z.array(z.string()), sources: z.record(z.string(), z.string().nullable()), sourceVersions: z.array(sourceVersionSchema).default([]), attachments: z.array(z.custom<ContentBlock>()).default([]), answeredQuestionIds: z.array(z.string()).default([]) });
 const boundSchema = criteriaSchema.extend({ taskId: z.string(), turn: z.number() });
 type Input = z.infer<typeof inputSchema>;
+const EXECUTION_TOOLS = new Set(["bash", "pwsh", "edit", "write"]);
 const EXECUTION_WORKER_ROLES = new Set<string>(["Executor", "General-purpose"]);
+
+/** Prove participation without exposing private transcripts or influencing the verdict. */
+function assignmentReceipts(record: RecordState, startTurn: number): string {
+  const accepted = record.assignments.filter(a => a.coordinatorTurn >= startTurn && a.admission === "accepted");
+  if (!accepted.length) return "";
+  const workers = [...new Set(accepted.map(a => a.workerId))];
+  const receipts = accepted.map(a => {
+    const descriptor = record.operations[`moa:agent:${a.workerId}`] as unknown as AgentDescriptor | undefined;
+    const result = record.completions.find(c => c.workerId === a.workerId && c.assignmentIds.includes(a.id));
+    const delivery = result && record.deliveries.find(d => d.completionId === result.id &&
+      (!d.targetId || d.targetId === record.project.coordinatorSessionId));
+    return {
+      worker: workers.indexOf(a.workerId) + 1, role: descriptor?.role,
+      dispatch: a.participationKind === "spawn" ? a.participationSeq : undefined,
+      outcome: result?.outcome, delivery: delivery?.state,
+    };
+  });
+  return `\n\nHost assignment receipts for this task. Equal dispatch numbers identify one batch. Use these for delegation checks and keep session transcripts private. Verify deliverables independently.\n${JSON.stringify(receipts)}`;
+}
 
 /**
  * First-principles risk gate: activate automatic blind verification only when
@@ -49,6 +70,8 @@ function hasTaskRiskActivity(
     for (let i = startIdx; i < events.length; i++) {
       const event = events[i]!;
       if (String(event.type) === "workspace/changes") return true;
+      // A shell can change the workspace without emitting a native file diff.
+      if (event.type === "tool/call" && EXECUTION_TOOLS.has(event.data.name)) return true;
     }
   }
   if (!record) return false;
@@ -265,7 +288,10 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
           return kind === "compact-checkpoint";
         });
       if (!reviewRequested && !compacted) return "";
-      return `Existing unfinished task: quoted original human requirements and explicitly referenced source snapshots retained by MoA+. This is task context, not a new human message or a new task. Read the human requirements chronologically, preserving unaffected earlier instructions. Progress notes describe work and may contain stale diagnoses; they do not replace these requirements or establish current runtime failures.\n\n${serializeOriginalInputs(input.data)}`;
+      const review = reviewRequested
+        ? " Independent verification is already scheduled. Once the work is ready, send your final answer. The Host will check that answer and the artifacts against primary sources before delivery and return any concrete gaps for repair."
+        : "";
+      return `Existing unfinished task: quoted original human requirements and explicitly referenced source snapshots retained by MoA+. This is task context, not a new human message or a new task. Read the human requirements chronologically, preserving unaffected earlier instructions. Progress notes describe work and may contain stale diagnoses; they do not replace these requirements or establish current runtime failures.${review}\n\n${serializeOriginalInputs(input.data)}`;
     },
   });
   const helpers = new Map<Agent, Helpers>();
@@ -383,9 +409,10 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
     generations.set(parent, generation);
     let rubric: string | undefined;
     let submitted: z.infer<typeof rubricSchema> | undefined;
-    let candidate: { answer: string; signal: AbortSignal; attempt: ReviewAttempt; verdict?: Verdict; protocolRepairs: number } | undefined;
+    let candidate: { answer: string; receipts: string; signal: AbortSignal; attempt: ReviewAttempt; verdict?: Verdict; protocolRepairs: number } | undefined;
     const freezeCandidate = (answer: string, signal: AbortSignal, attempt: ReviewAttempt) => {
-      const snapshot: NonNullable<typeof candidate> = { answer, signal, attempt, protocolRepairs: 0 };
+      const receipts = assignmentReceipts(host.record(parent.id)!, input.startTurn ?? input.turn);
+      const snapshot: NonNullable<typeof candidate> = { answer, receipts, signal, attempt, protocolRepairs: 0 };
       candidate = snapshot;
       return {
         readVerdict: () => snapshot.verdict,
@@ -485,7 +512,7 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
             parameters: {}, output,
             async execute(_args, exec) {
               const current = await read(exec.signal);
-              return `${current}\n\nOriginal human requirements (quoted, 1-based order):\n${JSON.stringify(input.requirements)}`;
+              return `${current}\n\nOriginal human requirements (quoted, 1-based order):\n${JSON.stringify(input.requirements)}${candidate?.receipts ?? ""}`;
             },
           }));
           ctx.tools.register(defineTool({ name: tools.readDelivery, description: "Read this review attempt's complete frozen final answer, including an empty answer. Inspect file or test claims through native artifact or execution tools.", parameters: {}, output, execute: async () => {
@@ -513,7 +540,9 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
           }));
         }
         // Standard installs its own per-Agent delegation variant after setup.
-        ctx.tools.suppress({ deny: hiddenDelegation });
+        // Task planning belongs to the parent. Keep the verifier focused on
+        // the frozen delivery while retaining native inspection and execution.
+        ctx.tools.suppress({ deny: [...hiddenDelegation, "create_goal", "get_goal", "update_goal", "todo_write"] });
       },
     });
     const builder = await make("builder");
@@ -548,7 +577,7 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
       name: tools.review, description: host.record(agent.id) &&
         (host.config.completionVerification === "on-demand" ||
           host.config.completionVerification === "risk-triggered")
-        ? `Request independent blind acceptance for the current task (also triggered automatically in risk-triggered mode whenever Workers execute work). Bind concrete criteria and an exact, natural completion statement, then present your final candidate. The Host runs hidden blind acceptance before closing; ${tools.observe} is for managed Worker children. The Builder derives its rubric from original human requirements.`
+        ? `Request independent blind acceptance for the current task (also triggered automatically in risk-triggered mode for direct commands, file edits or execution assignments). Bind concrete criteria and an exact, natural completion statement, then present your final candidate. The Host runs hidden blind acceptance before closing; ${tools.observe} is for managed Worker children. The Builder derives its rubric from original human requirements.`
         : "Bind this task's completion criteria and exact completion promise to include in the final answer.",
       parameters: { criteria: { type: "string", required: true, description: "Task completion criteria" }, promise: { type: "string", required: true, description: "Exact complete promise" } }, output,
       async execute(args, exec) {

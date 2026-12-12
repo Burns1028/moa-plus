@@ -2,11 +2,13 @@
 
 This describes the MoA+ runtime in this checkout. DSH owns execution, permissions, inboxes and session history. Historical records can still contain the v0.1.23 preview name `control_workers`.
 
-The Coordinator receives `moa_dispatch`, `moa_branch`, `moa_message`, `moa_observe`, `moa_stop`, and `moa_notes` (and by default operates as a Thin Coordinator with heavy execution tools `pwsh`, `bash`, `edit`, `write`, `grep`, `read_image`, `web_search`, and `web_fetch` withheld). Every managed participant receives `moa_message` and `moa_context`. A Worker gets the creation/query/kill controls only when its creator explicitly enabled `nested`. Alternative native delegation entries are suppressed in the participating scope; ordinary conversations are unaffected.
+The Coordinator receives `moa_dispatch`, `moa_branch`, `moa_message`, `moa_observe`, `moa_stop`, and `moa_notes`. It can use the execution tools allowed by DSH. Every managed participant receives `moa_message` and `moa_context`. A Worker gets the creation/query/kill controls only when its creator explicitly enabled `nested`. Alternative native delegation entries are suppressed in the participating scope. Ordinary conversations are unaffected.
 
 Fresh model schemas use only the `moa_*` names. Existing Session call names remain unchanged for history. Native interrupted-turn closers complete an old pending call during recovery without dispatching it again; historical message receipts recognize both generations. A second alias tool set is not mounted.
 
 ## moa_dispatch
+
+With `thinCoordinator: true`, the Coordinator delegates execution. Its default deny list covers `pwsh`, `bash`, `edit`, `write`, `grep`, `read_image`, `web_search` and `web_fetch`. Native `read` and `glob` remain subject to normal permissions.
 
 Start one to twenty native Workers with independent histories. The result contains admission receipts. Each Worker reports when it finishes.
 
@@ -217,7 +219,9 @@ Cancel requests cancellation of that owned native job. `stopping` remains visibl
 
 ## Completion criteria
 
-`completionVerification` defaults to `risk-triggered`. Execution, workspace changes, repeated assignments, Worker failures and explicit review requests trigger independent acceptance. In `on-demand` mode, the Coordinator requests it with `moa_review`. The tool applies to the unfinished human task. Original requirements and explicitly referenced source versions are captured before implementation. Set `true` to check every human task or `false` to disable the capability.
+`completionVerification` defaults to `risk-triggered`. Direct calls to `pwsh`, `bash`, `edit` and `write` trigger independent acceptance even without a workspace change event. Execution assignments, workspace changes, repeated assignments, Worker failures and explicit review requests also trigger acceptance. In `on-demand` mode, the Coordinator requests it with `moa_review`. The tool applies to the unfinished human task. Original requirements and explicitly referenced source versions are captured before implementation. Set `true` to check every human task or `false` to disable the capability.
+
+For tasks with accepted assignments, `moa_read_checklist` includes anonymous receipts captured with the candidate. These identify the Worker number, role, dispatch batch, completion and delivery status where known. They establish participation only. The verifier still checks the actual answer, sources, files and required tests.
 
 With verification available, participants have:
 
@@ -256,6 +260,7 @@ The Remote service/storage/package identifiers retain their historical `projectM
 | `backgroundStrategy` | `llm-judge` | `after-seconds`, `new-message`, or `llm-judge`. |
 | `backgroundAfterSeconds` | `10` | Nonnegative threshold before applying the chosen slow-tool policy; declared backgroundOnMessage bypasses it for eligible input. |
 | `completionVerification` | `risk-triggered` | Automatic acceptance for risky work. Also supports `on-demand`, `true` and `false`. |
+| `thinCoordinator` | `false` | Set to `true` to withhold `coordinatorHeavyTools` from the Coordinator. |
 | `dataDirectory` | `.` | New workspace-root memory layout. Explicit private layouts and already saved paths remain supported. |
 | `coordinatorHiddenTools` | Native delegation/workflow entries | Scoped replaced tool names; global preferences are not rewritten. |
 | `progressTextMaxChars` | `100` | UI/activity preview length; does not clip explicit history or automatic final results. |

@@ -17,3 +17,25 @@ export function observeNativeOutcome(events) {
   }
   return { endReason: end?.data.reason ?? null, lastTurnEndSeq: end?.seq ?? null, terminalCandidate };
 }
+
+/** A native end can also follow a halted review or a tool-only message. */
+export function deliveryGap(events, participants, verification) {
+  const end = events.findLast(e => e.type === 'turn/end');
+  const final = events.findLast(e => e.type === 'assistant/message');
+  if (end?.data.reason.kind !== 'completed') return 'turn-incomplete';
+  if (!final || final.data.interrupted || final.seq >= end.seq || final.data.turn !== end.data.turn ||
+      observeNativeOutcome(events).terminalCandidate.seq === null) return 'missing-final-answer';
+  const reviewed = participants.some(p => p.kind === 'verifier' || p.kind === 'builder');
+  if ((reviewed || verification) && (verification?.phase !== 'passed' || verification.turn !== end.data.turn))
+    return 'review-not-passed';
+  for (const participant of participants) {
+    if (participant.status !== 'idle') return 'active-agent';
+    const jobs = new Set();
+    for (const e of participant.events) {
+      if (e.type === 'job/registered') jobs.add(e.data.jobId);
+      if (e.type === 'job/settled') jobs.delete(e.data.jobId);
+    }
+    if (jobs.size) return 'active-job';
+  }
+  return null;
+}

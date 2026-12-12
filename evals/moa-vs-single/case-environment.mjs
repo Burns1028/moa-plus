@@ -1,3 +1,29 @@
+import { mkdir, mkdtemp, readdir, rename, rmdir, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+// Native workspace-write can allow reads outside the workspace. Keep other
+// arms' scores and working directories out of the project's parent directories.
+export async function stageCase(archive) {
+  await mkdir(archive); // A previous partial run is evidence too.
+  const base = (await stat(tmpdir())).dev === (await stat(archive)).dev
+    ? tmpdir() : dirname(dirname(archive));
+  const root = await mkdtemp(join(base, 'moa-'));
+  const directory = join(root, 'run');
+  await mkdir(directory);
+  return {
+    directory,
+    // Called by the parent after child exit, including forced timeouts.
+    async collect() {
+      for (const name of await readdir(directory)) {
+        await rename(join(directory, name), join(archive, name));
+      }
+      await rmdir(directory);
+      await rmdir(root);
+    },
+  };
+}
+
 /** Only the isolated evaluation child gets this environment. A shell that
  * filters *_KEY_* can otherwise inherit a count and orphaned Git values,
  * breaking even local git status in the temporary fixture repository. */

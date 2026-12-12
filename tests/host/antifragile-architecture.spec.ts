@@ -61,7 +61,7 @@ function registerStubTools(f: Awaited<ReturnType<typeof fixture>>) {
 
 describe("First-principles antifragile MoA+ architecture", () => {
   it("enforces Thin Coordinator capability boundary while giving Workers full role tools", async () => {
-    const f = await fixture();
+    const f = await fixture(undefined, { thinCoordinator: true });
     try {
       registerStubTools(f);
       const { agent } = await f.ctx.agents.create({
@@ -480,6 +480,55 @@ describe("First-principles antifragile MoA+ architecture", () => {
     }
   });
 
+  it.each(["read", "glob", "write", "edit", "pwsh"])(
+    "accounts for direct %s without relying on workspace change events",
+    async (name) => {
+      const f = await fixture(undefined, { completionVerification: "risk-triggered" });
+      try {
+        registerStubTools(f);
+        const { agent } = await f.ctx.agents.create({
+          sessionId: SessionId("direct-" + name),
+          meta: { cwd: f.root },
+          agentOptions: { provider: "test", model: "test" },
+        });
+        await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
+        const scheduled: boolean[] = [];
+        let builds = 0, reviews = 0;
+        f.adapter.handler = (req) => {
+          if (String(req.sessionId).startsWith("moa-builder-")) {
+            builds++;
+            return call("moa_publish_checklist", { rubric: "- Check result [human]", tests_required: false });
+          }
+          if (String(req.sessionId).startsWith("moa-verifier-")) {
+            if (++reviews === 1) return call("moa_read_checklist");
+            if (reviews === 2) return call("moa_read_delivery");
+            return call("moa_submit_review", { status: "Pass", issues: [] });
+          }
+          expect(req.sessionId).toBe(agent.id);
+          const context = req.messages.findLast(m => m.source.kind === "runtime-context");
+          scheduled.push(context?.content.some(b =>
+            b.type === "text" && b.text.includes("Independent verification is already scheduled")) ?? false);
+          return scheduled.length === 1 ? call(name) : response("Result.");
+        };
+        agent.followup(user("Use " + name));
+        await agent.whenIdle();
+        const review = name !== "read" && name !== "glob";
+        const events = agent.session.snapshotEvents();
+        expect(events.some(e => e.type === "tool/result" && !e.data.message.isError)).toBe(true);
+        expect(events.some(e => String(e.type) === "workspace/changes")).toBe(false);
+        expect((await f.ctx.projectMode.snapshot(agent.id))?.verification?.phase)
+          .toBe(review ? "passed" : undefined);
+        agent.followup(user("Thanks"));
+        await agent.whenIdle();
+        expect(scheduled).toEqual([false, review, false]);
+        expect(builds).toBe(review ? 1 : 0);
+        expect(reviews).toBe(review ? 3 : 0);
+      } finally {
+        await f.dispose();
+      }
+    },
+  );
+
   it("triggers blind verification on Executor/multi-worker risk while staying 0-overhead for direct chat and single clean read-only lookups", async () => {
     const f = await fixture(undefined, {
       completionVerification: "risk-triggered",
@@ -496,6 +545,7 @@ describe("First-principles antifragile MoA+ architecture", () => {
       let verifiers = 0;
       let coordStep = 0;
       let verifierStep = 0;
+      let reviewInput = "";
 
       f.adapter.handler = (req) => {
         const id = String(req.sessionId);
@@ -509,7 +559,10 @@ describe("First-principles antifragile MoA+ architecture", () => {
         if (id.startsWith("moa-verifier-")) {
           verifiers++;
           if (++verifierStep === 1) return call("moa_read_checklist");
-          if (verifierStep === 2) return call("moa_read_delivery");
+          if (verifierStep === 2) {
+            reviewInput = JSON.stringify(req.messages.filter(m => m.role === "tool").map(m => m.content));
+            return call("moa_read_delivery");
+          }
           return call("moa_submit_review", { status: "Pass", issues: [] });
         }
         if (id !== agent.id) {
@@ -569,6 +622,10 @@ describe("First-principles antifragile MoA+ architecture", () => {
       await agent.whenIdle();
       expect(builders).toBe(1);
       expect(verifiers).toBeGreaterThanOrEqual(3);
+      expect(reviewInput).toContain("Host assignment receipts");
+      expect(reviewInput).toContain("Executor");
+      expect(reviewInput).toContain("consumed");
+      expect(reviewInput).not.toMatch(/Investigator|Verified finding from worker|Implement real change/);
       expect((await f.ctx.projectMode.snapshot(agent.id))?.verification).toMatchObject({
         phase: "passed",
       });

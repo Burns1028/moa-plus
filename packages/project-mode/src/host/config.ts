@@ -38,7 +38,7 @@ export const Config: z<Config> = z.object({
     .union([z.const("risk-triggered"), z.const("on-demand"), z.boolean()])
     .default("risk-triggered"),
   dataDirectory: z.string().default("."),
-  thinCoordinator: z.boolean().default(true),
+  thinCoordinator: z.boolean().default(false),
   coordinatorHeavyTools: z
     .array(z.string())
     .default([

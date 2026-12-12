@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { observeNativeOutcome } from './outcome-observation.mjs';
+import { deliveryGap, observeNativeOutcome } from './outcome-observation.mjs';
 
 const event = (type, seq, data = {}) => ({ type, seq, time: seq, data });
 const assistant = (seq, text, extra = []) => event('assistant/message', seq, {
@@ -10,6 +10,27 @@ const start = event('turn/start', 0, { turn: 1 });
 const step = event('step/start', 1, { turn: 1, step: 1 });
 const finish = event('step/end', 3, { turn: 1, step: 1 });
 const tool = { type: 'tool-call', id: 'call-1', name: 'read', arguments: '{}' };
+
+test('delivery requires terminal text and the current review, even if the native turn completed', () => {
+  const end = event('turn/end', 4, { turn: 1, reason: { kind: 'completed' } });
+  const events = [start, step, assistant(2, 'done'), finish, end];
+  const verifier = { kind: 'verifier', status: 'idle', events: [] };
+  assert.equal(deliveryGap(events, []), null);
+  assert.equal(deliveryGap([start, step, assistant(2, 'checking', [tool]), finish, end], []), 'missing-final-answer');
+  for (const review of [undefined, { turn: 1, phase: 'halted' }, { turn: 0, phase: 'passed' }])
+    assert.equal(deliveryGap(events, [verifier], review), 'review-not-passed');
+  assert.equal(deliveryGap(events, [verifier], { turn: 1, phase: 'passed' }), null);
+});
+
+test('work left running in another session prevents delivery', () => {
+  const events = [start, step, assistant(2, 'done'), finish, event('turn/end', 4, { turn: 1, reason: { kind: 'completed' } })];
+  const worker = { kind: 'worker', status: 'running', events: [event('job/registered', 1, { jobId: 'a' })] };
+  assert.equal(deliveryGap(events, [worker]), 'active-agent');
+  worker.status = 'idle';
+  assert.equal(deliveryGap(events, [worker]), 'active-job');
+  worker.events.push(event('job/settled', 2, { jobId: 'a' }));
+  assert.equal(deliveryGap(events, [worker]), null);
+});
 
 test('final text survives ordinary step/end and records the actual last turn/end', () => {
   const result = observeNativeOutcome([start, step, assistant(2, 'done'), finish, event('turn/end', 4, { turn: 1, reason: { kind: 'completed' } })]);

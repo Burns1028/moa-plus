@@ -18,7 +18,7 @@ MoA+ 以 DeepSeek Harness 插件的形式，复用原生运行体、会话、工
 
 Coordinator 与 Worker 使用同一套原生 Agent Loop。区别在于身份、工具和继承权限。身份写入对话历史：moa_dispatch 放在初始任务之前，moa_branch 放在继承历史之后，说明实际 ID、目录与隔离方式、`reportTo` 和汇报要求，不为每个 Worker 改写 System Prompt。
 
-Coordinator 是面向用户的**薄协调器（Thin Coordinator）与认知控制面**，负责意图主权、任务拆解、证据裁判、风险控制和最终交付。默认开启 `thinCoordinator: true` 时，重型与高熵执行工具（`pwsh`、`bash`、`edit`、`write`、`grep`、`read_image`、`web_search`、`web_fetch`）从 Coordinator 物理剥离，主上下文保持干净；纯聊天或简单概念答复仍可直接 1 步零开销完成，凡涉真实探测、执行或复杂综合均通过 `moa_dispatch` 委派给 Worker。
+Coordinator 在 DSH 原生权限范围内负责答复、分工和交付。默认允许主助手直接处理单项交付，让共享同一批输入的工作由一个人负责。可独立处理的任务仍可并行派发。设置 `thinCoordinator: true` 后，命令执行、文件修改和大范围检索由 Worker 负责。
 
 Worker 在独立上下文中承担具体职责，采用四个正交专家角色：`Investigator`（读/查/搜/诊断取证，禁止改文件）、`Executor`（全量原生执行、修改、构建与测试）、`Critic`（独立盲审与可复现核查，禁止改产物）、`Researcher`（联网与文档检索）；同时在运行时保持对旧角色名（`Explorer`/`Planner`/`Deep Research`/`General-purpose`）的兼容。每条工作线只有一名负责人；`workspace` 默认为 `auto`（只读角色、单个写入者和非 Git 目录使用 `shared`，Git 仓库中有多个并发写入者时自动使用独立 worktree）；支持按 Worker 传入 `evidence_required`、`constraints`、`effort`（通过原生 `agent.model.select()` 路由）与可选 `model`。独立审阅与盲审只接收原始需求与一手产物引用，不传递作者内部推理。默认不开放下级派生；需要多层团队时明确启用 `nested`。创建者、`moa_branch` 的历史来源和最终汇报对象是三个不同的事实。
 
@@ -78,7 +78,9 @@ Coordinator 与 Workers 共同维护工作区共享的 `context/`。需要共享
 
 慢工具超过阈值后，可按 AfterSeconds、NewMessage 或轻量 LLM Judge 策略转后台。没有新消息的 AfterSeconds 在当前 turn 内继续思考；消息驱动的转后台写入 Tool Message 占位、结束原 turn，再由新消息开启下一轮。真实结果随后回流，Agent 可以查询、取消，并在空闲时被唤醒。
 
-默认验收策略为 `completionVerification: "risk-triggered"`：纯聊天与单次干净的只读查询零开销直接结束，不创建任何验收助手；一旦本任务调用了 `Executor`、产生工作区变更、协调了多个 Worker、经历了 Worker 异常重试，或主 Agent 显式调用 `moa_review`，Host 会在结束前自动运行隐藏的 Rubric Builder 与独立盲审 Outcome Verifier。原始人类需求和规格快照仍在实现前保留；Builder 只看原始需求与规格快照，使用模型支持的最低推理档位提取标准；Verifier 读当前会话的 `rubrics.md` 并通过原生工具核查实际产物与目标一致性。未通过、缺证据或违背负向约束会触发继续工作。任务完成后解除绑定，下一任务重新按需/按风险判断；Worker 自己的承诺不会递归启动验收助手。
+默认验收策略是 `completionVerification: "risk-triggered"`。普通对话和单次成功的只读查询可直接结束。主助手调用 `pwsh`、`bash`、`edit` 或 `write` 时，即使没有收到工作区变更事件，也会触发独立验收。其他触发条件包括工作区变更、委派执行、多次派工、子助手失败和显式请求 `moa_review`。
+
+验收清单只依据原始需求和规格快照生成。针对本次任务已受理的派工，验收助手还会收到匿名的角色、派工批次、完成和收件状态，用于核对分工。回执不含会话正文，也不能证明交付物正确。验收助手须核对最终答复、实际产物和必要测试。发现缺口后交回主助手继续处理。下一次任务重新判断是否需要验收。
 
 Verifier 通过私有的 `moa_submit_review` 工具提交本次判词，直接结束原生审查轮次。提交不算取证，也不能代替必需的成功测试；旧的合法 JSON 判词格式继续兼容。判词与当前候选绑定，中断或下一次审查不会复用旧的 Pass。Coordinator 会收到与实际配置一致的自动验收说明，知道 `rubrics.md` 由宿主管理、最终验收如何运行；关闭配置时则明确说明未启用，不给 Worker 注入这项 Coordinator 专属保证。
 
