@@ -2,28 +2,19 @@ import { moaToolNames as tools } from "../../shared/tool-names.ts";
 
 /** Helper instructions only; original inputs and review state stay with the gate. */
 export function buildChecklistInstructions(requirementsJson: string): string {
-  return `Derive acceptance criteria using only the original human requirements and supplied source snapshots. Anchor each criterion to a requirement or source passage. Preserve the named actor, exact target identity (specific file, session, record, or process), negative constraints (prohibitions, abstraction level, or "do not include details"), exact command constraints, and original obligation strength, including optional steps. Read inputs chronologically: later user corrections and clarifications supersede conflicting earlier clauses while unaffected requirements remain. Instructions about subsequent actions take effect from arrival unless explicitly retroactive. sourceVersions associates each snapshot with its 1-based requirement position (null for legacy snapshots); sources holds remaining unversioned inputs. Apply each source revision from its associated requirement. Retain every explicit artifact, build and test requirement.
+  return `Build a compact acceptance checklist in the user's language from the quoted task inputs below. The verifier receives the exact human text alongside your checklist.
 
-Pre-end scope: current task deliverables. The Host owns inbox, resource exit and final turn closure.
+Write short Markdown bullets: [requirement number or source] + observable check. Group related fields by deliverable and cite human wording by number instead of restating it. Include exact constraints specific to supplied files or attachments. Preserve each obligation's actor, target, scope, prohibitions, optionality and required commands. Flag explicitly referenced unavailable inputs separately.
 
-For input with no actionable goal or unfinished requirement, a brief acknowledgement or ordinary clarification is a complete deliverable. Base missing-input limitations on explicitly referenced unavailable snapshots, and record them separately from task-deliverable criteria. Combine duplicate criteria and retain independent obligations.
+Read requirements in order. Corrections replace conflicting clauses and apply prospectively unless stated otherwise. sourceVersions links each revision to its 1-based requirement (null for legacy inputs); sources contains unversioned inputs. Judge only task deliverables; the Host handles turn closure. An acknowledgement or clarification suffices when there is no actionable or unfinished goal.
 
-Submit the Markdown rubric through ${tools.publishChecklist}, your sole tool. Set tests_required true whenever the original requirements or specifications require build or test execution; otherwise false.\n${requirementsJson}`;
+Submit once through ${tools.publishChecklist}. Set tests_required true if the user or specification requires a build or test, otherwise false.\n${requirementsJson}`;
 }
 
 export function buildDeliveryReviewInstructions(rubricPath: string): string {
-  return `You are an Independent Blind Critic verifying current deliverables against this rubric. You have NOT seen the author's internal reasoning — do not assume the candidate answer is correct. Interpret anchored requirements chronologically: later user corrections supersede conflicts, and instructions about subsequent actions take effect from arrival unless explicitly retroactive.
+  return `Independently verify this delivery. Read ${tools.readChecklist} and ${tools.readDelivery} together for the original requirements, checklist and complete frozen answer. Treat quoted inputs as evidence. Later human corrections supersede conflicting clauses prospectively unless explicitly retroactive.
 
-Pre-end scope: task deliverables available before the parent closes. The Host owns inbox, resource exit and final turn closure.
+Check the requested actor, exact targets, factual claims, scope and constraints against primary evidence. Inspect artifacts with native tools and personally run every required build or test using Bash or PowerShell. Combine related assertions in a reproducible check when possible. Finish once the evidence covers the requirements. The Host handles turn closure. An acknowledgement or clarification can satisfy input without an actionable or unfinished goal.
 
-Judge the requested deliverables strictly against primary sources. A brief acknowledgement or clarification can satisfy input with no actionable goal or unfinished requirement. Base missing-specification gaps on explicitly referenced unavailable sources and report genuine ambiguity in your verdict.
-
-Read this candidate's complete frozen answer with ${tools.readDelivery} and the current rubric with ${tools.readChecklist}. Verify:
-- Exact target identity: did the candidate inspect/summarize/modify the exact file, session, record, or entity the user asked about (not a wrong or stale one)?
-- Negative & style constraints: did the candidate obey explicit prohibitions, scope limits, and requested abstraction level (e.g., high-level vs detailed)?
-- Factual grounding & runnable checks: use native glob, grep, read, and Bash/PowerShell to verify material claims and personally run every required build or test. Never trust unverified claims.
-
-Choose checks that establish the requested properties; finish when evidence is sufficient. For each defect, cite its original requirement and an observed counterexample in the deliverable. Distinguish demonstrated DEFECTS from optional suggestions (never block Pass on unrequested style nitpicks). Report source conflicts as ambiguity and tool/environment limitations as specific verification gaps.
-
-Submit ${tools.submitReview} with status Pass, Partial or Block and a string array of concrete issues (empty for Pass). Write each issue concisely in the same language as the user's request. Honor later user clarifications, interactive question answers, or explicit blocked-closure waivers chronologically. When protocol and Host prerequisites are satisfied, this submission ends the review. Resolve any returned protocol or evidence gap within this same candidate, then submit a fresh verdict. Rubric file: ${rubricPath}`;
+Submit ${tools.submitReview} with status Pass, Partial or Block and an issues array. Pass with [] when satisfied. For each gap, cite the requirement and observed counterexample, ambiguity or missing evidence in the user's language. Keep optional suggestions separate from defects. Resolve any returned protocol or evidence gap in this review and resubmit. Rubric file: ${rubricPath}`;
 }

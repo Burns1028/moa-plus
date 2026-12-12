@@ -105,6 +105,14 @@ function referencedDirectories(body: string): string[] {
   }
   return [...new Set(dirs)];
 }
+/** A resumed task or an interactive clarification needs an explicit assignment. */
+export function needsTaskContext(record: RecordState, agent: Agent, turn: number): boolean {
+  const input = inputSchema.safeParse(record.operations[sourceKey]);
+  if (input.success && !input.data.finished &&
+      ((input.data.startTurn ?? input.data.turn) !== turn || input.data.requirements.length > 1)) return true;
+  return collectAnsweredQuestions(agent, turn, new Set()).length > 0;
+}
+
 /** Capture completed native ask_user_question / ask_user answers as chronological human requirements. */
 function collectAnsweredQuestions(
   agent: Agent,
@@ -441,7 +449,7 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
             name: tools.publishChecklist,
             description: "Submit the acceptance rubric derived from the supplied original requirements and source snapshots, completing rubric building.",
             parameters: {
-              rubric: { type: "string", required: true, description: "Markdown acceptance criteria with original requirement/source anchors" },
+              rubric: { type: "string", required: true, description: "Short Markdown checks in the user's language, anchored to requirement numbers or sources" },
               tests_required: { type: "boolean", required: true, description: "True whenever the original requirements or specifications require build or test execution" },
             },
             output,
@@ -471,7 +479,15 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
             current.verdict = undefined;
             agent.steer(msg(problem));
           });
-          ctx.tools.register(defineTool({ name: tools.readChecklist, description: "Read this task's independently authored rubric from disk. A superseded rubric requires fresh verification.", parameters: {}, output, execute: async (_args, exec) => read(exec.signal) }));
+          ctx.tools.register(defineTool({
+            name: tools.readChecklist,
+            description: "Read the current rubric from disk and this task's chronological human requirements.",
+            parameters: {}, output,
+            async execute(_args, exec) {
+              const current = await read(exec.signal);
+              return `${current}\n\nOriginal human requirements (quoted, 1-based order):\n${JSON.stringify(input.requirements)}`;
+            },
+          }));
           ctx.tools.register(defineTool({ name: tools.readDelivery, description: "Read this review attempt's complete frozen final answer, including an empty answer. Inspect file or test claims through native artifact or execution tools.", parameters: {}, output, execute: async () => {
             if (!candidate) throw new Error("No active candidate review");
             candidate.signal.throwIfAborted();

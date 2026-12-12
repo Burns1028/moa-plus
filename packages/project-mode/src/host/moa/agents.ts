@@ -1,5 +1,6 @@
 import type {} from "@deepseek-ai/dsh-user-approval";
 import { withManagedAgent } from "./residency.ts";
+import { needsTaskContext } from "./completion.ts";
 import { randomUUID } from "node:crypto";
 import { observeForTurn } from "../native.ts";
 import {
@@ -197,10 +198,11 @@ export class MoAAgents {
   /** Forward one self-contained human request, never runtime context, previous
    * turns, attachment placeholders or an arbitrary subset of corrections. */
   currentAssignment(agent: Agent, name: string): WorkAssignment {
-    this.host.requireCoordinator(agent);
+    const record = this.host.requireCoordinator(agent);
     const events = agent.session.snapshotEvents();
     const start = events.findLastIndex((e) => e.type === "turn/start" || e.type === "turn/end");
-    const input = start >= 0 && events[start]?.type === "turn/start"
+    const boundary = events[start];
+    const input = boundary?.type === "turn/start" && !needsTaskContext(record, agent, boundary.data.turn)
       ? events.slice(start + 1).filter((e): e is SessionEvent<"user/message"> =>
           e.type === "user/message" && e.surfaceOp === "append" && e.data.source.kind === "user")
       : [];

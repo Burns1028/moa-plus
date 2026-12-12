@@ -169,11 +169,11 @@ export function createWorkDispatcher(agents: MoAAgents, verification: Completion
     parameters: {
       owner: {
         type: "string",
-        description: "Coordinator only. Name one Executor to receive this turn's single human text verbatim, inspect the inputs, execute and check the result.",
+        description: "Coordinator only. Use alone to name one Executor receiving this turn's single human text verbatim for discovery, execution and checks.",
       },
       tasks: {
         type: "array",
-        description: "Explicit assignments for independent workstreams, attachments, prior context or a specific role.",
+        description: "Alternative to owner. Explicit assignments for independent workstreams, attachments, prior context or a specific role.",
         items: {
           type: "object",
           properties: {

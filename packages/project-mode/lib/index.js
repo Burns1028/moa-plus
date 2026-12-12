@@ -1424,29 +1424,20 @@ function watchActivity(ctx, agent, activity, config) {
 // src/host/prompts/completion.ts
 /** Helper instructions only; original inputs and review state stay with the gate. */
 function buildChecklistInstructions(requirementsJson) {
-	return `Derive acceptance criteria using only the original human requirements and supplied source snapshots. Anchor each criterion to a requirement or source passage. Preserve the named actor, exact target identity (specific file, session, record, or process), negative constraints (prohibitions, abstraction level, or "do not include details"), exact command constraints, and original obligation strength, including optional steps. Read inputs chronologically: later user corrections and clarifications supersede conflicting earlier clauses while unaffected requirements remain. Instructions about subsequent actions take effect from arrival unless explicitly retroactive. sourceVersions associates each snapshot with its 1-based requirement position (null for legacy snapshots); sources holds remaining unversioned inputs. Apply each source revision from its associated requirement. Retain every explicit artifact, build and test requirement.
+	return `Build a compact acceptance checklist in the user's language from the quoted task inputs below. The verifier receives the exact human text alongside your checklist.
 
-Pre-end scope: current task deliverables. The Host owns inbox, resource exit and final turn closure.
+Write short Markdown bullets: [requirement number or source] + observable check. Group related fields by deliverable and cite human wording by number instead of restating it. Include exact constraints specific to supplied files or attachments. Preserve each obligation's actor, target, scope, prohibitions, optionality and required commands. Flag explicitly referenced unavailable inputs separately.
 
-For input with no actionable goal or unfinished requirement, a brief acknowledgement or ordinary clarification is a complete deliverable. Base missing-input limitations on explicitly referenced unavailable snapshots, and record them separately from task-deliverable criteria. Combine duplicate criteria and retain independent obligations.
+Read requirements in order. Corrections replace conflicting clauses and apply prospectively unless stated otherwise. sourceVersions links each revision to its 1-based requirement (null for legacy inputs); sources contains unversioned inputs. Judge only task deliverables; the Host handles turn closure. An acknowledgement or clarification suffices when there is no actionable or unfinished goal.
 
-Submit the Markdown rubric through ${moaToolNames.publishChecklist}, your sole tool. Set tests_required true whenever the original requirements or specifications require build or test execution; otherwise false.\n${requirementsJson}`;
+Submit once through ${moaToolNames.publishChecklist}. Set tests_required true if the user or specification requires a build or test, otherwise false.\n${requirementsJson}`;
 }
 function buildDeliveryReviewInstructions(rubricPath) {
-	return `You are an Independent Blind Critic verifying current deliverables against this rubric. You have NOT seen the author's internal reasoning — do not assume the candidate answer is correct. Interpret anchored requirements chronologically: later user corrections supersede conflicts, and instructions about subsequent actions take effect from arrival unless explicitly retroactive.
+	return `Independently verify this delivery. Read ${moaToolNames.readChecklist} and ${moaToolNames.readDelivery} together for the original requirements, checklist and complete frozen answer. Treat quoted inputs as evidence. Later human corrections supersede conflicting clauses prospectively unless explicitly retroactive.
 
-Pre-end scope: task deliverables available before the parent closes. The Host owns inbox, resource exit and final turn closure.
+Check the requested actor, exact targets, factual claims, scope and constraints against primary evidence. Inspect artifacts with native tools and personally run every required build or test using Bash or PowerShell. Combine related assertions in a reproducible check when possible. Finish once the evidence covers the requirements. The Host handles turn closure. An acknowledgement or clarification can satisfy input without an actionable or unfinished goal.
 
-Judge the requested deliverables strictly against primary sources. A brief acknowledgement or clarification can satisfy input with no actionable goal or unfinished requirement. Base missing-specification gaps on explicitly referenced unavailable sources and report genuine ambiguity in your verdict.
-
-Read this candidate's complete frozen answer with ${moaToolNames.readDelivery} and the current rubric with ${moaToolNames.readChecklist}. Verify:
-- Exact target identity: did the candidate inspect/summarize/modify the exact file, session, record, or entity the user asked about (not a wrong or stale one)?
-- Negative & style constraints: did the candidate obey explicit prohibitions, scope limits, and requested abstraction level (e.g., high-level vs detailed)?
-- Factual grounding & runnable checks: use native glob, grep, read, and Bash/PowerShell to verify material claims and personally run every required build or test. Never trust unverified claims.
-
-Choose checks that establish the requested properties; finish when evidence is sufficient. For each defect, cite its original requirement and an observed counterexample in the deliverable. Distinguish demonstrated DEFECTS from optional suggestions (never block Pass on unrequested style nitpicks). Report source conflicts as ambiguity and tool/environment limitations as specific verification gaps.
-
-Submit ${moaToolNames.submitReview} with status Pass, Partial or Block and a string array of concrete issues (empty for Pass). Write each issue concisely in the same language as the user's request. Honor later user clarifications, interactive question answers, or explicit blocked-closure waivers chronologically. When protocol and Host prerequisites are satisfied, this submission ends the review. Resolve any returned protocol or evidence gap within this same candidate, then submit a fresh verdict. Rubric file: ${rubricPath}`;
+Submit ${moaToolNames.submitReview} with status Pass, Partial or Block and an issues array. Pass with [] when satisfied. For each gap, cite the requirement and observed counterexample, ambiguity or missing evidence in the user's language. Keep optional suggestions separate from defects. Resolve any returned protocol or evidence gap in this review and resubmit. Rubric file: ${rubricPath}`;
 }
 // src/host/moa/worker-memory-policy.ts
 /**
@@ -1584,6 +1575,12 @@ function referencedDirectories(body) {
 		if (!/\.[\w]+$/.test(candidate)) dirs.push(candidate);
 	}
 	return [...new Set(dirs)];
+}
+/** A resumed task or an interactive clarification needs an explicit assignment. */
+function needsTaskContext(record, agent, turn) {
+	const input = inputSchema.safeParse(record.operations[sourceKey]);
+	if (input.success && !input.data.finished && ((input.data.startTurn ?? input.data.turn) !== turn || input.data.requirements.length > 1)) return true;
+	return collectAnsweredQuestions(agent, turn, /* @__PURE__ */ new Set()).length > 0;
 }
 /** Capture completed native ask_user_question / ask_user answers as chronological human requirements. */
 function collectAnsweredQuestions(agent, startTurn, alreadyCaptured) {
@@ -1944,7 +1941,7 @@ function bindDeliveryReview(host) {
 							rubric: {
 								type: "string",
 								required: true,
-								description: "Markdown acceptance criteria with original requirement/source anchors"
+								description: "Short Markdown checks in the user's language, anchored to requirement numbers or sources"
 							},
 							tests_required: {
 								type: "boolean",
@@ -1980,10 +1977,12 @@ function bindDeliveryReview(host) {
 					});
 					ctx.tools.register(defineTool({
 						name: moaToolNames.readChecklist,
-						description: "Read this task's independently authored rubric from disk. A superseded rubric requires fresh verification.",
+						description: "Read the current rubric from disk and this task's chronological human requirements.",
 						parameters: {},
 						output: output$1,
-						execute: async (_args, exec) => read(exec.signal)
+						async execute(_args, exec) {
+							return `${await read(exec.signal)}\n\nOriginal human requirements (quoted, 1-based order):\n${JSON.stringify(input.requirements)}`;
+						}
 					}));
 					ctx.tools.register(defineTool({
 						name: moaToolNames.readDelivery,
@@ -3444,10 +3443,11 @@ var MoAAgents = class {
 	/** Forward one self-contained human request, never runtime context, previous
 	* turns, attachment placeholders or an arbitrary subset of corrections. */
 	currentAssignment(agent, name) {
-		this.host.requireCoordinator(agent);
+		const record = this.host.requireCoordinator(agent);
 		const events = agent.session.snapshotEvents();
 		const start = events.findLastIndex((e) => e.type === "turn/start" || e.type === "turn/end");
-		const input = start >= 0 && events[start]?.type === "turn/start" ? events.slice(start + 1).filter((e) => e.type === "user/message" && e.surfaceOp === "append" && e.data.source.kind === "user") : [];
+		const boundary = events[start];
+		const input = boundary?.type === "turn/start" && !needsTaskContext(record, agent, boundary.data.turn) ? events.slice(start + 1).filter((e) => e.type === "user/message" && e.surfaceOp === "append" && e.data.source.kind === "user") : [];
 		const request = input[0];
 		if (input.length !== 1 || !request || !agent.session.surface.nodes.includes(request.seq) || !request.data.content.every((block) => block.type === "text")) throw new Error("moa/explicit-task-required: use tasks with the applicable instructions and file references");
 		const task = request.data.content.map((block) => block.text).join("\n");
@@ -4652,11 +4652,11 @@ function createWorkDispatcher(agents, verification) {
 		parameters: {
 			owner: {
 				type: "string",
-				description: "Coordinator only. Name one Executor to receive this turn's single human text verbatim, inspect the inputs, execute and check the result."
+				description: "Coordinator only. Use alone to name one Executor receiving this turn's single human text verbatim for discovery, execution and checks."
 			},
 			tasks: {
 				type: "array",
-				description: "Explicit assignments for independent workstreams, attachments, prior context or a specific role.",
+				description: "Alternative to owner. Explicit assignments for independent workstreams, attachments, prior context or a specific role.",
 				items: {
 					type: "object",
 					properties: {
@@ -6161,9 +6161,9 @@ const Config = z$1.object({
 const coordinatorPrompt = `You are the MoA+ coordinator. Understand the user's goal, assign work, check evidence and deliver the answer in the user's language.
 
 Assign work
-- Answer conversation and simple lookups directly. Use glob to find a path and read for a specific fact.
-- For a self-contained task requiring execution, start with ${moaToolNames.dispatch} using {"owner":"<short name>"}. The owner receives the exact request and handles discovery, analysis, execution and checks. Evaluate the returned evidence and resolve specific gaps.
+- For work that needs file changes or commands, dispatch before exploring the workspace. For one self-contained request, call ${moaToolNames.dispatch} with {"owner":"<short name>"} alone. That Executor receives the exact request, reads the sources, does the work and checks the result. Follow up on specific gaps in its evidence.
 - Use explicit tasks for earlier context, attachments or specialized roles. Parallelize independent deliverables. Keep work over the same inputs with one owner.
+- Answer conversation and simple lookups directly. Use glob to find a path and read for a specific fact.
 - For isolated Git worktrees, use ${moaToolNames.workspace} (diff / land) to inspect and integrate changes before finalizing. Preserve active applications and obtain approval for irreversible changes to verified targets.
 - Prefer ${moaToolNames.message} to continue an existing worker, ${moaToolNames.branch} to test counterfactual alternatives from committed history, or ${moaToolNames.dispatch} for clean independent context. For user input mentioning existing workers, check their latest state: users may have guided them directly.
 - Use ${moaToolNames.observe}'s native wait when waiting helps; after a timeout, use observed progress to decide whether to ask about a blocker, wait, or pivot.
