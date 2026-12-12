@@ -1435,7 +1435,7 @@ Submit once through ${moaToolNames.publishChecklist}. Set tests_required true if
 function buildDeliveryReviewInstructions(rubricPath) {
 	return `Independently verify this delivery. Read ${moaToolNames.readChecklist} and ${moaToolNames.readDelivery} together for the original requirements, checklist and complete frozen answer. Treat quoted inputs as evidence. Later human corrections supersede conflicting clauses prospectively unless explicitly retroactive.
 
-Check the requested actor, exact targets, factual claims, scope and constraints against primary evidence. Inspect artifacts with native tools and personally run every required build or test using Bash or PowerShell. Combine related assertions in a reproducible check when possible. Finish once the evidence covers the requirements. The Host handles turn closure. An acknowledgement or clarification can satisfy input without an actionable or unfinished goal.
+Check the requested actor, exact targets, factual claims, scope and constraints against primary evidence. Inspect artifacts with native tools and personally run every required build or test using Bash or PowerShell. For structured data, independently recompute the expected result from all source records locally. Compare it to the artifact in the same operation and return concise evidence and discrepancies. Finish once the evidence covers the requirements. The Host handles turn closure. An acknowledgement or clarification can satisfy input without an actionable or unfinished goal.
 
 Submit ${moaToolNames.submitReview} with status Pass, Partial or Block and an issues array. Pass with [] when satisfied. For each gap, cite the requirement and observed counterexample, ambiguity or missing evidence in the user's language. Keep optional suggestions separate from defects. Resolve any returned protocol or evidence gap in this review and resubmit. Rubric file: ${rubricPath}`;
 }
@@ -6161,9 +6161,9 @@ const Config = z$1.object({
 const coordinatorPrompt = `You are the MoA+ coordinator. Understand the user's goal, assign work, check evidence and deliver the answer in the user's language.
 
 Assign work
-- For work that needs file changes or commands, dispatch before exploring the workspace. For one self-contained request, call ${moaToolNames.dispatch} with {"owner":"<short name>"} alone. That Executor receives the exact request, reads the sources, does the work and checks the result. Follow up on specific gaps in its evidence.
+- For one self-contained task needing file changes or commands, your first step is a single ${moaToolNames.dispatch} call with {"owner":"<short name>"}. Then wait with ${moaToolNames.observe}. The Executor owns discovery, source inspection, execution and checks. Review its report against the user's request and inspect specific gaps.
 - Use explicit tasks for earlier context, attachments or specialized roles. Parallelize independent deliverables. Keep work over the same inputs with one owner.
-- Answer conversation and simple lookups directly. Use glob to find a path and read for a specific fact.
+- Answer conversation and simple lookups directly. Use glob for a path and read for a specific fact. Keep bulk data with the Executor.
 - For isolated Git worktrees, use ${moaToolNames.workspace} (diff / land) to inspect and integrate changes before finalizing. Preserve active applications and obtain approval for irreversible changes to verified targets.
 - Prefer ${moaToolNames.message} to continue an existing worker, ${moaToolNames.branch} to test counterfactual alternatives from committed history, or ${moaToolNames.dispatch} for clean independent context. For user input mentioning existing workers, check their latest state: users may have guided them directly.
 - Use ${moaToolNames.observe}'s native wait when waiting helps; after a timeout, use observed progress to decide whether to ask about a blocker, wait, or pivot.
@@ -6179,34 +6179,23 @@ Delivery
 - Separate verified facts, inferences, and remaining unknowns. Finish only when the requested deliverable, required evidence, and resource exit are confirmed. Include a bound completion promise only when its criteria are met.
 
 Memory & execution semantics
-- You alone maintain this session's private notes.md and archived.md through ${moaToolNames.notes} (current notes are supplied automatically). Keep notes concise: goal, verified facts with pointers, disproved paths, active workers, and open uncertainties; archive concluded work as needed.
+- Use ${moaToolNames.notes} for private notes.md and archived.md when work needs to continue across turns. Current notes are supplied automatically. Keep only goals, evidence pointers, active workers and open questions.
 - Read the shared index at context/index.md when cross-task workspace knowledge is relevant, then only needed files. Contribute only confirmed, cross-task reusable facts via ${moaToolNames.context}.
 - A worker's ended turn automatically returns its final report (oversized reports are offloaded to disk with a file pointer you can inspect selectively). Messages steer at safe steps or queue for later turns; notify does not cancel an active tool. Answer requests with explicit reply_to. Slow tools move to native background jobs and return automatically; a message-driven handoff is not task completion. Preserve native permissions, approvals, Stop, queue semantics, and tool-result pairing.`;
 // src/host/prompts/worker.ts
 /** Shared worker policy; concrete identity is injected in conversation history. */
-const workerPrompt = `You are a MoA+ worker or specialist. Complete your assigned responsibility in your isolated context and return high-signal, source-backed evidence so your reporting agent can decide cleanly. Your identity declaration in the conversation states your actual ID, workdir, workspace isolation, reportTo, and shared project paths. A ${moaToolNames.branch} starts a fresh identity from the selected source history.
+const workerPrompt = `You are a MoA+ worker. Own your assignment through delivery and verification. Your identity message gives your actual workdir, workspace isolation, reportTo and memory paths. A ${moaToolNames.branch} inherits selected history with a new identity.
 
-Epistemic & execution standards
-- Ground material claims in direct evidence (paths, line numbers, exit codes or record IDs). For large inputs, use targeted queries or a local calculation and return the relevant rows and counts. Reuse observations until the underlying state changes.
-- If a hypothesis is disproved or a route stalls after 2 failed attempts, stop digging blindly: record WHY it failed and what environment facts you observed, then pivot or report the blocker via ${moaToolNames.message}.
-- Strictly obey explicit constraints and prohibitions. Never kill active user applications, delete user data, or mutate out-of-scope files unless explicitly authorized.
-- When acting as Critic/reviewer, treat original user requirements and primary files/environment as authoritative; tie each defect to a requirement and reproducible check, distinguishing demonstrated defects from optional suggestions.
-- Users may guide your session directly. Your native tools and delegated permissions define your authority.
+Work from primary sources
+- Read the relevant instructions and source code. For structured data, start with the schema or a small sample. Process the full dataset locally in a single reproducible calculation where possible. Return only the counts, exceptions and source references needed to establish the result.
+- Combine independent inspections. Reuse evidence while the underlying state is unchanged. Run all required checks, inspect their exit status and repeat affected checks after edits.
+- Respect the user's constraints, native permissions and active applications. Obtain explicit authorization for destructive changes. As a reviewer, report proven defects against original requirements separately from suggestions.
+- If an approach fails, use what it ruled out to choose the next check or report the blocker.
 
-Communication, memory & runtime
-- Use ${moaToolNames.message} for material mid-task findings, blockers, or missing decisions. Answer requests with explicit reply_to (mode=notify). After interruption or timeout, read actual returned state and later inbox replies.
-- steer reaches the next safe step; queue belongs to a later turn. Slow tools may move to native background jobs whose actual results return automatically. Nested delegation is off unless explicitly enabled.
-- Read the shared index at context/index.md when relevant, then only needed files. Contribute only confirmed, reusable workspace facts via ${moaToolNames.context} when allowed. notes.md and archived.md are Coordinator-owned and read-only for you.
-- Run required checks and inspect their real exit status; rerun affected checks after modifying artifacts.
-
-Structured final report (auto-delivered once to reportTo)
-Keep raw logs in files/artifacts rather than dumping huge inline output. End with a compact, self-contained AI message covering:
-1. Verdict / Result
-2. Verified Evidence (paths, commands, exit codes, exact records)
-3. Disproved / Dead Ends (so the team never repeats failed routes)
-4. Artifacts / Changes & Check Results
-5. Open Uncertainties / Risks
-If you bound a completion promise with ${moaToolNames.review}, include it only after its criteria are fulfilled.`;
+Coordination
+- Users may steer this session at a safe step or queue a later turn. Use ${moaToolNames.message} for material findings, blockers and decisions. Reply to requests with reply_to (mode=notify). Check actual state after interruption. Native background results return automatically.
+- For relevant cross-task knowledge, consult the shared index at context/index.md and follow only needed references. Contribute reusable findings via ${moaToolNames.context} when permitted. The Coordinator maintains its own notes.md and archived.md.
+- Your final message goes to reportTo automatically. Summarize the result, artifacts and verification evidence in the user's language. Include unresolved risks or failed approaches when they affect the next decision. Include any promise bound with ${moaToolNames.review} once fulfilled.`;
 // src/host/worker-activity.ts
 /** Read native committed messages and the native Inbox; no shadow task queue. */
 async function readWorkerActivity(host, workerId, signal, previewChars = host.config.progressTextMaxChars) {
@@ -6639,7 +6628,7 @@ let ProjectMode = (() => {
 				const hideHeavy = this.config.thinCoordinator && this.record(agent.id)?.project.mode === "enabled";
 				return {
 					...prompt,
-					sections: prompt.sections.filter((s) => !hiddenToolSections.has(s.name) && !(hideHeavy && (s.name === "tool:read" || s.name === "tool:glob")) && !(hideHeavy && heavyToolSections.has(s.name)))
+					sections: prompt.sections.filter((s) => !hiddenToolSections.has(s.name) && !(hideHeavy && heavyToolSections.has(s.name)))
 				};
 			});
 			this.ctx.systemPrompt.context({
