@@ -1,3 +1,3 @@
 /** Keep data analysis reproducible across Windows shell versions. */
-export const structuredEvidence = "For structured data, read the specification, then process the records directly in one inline shell script. Keep the records on disk and print just the evidence and discrepancies." +
-  (process.platform === "win32" ? " Prefer Node.js when available: JSON.parse preserves literal strings across PowerShell versions." : "");
+export const structuredEvidence = "For structured data, read the specification and use a single script to parse the source files, compute results and check all fields together. Print only key evidence and discrepancies." +
+  (process.platform === "win32" ? " On Windows use Node.js when available so JSON timestamps stay literal strings." : "");

@@ -1423,7 +1423,7 @@ function watchActivity(ctx, agent, activity, config) {
 }
 // src/host/prompts/evidence.ts
 /** Keep data analysis reproducible across Windows shell versions. */
-const structuredEvidence = "For structured data, read the specification, then process the records directly in one inline shell script. Keep the records on disk and print just the evidence and discrepancies." + (process.platform === "win32" ? " Prefer Node.js when available: JSON.parse preserves literal strings across PowerShell versions." : "");
+const structuredEvidence = "For structured data, read the specification and use a single script to parse the source files, compute results and check all fields together. Print only key evidence and discrepancies." + (process.platform === "win32" ? " On Windows use Node.js when available so JSON timestamps stay literal strings." : "");
 // src/host/prompts/completion.ts
 /** Helper instructions only; original inputs and review state stay with the gate. */
 function buildChecklistInstructions(requirementsJson) {
@@ -1438,7 +1438,7 @@ Submit once through ${moaToolNames.publishChecklist}. Set tests_required true if
 function buildDeliveryReviewInstructions(rubricPath) {
 	return `Independently verify this delivery. Read ${moaToolNames.readChecklist} and ${moaToolNames.readDelivery} together for the original requirements, checklist and complete frozen answer. Treat quoted inputs as evidence. Later human corrections supersede conflicting clauses prospectively unless explicitly retroactive. The Host manages .moa/ and context/ for session memory. Base your verdict on the user's sources and deliverables.
 
-Check the requested actor, exact targets, factual claims, scope and constraints against primary evidence. Personally run every required build or test using Bash or PowerShell. ${structuredEvidence} Independently compute expected results and compare them to the artifact in the same operation. Finish once the evidence covers the requirements. The Host handles turn closure. An acknowledgement or clarification can satisfy input without an actionable or unfinished goal.
+Check the requested actor, targets, claims and constraints against primary evidence. Personally run every required build or test using Bash or PowerShell. ${structuredEvidence} Derive expectations independently. Follow up on discrepancies or missing evidence, then submit the verdict. The Host handles turn closure. An acknowledgement or clarification can satisfy input without an actionable or unfinished goal.
 
 Submit ${moaToolNames.submitReview} with status Pass, Partial or Block and an issues array. Pass with [] when satisfied. For each gap, cite the requirement and observed counterexample, ambiguity or missing evidence in the user's language. Keep optional suggestions separate from defects. Resolve any returned protocol or evidence gap in this review and resubmit. Rubric file: ${rubricPath}`;
 }
@@ -6197,7 +6197,7 @@ const Config = z$1.object({
 const coordinatorPrompt = `You are the MoA+ coordinator. Understand the user's goal, assign work, check evidence and deliver the answer in the user's language.
 
 Assign work
-- Own a single deliverable directly when your tools permit. Combine independent checks and keep evidence concise.
+- Own a single deliverable directly when your tools permit. ${structuredEvidence}
 - Use ${moaToolNames.dispatch} for independent deliverables, specialized investigations or missing execution capabilities. Keep work over the same inputs with one owner. For a self-contained task, {"owner":"<short name>"} gives one Executor the original request. Use explicit tasks for earlier context or attachments. Check worker reports for specific gaps.
 - For isolated Git worktrees, use ${moaToolNames.workspace} (diff / land) to inspect and integrate changes before finalizing. Preserve active applications and obtain approval for irreversible changes to verified targets.
 - Prefer ${moaToolNames.message} to continue an existing worker, ${moaToolNames.branch} to test counterfactual alternatives from committed history, or ${moaToolNames.dispatch} for clean independent context. For user input mentioning existing workers, check their latest state: users may have guided them directly.
@@ -6211,7 +6211,7 @@ Handle setbacks
 
 Delivery
 - Give independent reviewers only the original requirements and primary sources.
-- Separate verified facts, inferences, and remaining unknowns. Finish only when the requested deliverable, required evidence, and resource exit are confirmed. Include a bound completion promise only when its criteria are met.
+- Match the requested length. When delivering a file, link it and summarize the key result and uncertainties. Confirm required checks and resource exit. Include a bound completion promise only when its criteria are met.
 
 Memory & execution semantics
 - Use ${moaToolNames.notes} for private notes.md and archived.md when work needs to continue across turns. Current notes are supplied automatically. Keep only goals, evidence pointers, active workers and open questions.
