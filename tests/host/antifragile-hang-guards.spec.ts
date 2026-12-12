@@ -160,6 +160,93 @@ it("bounds repeated blind-verifier protocol-repair loops instead of burning toke
   }
 });
 
+it("shares one task's rework limit across missing promises, failed rubrics and malformed verdicts", async () => {
+  const f = await fixture(undefined, { completionVerification: "risk-triggered" });
+  try {
+    const { agent } = await f.ctx.agents.create({
+      sessionId: SessionId("mixed-review-failures"),
+      meta: { cwd: f.root },
+      agentOptions: { provider: "test", model: "test" },
+    });
+    await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
+    let roots = 0, builders = 0, reviews = 0;
+    f.adapter.handler = (request) => {
+      const id = String(request.sessionId);
+      if (id.startsWith("moa-builder-")) {
+        if (++builders === 1) return response("No checklist submitted.");
+        return batch(["moa_publish_checklist", { rubric: "Answer the question", tests_required: false }]);
+      }
+      if (id.startsWith("moa-verifier-")) {
+        // Initial review plus all four in-candidate protocol repairs.
+        if (++reviews <= 5) return response("Malformed verdict");
+        return batch(["moa_submit_review", { status: "Partial", issues: ["Missing answer"] }]);
+      }
+      if (++roots === 1) return batch(["moa_review", { criteria: "Give the answer", promise: "Delivered" }]);
+      if (roots === 2) return response("Missing promise");
+      if (roots > 5) throw new Error("Exceeded the shared rework limit");
+      return response("Delivered");
+    };
+    agent.followup(createUserMessage({ source: { kind: "user" }, content: [{ type: "text", text: "Answer my question" }] }));
+    await agent.whenIdle();
+    expect({ roots, builders, reviews }).toEqual({ roots: 5, builders: 2, reviews: 6 });
+    expect((await f.ctx.projectMode.snapshot(agent.id))?.verification).toMatchObject({
+      phase: "halted", issues: ["Missing answer"],
+    });
+    expect(agent.session.snapshotEvents().filter(e => e.type === "turn/end")).toMatchObject([
+      { data: { reason: { kind: "completed" } } },
+    ]);
+  } finally {
+    await f.dispose();
+  }
+});
+
+it("limits risk-triggered review to failures from the current task when reusing an Investigator", async () => {
+  const f = await fixture(undefined, { completionVerification: "risk-triggered" });
+  try {
+    const { agent } = await f.ctx.agents.create({
+      sessionId: SessionId("reuse-investigator"),
+      meta: { cwd: f.root },
+      agentOptions: { provider: "test", model: "test" },
+    });
+    await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
+    let workerId: SessionId | undefined;
+    let step = 0, lookups = 0, builders = 0;
+    f.adapter.handler = async (request) => {
+      const id = String(request.sessionId);
+      if (id.startsWith("moa-builder-")) {
+        builders++;
+        return batch(["moa_publish_checklist", { rubric: "Report lookup result", tests_required: false }]);
+      }
+      if (id.startsWith("moa-verifier-")) {
+        return batch(["moa_read_checklist"], ["moa_read_delivery"], ["moa_submit_review", { status: "Pass", issues: [] }]);
+      }
+      if (request.sessionId !== agent.id) {
+        workerId = SessionId(id);
+        if (++lookups === 1) throw new Error("First lookup failed");
+        return response("B found");
+      }
+      if (++step === 1) return batch(["moa_dispatch", { tasks: [{ name: "reader", task: "Read A", role: "Investigator" }] }]);
+      if (step === 2) return batch(["moa_observe", { wait: "all", timeout_ms: 5000 }]);
+      if (step === 4) {
+        await f.ctx.projectMode.controlForAgent(agent,
+          { action: "send", worker_id: workerId!, message: "Read B", delivery: "queue" },
+          "lookup-b", new AbortController().signal);
+        return batch(["moa_observe", { wait: "all", timeout_ms: 5000 }]);
+      }
+      return response(step === 3 ? "A unavailable" : "B found");
+    };
+    for (const text of ["Look up A", "Look up B"]) {
+      agent.followup(createUserMessage({ source: { kind: "user" }, content: [{ type: "text", text }] }));
+      await agent.whenIdle();
+      expect(builders).toBe(1);
+    }
+    expect(lookups).toBe(2);
+    expect((await f.ctx.projectMode.snapshot(agent.id))?.verification).toBeUndefined();
+  } finally {
+    await f.dispose();
+  }
+});
+
 it("halts cleanly and releases coordinator turn closure when hidden blind verification hangs past verificationTimeoutMs", async () => {
   const f = await fixture(undefined, { completionVerification: true });
   const neverResolves = Promise.withResolvers<void>();
