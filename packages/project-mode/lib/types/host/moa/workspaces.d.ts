@@ -49,6 +49,7 @@ export declare class MoAWorkspaceManager {
     restore(record: MoAWorkspaceRecord): MoAWorkspaceRecord;
     destroy(record: MoAWorkspaceRecord, signal: AbortSignal): Promise<void>;
     private snapshotBaseCommit;
+    private indexPatch;
     private captureWorktreePatch;
     /** Inspect net changes inside a Worker's isolated worktree relative to its snapshot base. */
     diff(record: MoAWorkspaceRecord, signal: AbortSignal, maxPatchChars?: number): Promise<{

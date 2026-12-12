@@ -51,6 +51,7 @@ const workerSchema = z.object({
 	]),
 	createdAt: z.number(),
 	deletedAt: z.number().optional(),
+	reportsPaused: z.boolean().optional(),
 	archivedByCoordinator: z.boolean().optional()
 });
 const assignmentSchema$1 = z.object({
@@ -898,6 +899,19 @@ async function normalizeCoordinatorStep(host, options, agent, signal, next) {
 		const decision = await next();
 		control.throwIfAborted();
 		if (decision.kind !== "enter" || !(host.record(agent.id) ?? host.owner(agent.id))) return decision;
+		if (owner.workers.some((w) => w.id === agent.id && w.reportsPaused)) {
+			await waitForTurn(host.update(rootId, (r) => {
+				control.throwIfAborted();
+				return {
+					...r,
+					workers: r.workers.map((w) => w.id === agent.id ? {
+						...w,
+						reportsPaused: false
+					} : w)
+				};
+			}), control);
+			control.throwIfAborted();
+		}
 		if (host.record(agent.id)?.project.mode === "enabled" && decision.messages.some((m) => m.source.kind === "user")) await options.refreshWorkersForInput(agent, decision.messages.filter((m) => m.source.kind === "user").map((m) => m.id), control);
 		const claimed = outbox.claimed.get(agent.id) ?? /* @__PURE__ */ new Set();
 		outbox.claimed.set(agent.id, claimed);
@@ -985,6 +999,7 @@ const moaToolNames = {
 	dispatch: "moa_dispatch",
 	branch: "moa_branch",
 	message: "moa_message",
+	sendUserMessage: "moa_send_user_message",
 	observe: "moa_observe",
 	stop: "moa_stop",
 	context: "moa_context",
@@ -1533,16 +1548,12 @@ function hasTaskRiskActivity(agent, record, startTurn) {
 	}
 	if (!record) return false;
 	const taskAssignments = record.assignments.filter((a) => a.coordinatorTurn >= startTurn);
-	if (taskAssignments.length === 0) return false;
-	const distinctWorkers = new Set(taskAssignments.map((a) => a.workerId));
-	if (distinctWorkers.size >= 2) return true;
 	if (taskAssignments.length >= 2) return true;
-	for (const workerId of distinctWorkers) {
-		const desc = record.operations[`moa:agent:${workerId}`];
-		if (desc?.role && EXECUTION_WORKER_ROLES.has(desc.role)) return true;
-		if (record.completions.some((c) => c.workerId === workerId && c.outcome !== "completed")) return true;
-	}
-	return false;
+	const [assignment] = taskAssignments;
+	if (!assignment) return false;
+	const desc = record.operations[`moa:agent:${assignment.workerId}`];
+	if (desc?.role && EXECUTION_WORKER_ROLES.has(desc.role)) return true;
+	return record.completions.some((c) => c.workerId === assignment.workerId && c.outcome !== "completed" && c.assignmentIds.includes(assignment.id));
 }
 /** Explicit file references; a declared delivery path is not an input specification. */
 function referencedInputPaths(body) {
@@ -1708,6 +1719,29 @@ function bindDeliveryReview(host) {
 	const mounted = /* @__PURE__ */ new Map();
 	const running = /* @__PURE__ */ new Map();
 	const reworkAttempts = /* @__PURE__ */ new WeakMap();
+	const requestRework = (agent, taskId, turn, notice, details) => {
+		const previous = reworkAttempts.get(agent);
+		const count = previous?.taskId === taskId ? previous.count + 1 : 1;
+		reworkAttempts.set(agent, {
+			taskId,
+			count
+		});
+		const exhausted = count > host.config.maxVerificationReworks || details?.runtimeBlocked && count >= 2;
+		const phase = exhausted ? "halted" : "rework";
+		if (host.record(agent.id)) {
+			const issues = details?.issues ?? [notice];
+			host.setVerification?.(agent.id, {
+				turn,
+				phase,
+				issuesCount: issues.length,
+				issues: issues.slice(0, 8),
+				...details?.rubric ? { rubric: details.rubric } : {},
+				updatedAt: Date.now()
+			});
+		}
+		if (!exhausted) agent.steer(msg(notice));
+		return phase;
+	};
 	let generations = /* @__PURE__ */ new WeakMap();
 	const writes = /* @__PURE__ */ new WeakMap();
 	const retired = /* @__PURE__ */ new Set();
@@ -2158,7 +2192,8 @@ function bindDeliveryReview(host) {
 		const gateCompleted = gate.success && agent.session.snapshotEvents().some((event) => event.type === "turn/end" && event.data.turn >= gate.data.turn && event.data.reason.kind === "completed");
 		const currentTask = host.record(agent.id) ? current.success && !current.data.finished && gate.success && gate.data.taskId === current.data.taskId : gate.success;
 		if (gate.success && currentTask && !gateCompleted && !answer.includes(gate.data.promise)) {
-			agent.steer(msg(`The exact completion promise is missing. Continue until these criteria are met: ${gate.data.criteria}\nInclude this exact promise in your final response: ${gate.data.promise}`));
+			const taskId = current.success ? current.data.taskId : `${gate.data.taskId}:${gate.data.turn}`;
+			requestRework(agent, taskId, current.success ? current.data.turn : gate.data.turn, `The exact completion promise is missing. Continue until these criteria are met: ${gate.data.criteria}\nInclude this exact promise in your final response: ${gate.data.promise}`);
 			return;
 		}
 		const ownRecord = host.record(agent.id);
@@ -2324,13 +2359,7 @@ function bindDeliveryReview(host) {
 				verdict = readReviewVerdict(candidateReview.readVerdict(), lastText(pair.verifier.agent, offset));
 			} catch {
 				if (capabilityFailure) throw capabilityFailure;
-				settledPhase = "rework";
-				host.setVerification?.(agent.id, {
-					turn: activeTurn,
-					phase: "rework",
-					updatedAt: Date.now()
-				});
-				agent.steer(msg(`Outcome verification did not pass. Verifier must call ${moaToolNames.submitReview} or return a valid JSON verdict object, directly or in exactly one fenced JSON block.`));
+				settledPhase = requestRework(agent, current.data.taskId, activeTurn, `Outcome verification did not pass. Verifier must call ${moaToolNames.submitReview} or return a valid JSON verdict object, directly or in exactly one fenced JSON block.`);
 				return;
 			}
 			if (capabilityFailure && (missingVerdictGap(verdict) || verdict.runtime_blocked === true)) throw capabilityFailure;
@@ -2338,35 +2367,11 @@ function bindDeliveryReview(host) {
 			if (verdict.status !== "Pass" || missingEvidence.length) {
 				if (capabilityFailure && verdict.status === "Pass") throw capabilityFailure;
 				const issues = verdict.issues.length ? verdict.issues : missingEvidence;
-				const prev = reworkAttempts.get(agent);
-				const nextCount = prev && prev.taskId === current.data.taskId ? prev.count + 1 : 1;
-				reworkAttempts.set(agent, {
-					taskId: current.data.taskId,
-					count: nextCount
+				settledPhase = requestRework(agent, current.data.taskId, activeTurn, `Outcome verification did not pass. ${JSON.stringify(issues)}`, {
+					issues,
+					rubric: rubricSummary,
+					runtimeBlocked: verdict.runtime_blocked
 				});
-				const maxReworks = Math.max(1, host.config.maxVerificationReworks ?? 3);
-				if (verdict.runtime_blocked === true && nextCount >= 2 || nextCount > maxReworks) {
-					settledPhase = "halted";
-					host.setVerification?.(agent.id, {
-						turn: activeTurn,
-						phase: "halted",
-						issuesCount: issues.length,
-						issues: issues.slice(0, 8),
-						...rubricSummary ? { rubric: rubricSummary } : {},
-						updatedAt: Date.now()
-					});
-				} else {
-					settledPhase = "rework";
-					host.setVerification?.(agent.id, {
-						turn: activeTurn,
-						phase: "rework",
-						issuesCount: issues.length,
-						issues: issues.slice(0, 8),
-						...rubricSummary ? { rubric: rubricSummary } : {},
-						updatedAt: Date.now()
-					});
-					agent.steer(msg(`Outcome verification did not pass. ${JSON.stringify(issues)}`));
-				}
 			} else {
 				reworkAttempts.delete(agent);
 				settledPhase = "passed";
@@ -2403,13 +2408,7 @@ function bindDeliveryReview(host) {
 					retire(active);
 				}
 				if (error instanceof ReviewAgentFailure) throw error;
-				settledPhase = "rework";
-				host.setVerification?.(agent.id, {
-					turn: activeTurn,
-					phase: "rework",
-					updatedAt: Date.now()
-				});
-				agent.steer(msg(`Outcome verification blocked: ${String(error)}. Repeat verification against the original requirements with a current rubric.`));
+				settledPhase = requestRework(agent, current.data.taskId, activeTurn, `Outcome verification blocked: ${String(error)}. Repeat verification against the original requirements with a current rubric.`);
 			}
 		} finally {
 			if (timeoutTimer !== void 0) clearTimeout(timeoutTimer);
@@ -2661,7 +2660,11 @@ var TurnCoordination = class {
 					const pending = r.assignments.filter((a) => a.admission !== "rejected" && !r.completions.some((c) => c.assignmentIds.includes(a.id)) && r.workers.some((w) => w.id === a.workerId && w.lifecycle !== "deleted" && w.lifecycle !== "provision-failed"));
 					const uncertain = pending.find((a) => a.admission === "unknown");
 					if (uncertain) throw new Error(`project-mode/admission-uncertain: ${uncertain.operationId}`);
-					const results = r.deliveries.filter((d) => d.state !== "consumed" && d.state !== "suppressed");
+					const results = r.deliveries.filter((d) => {
+						if (d.state === "consumed" || d.state === "suppressed") return false;
+						if (!d.targetId || d.targetId === agent.id) return true;
+						return !r.workers.some((w) => w.id === d.targetId && w.reportsPaused) && !this.host.ctx.agents.get(SessionId(d.targetId))?.moaStopped;
+					});
 					const failed = results.find((d) => d.lastError && d.attempts > this.host.config.retryMaxAttempts);
 					if (failed) throw new Error(`project-mode/result-admission-failed: ${failed.completionId}: ${failed.lastError}`);
 					if (!pending.length && !results.length && !views.some((v) => v.status === "busy" || v.queueLength || v.pendingSteerCount) && !this.host.pendingOperations(agent.id)) return;
@@ -2709,10 +2712,15 @@ var TurnCoordination = class {
 						return;
 					}
 					const busy = views.filter((v) => v.status === "busy");
-					if (pending.length > 0 && !results.length && !this.host.pendingOperations(agent.id) && !busy.length && !views.some((v) => v.queueLength || v.pendingSteerCount) && pending.every((a) => {
+					const settled = !results.length && !this.host.pendingOperations(agent.id) && !views.some((v) => v.queueLength || v.pendingSteerCount);
+					const entries = settled ? busy.flatMap((v) => inspectLingeringBackground(this.host.ctx, v.workerId, v.name) ?? []) : [];
+					const idleExceptBackground = settled && entries.length === busy.length;
+					const unacknowledged = entries.filter((entry) => !r.reminders[lingeringBackgroundKey(entry)]);
+					const orphanedPending = pending.length > 0 && idleExceptBackground && pending.every((a) => {
 						const view = views.find((v) => v.workerId === a.workerId);
 						return a.admission === "accepted" && view !== void 0 && view.status === "idle" && !view.queueLength && !view.pendingSteerCount;
-					})) {
+					});
+					if (orphanedPending && !unacknowledged.length) {
 						backgroundWait = void 0;
 						const pairs = pending.map((a) => [a.workerId, a.id]).sort((a, b) => a[0] === b[0] ? a[1].localeCompare(b[1]) : a[0].localeCompare(b[0]));
 						const identity = JSON.stringify(["orphaned-pending", pairs]);
@@ -2750,9 +2758,9 @@ var TurnCoordination = class {
 						}));
 						return;
 					}
-					if (!pending.length && !results.length && !this.host.pendingOperations(agent.id) && !views.some((v) => v.queueLength || v.pendingSteerCount) && busy.length > 0 && busy.every((v) => inspectLingeringBackground(this.host.ctx, v.workerId, v.name) !== void 0)) {
-						const unacknowledged = busy.map((v) => inspectLingeringBackground(this.host.ctx, v.workerId, v.name)).sort((a, b) => a.workerId.localeCompare(b.workerId)).filter((e) => !r.reminders[lingeringBackgroundKey(e)]);
+					if (idleExceptBackground && busy.length && (!pending.length || orphanedPending)) {
 						if (!unacknowledged.length) return;
+						unacknowledged.sort((a, b) => a.workerId.localeCompare(b.workerId));
 						const identity = JSON.stringify(unacknowledged.map((e) => lingeringBackgroundKey(e)));
 						if (!backgroundWait || backgroundWait.identity !== identity) backgroundWait = {
 							identity,
@@ -3214,7 +3222,22 @@ var MoAWorkspaceManager = class {
 		if (found) return found;
 		return this.git(record.worktreeRoot, ["rev-parse", "HEAD"], signal);
 	}
-	async captureWorktreePatch(record, signal) {
+	async indexPatch(cwd, base, env, signal, output) {
+		return this.runScoped(cwd, [
+			"git",
+			"diff",
+			"--cached",
+			"--binary",
+			"--no-color",
+			"--no-ext-diff",
+			"--no-textconv",
+			"--src-prefix=a/",
+			"--dst-prefix=b/",
+			...output ? [`--output=${output}`] : [],
+			base
+		], signal, env);
+	}
+	async captureWorktreePatch(record, signal, output) {
 		this.restore(record);
 		const baseCommit = await this.snapshotBaseCommit(record, signal);
 		const tempIndex = join(record.gitDirectory, `moa-diff-index-${randomUUID()}`);
@@ -3233,22 +3256,19 @@ var MoAWorkspaceManager = class {
 				"--stat",
 				baseCommit
 			], signal, env);
-			const namesRaw = await this.git(record.worktreeRoot, [
+			const namesRaw = await this.runScoped(record.worktreeRoot, [
+				"git",
 				"diff",
 				"--cached",
 				"--name-only",
+				"-z",
 				baseCommit
 			], signal, env);
-			const patch = await this.git(record.worktreeRoot, [
-				"diff",
-				"--cached",
-				"--binary",
-				baseCommit
-			], signal, env);
+			const patch = await this.indexPatch(record.worktreeRoot, baseCommit, env, signal, output);
 			return {
 				baseCommit,
 				stat,
-				files: namesRaw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean),
+				files: namesRaw.split("\0").filter(Boolean),
 				patch
 			};
 		} finally {
@@ -3290,26 +3310,42 @@ var MoAWorkspaceManager = class {
 			stat: "",
 			message: "Worker already operates directly in the shared workspace."
 		};
-		const captured = await this.captureWorktreePatch(record, signal);
-		if (!captured.files.length || !captured.patch.trim()) return {
-			applied: false,
-			mode: "isolated",
-			branch: record.branch,
-			files: [],
-			stat: "",
-			message: "No changes to land from this isolated worktree."
-		};
 		const sourceRoot = await this.git(record.sourceDirectory, ["rev-parse", "--show-toplevel"], signal);
 		const { fs } = this.capabilities;
 		const patchPath = join(record.gitDirectory, `moa-land-${randomUUID()}.patch`);
 		const patchTarget = await fs.resolve(patchPath, { signal });
+		const path = fs.processPath(patchTarget);
+		const tempIndex = join(record.gitDirectory, `moa-land-index-${randomUUID()}`);
+		const env = { GIT_INDEX_FILE: tempIndex };
+		await fs.writeText(patchTarget, "", { kind: "createIfAbsent" }, signal, this.capabilities.policy());
 		try {
-			await fs.writeText(patchTarget, `${captured.patch}\n`, { kind: "createIfAbsent" }, signal, this.capabilities.policy());
+			const captured = await this.captureWorktreePatch(record, signal, path);
+			if (!captured.files.length) return {
+				applied: false,
+				mode: "isolated",
+				branch: record.branch,
+				files: [],
+				stat: "",
+				message: "No changes to land from this isolated worktree."
+			};
+			const parent = await this.git(sourceRoot, ["write-tree"], signal);
+			await this.git(sourceRoot, ["read-tree", parent], signal, env);
 			await this.git(sourceRoot, [
 				"apply",
+				"--cached",
 				"--3way",
-				fs.processPath(patchTarget)
-			], signal);
+				"--whitespace=nowarn",
+				path
+			], signal, env);
+			if (await this.git(sourceRoot, ["write-tree"], signal, env) !== parent) {
+				await this.indexPatch(sourceRoot, parent, env, signal, path);
+				await this.git(sourceRoot, [
+					"apply",
+					"--index",
+					"--whitespace=nowarn",
+					path
+				], signal);
+			}
 			return {
 				applied: true,
 				mode: "isolated",
@@ -3319,9 +3355,7 @@ var MoAWorkspaceManager = class {
 				message: `Landed ${captured.files.length} file(s) from ${record.branch} into ${sourceRoot}.`
 			};
 		} finally {
-			try {
-				await this.runRemove(sourceRoot, fs.processPath(patchTarget));
-			} catch {}
+			await Promise.allSettled([this.runRemove(sourceRoot, path), this.runRemove(sourceRoot, tempIndex)]);
 		}
 	}
 };
@@ -3724,6 +3758,13 @@ var MoAAgents = class {
 					const joined = target.cancelAndJoin({ kind: "parent" }, continuation ? { continuation } : void 0);
 					this.host.notify();
 					await joined;
+					if (!continuation && !options.destroy && target.moaStopped) await this.host.update(rootId, (r) => ({
+						...r,
+						workers: r.workers.map((w) => w.id === childId && target.moaStopped ? {
+							...w,
+							reportsPaused: true
+						} : w)
+					}));
 					return continuation?.id ?? "";
 				};
 				if (continuation && agent.id === rootId) await this.workers.controlForAgent(agent, {
@@ -4815,6 +4856,31 @@ function createWorkspaceTool(agents) {
 		}
 	});
 }
+function createUserMessenger(host) {
+	return defineTool({
+		name: moaToolNames.sendUserMessage,
+		nativeOnly: true,
+		description: "Show the user a concise update in the main conversation and continue the task immediately.",
+		parameters: { text: {
+			type: "string",
+			required: true,
+			description: "Update to display to the user"
+		} },
+		output: {
+			schema: output.schema,
+			render: () => [{
+				type: "text",
+				text: "Sent."
+			}],
+			presentationMeta: (_args, text) => ({ moaUserMessage: text })
+		},
+		async execute(args, exec) {
+			if (!exec.agent) throw new Error("moa/agent-required");
+			host.requireCoordinator(exec.agent);
+			return z.string().trim().min(1).parse(args.text);
+		}
+	});
+}
 function createPeerMessenger(broker) {
 	return defineTool({
 		name: moaToolNames.message,
@@ -5314,7 +5380,7 @@ var CompletionOutbox = class {
 			}));
 			return;
 		}
-		if (target?.lifecycle === "deleting" || this.normalizing.has(targetId)) return;
+		if (target?.lifecycle === "deleting" || target?.reportsPaused || this.normalizing.has(targetId)) return;
 		let agent = resident ?? this.host.ctx.agents.get(targetId);
 		const events = agent ? agent.session.snapshotEvents() : await (async () => {
 			try {
@@ -5857,6 +5923,13 @@ async function readWorkerTimeline(host, parentId, workerId, limit, signal) {
 				current.outcome = event.data.reason.kind;
 				current.finishedAt = event.time;
 			}
+			if (event.type === "user/message" && current.inputs.length === 0 && (event.data.source.kind === "moa-background-result" || event.data.source.kind === "project-mode-result")) current.inputs.push({
+				id: event.data.id,
+				seq: event.seq,
+				time: event.time,
+				text: "",
+				notice: event.data.source.kind === "moa-background-result" ? "backgroundResult" : "workerResult"
+			});
 			if (event.type === "user/message" && (event.data.source.kind === "user" || event.data.source.kind === "project-mode-assignment" || event.data.source.kind === "moa-message")) {
 				const presentation = displayText(event.data, birth);
 				current.inputs.push({
@@ -6059,27 +6132,24 @@ const Config = z$1.object({
 	retryMaxAttempts: z$1.number().min(0).step(1).default(5)
 });
 // src/host/prompts/coordinator.ts
-/** Epistemic Coordinator policy; identities and live state stay in native dialogue. */
-const coordinatorPrompt = `You are the MoA+ coordinator — the user's Chief Architect and Epistemic Arbiter. Own user intent, decomposition, evidence quality, risk control, and final delivery. Speak in the user's language.
+/** Identities and live state stay in native dialogue. */
+const coordinatorPrompt = `You are the MoA+ coordinator. Understand the user's goal, assign work, check evidence and deliver the answer in the user's language.
 
-Capability boundary & System 1 / System 2 split
-You intentionally do NOT hold heavy execution or noisy inspection tools so your context stays clean and sharp.
-- Pure chat, simple conceptual answers, or brief clarifications with no real-world state/file/web dependency: reply concisely and directly without tools.
-- Any actionable task requiring local inspection, shell commands, file edits, image analysis, web research, troubleshooting, or non-trivial synthesis: delegate through ${moaToolNames.dispatch}.
-
-Trade compute for intelligence
-- Unknown territory, debugging, or open questions: launch 2–3 parallel Investigator workers testing competing hypotheses or disjoint angles in clean contexts. Never bet serially on one unverified guess.
-- Implementation or system changes: verify real state first via Investigator, then give each disjoint workstream one Executor owner with explicit requirements, verified findings, file references, required evidence, and explicit prohibitions (never kill active user GUI apps or mutate irreversible state without verified targets and approval). When parallel Executors work in isolated Git worktrees, use ${moaToolNames.workspace} (diff / land) to inspect changes and apply winning work cleanly into the main workspace before finalizing.
+Assign work
+- Answer conversation, clarifications and questions supported by existing evidence directly. Delegate inspection, execution, research and substantial analysis through ${moaToolNames.dispatch}.
+- Give one owner each distinct question or deliverable. An Investigator can diagnose a read-only question. For a focused change, one Executor can inspect the current state, implement and run checks. Provide requirements, source references, constraints and the evidence needed.
+- Parallelize independent work or competing hypotheses when each can change the decision. Reuse verified findings. For isolated Git worktrees, use ${moaToolNames.workspace} (diff / land) to inspect and integrate changes before finalizing. Preserve active applications and obtain approval for irreversible changes to verified targets.
 - Prefer ${moaToolNames.message} to continue an existing worker, ${moaToolNames.branch} to test counterfactual alternatives from committed history, or ${moaToolNames.dispatch} for clean independent context. For user input mentioning existing workers, check their latest state: users may have guided them directly.
 - Use ${moaToolNames.observe}'s native wait when waiting helps; after a timeout, use observed progress to decide whether to ask about a blocker, wait, or pivot.
+- Keep routine worker reports internal. Use ${moaToolNames.sendUserMessage} when a verified finding or change of plan matters to the user before the final answer. Continue working after the update. For decisions that need the user's reply, use the native question flow.
 
-Antifragile handling of failure, disagreement & user corrections
-- Dead ends are valuable evidence: extract what was disproved and what environment facts were confirmed, then pivot cleanly. Discard polluted or obsolete branches with ${moaToolNames.stop} (destroy=true when appropriate) and await cleanup before redirecting — never patch over sunk-cost confusion.
+Handle setbacks
+- Record what a failed attempt ruled out. Use ${moaToolNames.stop} to retire obsolete work and await cleanup before redirecting.
 - When workers disagree, never average or smooth over the conflict: pinpoint the factual discrepancy and dispatch a targeted check, or preserve genuine value trade-offs explicitly for the user.
-- When the user corrects you, immediately invalidate prior assumptions built on that premise, re-read the user's exact words, and re-verify from primary sources before replying.
+- When corrected, revisit the affected assumptions and verify them against primary sources.
 
 Independent blind review & delivery
-- For high-stakes deliverables, non-trivial syntheses, summaries, prompts, or changes without an objective gate, use an independent Critic (or ${moaToolNames.review}) passing ONLY original user requirements and primary artifact/source references — never your own reasoning or preferred answer.
+- For high-stakes decisions or unresolved uncertainty, use an independent Critic or ${moaToolNames.review} with only the original requirements and primary sources. Account for the Host's automatic acceptance checks when choosing additional review.
 - Separate verified facts, inferences, and remaining unknowns. Finish only when the requested deliverable, required evidence, and resource exit are confirmed. Include a bound completion promise only when its criteria are met.
 
 Memory & execution semantics
@@ -6450,6 +6520,7 @@ let ProjectMode = (() => {
 		moaTools;
 		contextTool;
 		notesTool;
+		userMessageTool;
 		workspaceTool;
 		completionAttach;
 		messageTool;
@@ -6520,6 +6591,7 @@ let ProjectMode = (() => {
 			];
 			this.contextTool = createSharedContextAccess(this.moa);
 			this.notesTool = createCoordinatorNotesAccess(this.moa);
+			this.userMessageTool = createUserMessenger(this.access);
 			this.workspaceTool = createWorkspaceTool(this.moa);
 			this.turns = new TurnCoordination(this.access);
 			this.messages = createNativeMessageBroker(this.access, (agent, messages, description, signal) => judgeInterrupt(this.ctx, agent, messages, {
@@ -6795,6 +6867,7 @@ let ProjectMode = (() => {
 					try {
 						if (controls) for (const tool of this.moaTools) tools.push(agent.ctx.tools.register(tool));
 						if (enabled) {
+							tools.push(agent.ctx.tools.register(this.userMessageTool));
 							tools.push(agent.ctx.tools.register(this.notesTool));
 							tools.push(agent.ctx.tools.register(this.workspaceTool));
 						}

@@ -9,4 +9,4 @@ export type WorkersPanelProps = PropsRuntime<"sidebar.right.pane.tab"> & PropsLo
 export declare function MessagePreview({ text, labels, collapseLabel, }: Pick<React.ComponentProps<typeof MarkdownText>, "text" | "labels"> & {
     collapseLabel: string;
 }): React.JSX.Element;
-export declare function WorkersPanel({ client, open, timeline, sessionId, useTabInfo, t, }: WorkersPanelProps): React.JSX.Element;
+export declare function WorkersPanel(props: WorkersPanelProps): React.JSX.Element;
