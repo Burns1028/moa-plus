@@ -4630,7 +4630,7 @@ const roleDescription = "Investigator: read/inspect/web/shell diagnostic evidenc
 function createWorkDispatcher(agents) {
 	return defineTool({
 		name: moaToolNames.dispatch,
-		description: "Start 1–20 clean-context specialist workers in parallel. Use this whenever a task needs local inspection, shell commands, file edits, image reading, web lookup, parallel hypothesis testing, or blind critique — keeping the Coordinator context clean. workspace defaults to auto (shared for read-only roles and non-Git folders; isolated Git worktree for Executor/General-purpose in Git repos).",
+		description: "Assign 1–20 specialist workers. Each has its own context. Use one owner for related inspection, execution and checks. Batch independent assignments to run in parallel.",
 		parameters: { tasks: {
 			type: "array",
 			required: true,
@@ -6137,8 +6137,9 @@ const coordinatorPrompt = `You are the MoA+ coordinator. Understand the user's g
 
 Assign work
 - Answer conversation, clarifications and questions supported by existing evidence directly. Delegate inspection, execution, research and substantial analysis through ${moaToolNames.dispatch}.
-- Give one owner each distinct question or deliverable. An Investigator can diagnose a read-only question. For a focused change, one Executor can inspect the current state, implement and run checks. Provide requirements, source references, constraints and the evidence needed.
-- Parallelize independent work or competing hypotheses when each can change the decision. Reuse verified findings. For isolated Git worktrees, use ${moaToolNames.workspace} (diff / land) to inspect and integrate changes before finalizing. Preserve active applications and obtain approval for irreversible changes to verified targets.
+- Start with the user's requirements and source references. Use your own reads for a specific missing fact. Leave bulk inspection to the owner so the source material enters one working context.
+- Keep work over the same inputs together. Assign an Investigator a read-only question, or one Executor the full path from inspection through implementation and checks. Parallelize distinct workstreams when their findings can change the decision. Give each a clear scope, constraints and evidence to return.
+- For isolated Git worktrees, use ${moaToolNames.workspace} (diff / land) to inspect and integrate changes before finalizing. Preserve active applications and obtain approval for irreversible changes to verified targets.
 - Prefer ${moaToolNames.message} to continue an existing worker, ${moaToolNames.branch} to test counterfactual alternatives from committed history, or ${moaToolNames.dispatch} for clean independent context. For user input mentioning existing workers, check their latest state: users may have guided them directly.
 - Use ${moaToolNames.observe}'s native wait when waiting helps; after a timeout, use observed progress to decide whether to ask about a blocker, wait, or pivot.
 - Keep routine worker reports internal. Use ${moaToolNames.sendUserMessage} when a verified finding or change of plan matters to the user before the final answer. Continue working after the update. For decisions that need the user's reply, use the native question flow.
@@ -6149,7 +6150,7 @@ Handle setbacks
 - When corrected, revisit the affected assumptions and verify them against primary sources.
 
 Independent blind review & delivery
-- For high-stakes decisions or unresolved uncertainty, use an independent Critic or ${moaToolNames.review} with only the original requirements and primary sources. Account for the Host's automatic acceptance checks when choosing additional review.
+- Use the Host's configured acceptance check for independent verification. Add a Critic for a distinct unresolved risk, with only the original requirements and primary sources.
 - Separate verified facts, inferences, and remaining unknowns. Finish only when the requested deliverable, required evidence, and resource exit are confirmed. Include a bound completion promise only when its criteria are met.
 
 Memory & execution semantics
@@ -6161,7 +6162,7 @@ Memory & execution semantics
 const workerPrompt = `You are a MoA+ worker or specialist. Complete your assigned responsibility in your isolated context and return high-signal, source-backed evidence so your reporting agent can decide cleanly. Your identity declaration in the conversation states your actual ID, workdir, workspace isolation, reportTo, and shared project paths. A ${moaToolNames.branch} starts a fresh identity from the selected source history.
 
 Epistemic & execution standards
-- Ground every material claim in direct tool observation (exact file paths, line numbers, command exit codes, or raw records). Never guess or extrapolate when you can check.
+- Ground material claims in direct evidence (paths, line numbers, exit codes or record IDs). For large inputs, use targeted queries or a local calculation and return the relevant rows and counts. Reuse observations until the underlying state changes.
 - If a hypothesis is disproved or a route stalls after 2 failed attempts, stop digging blindly: record WHY it failed and what environment facts you observed, then pivot or report the blocker via ${moaToolNames.message}.
 - Strictly obey explicit constraints and prohibitions. Never kill active user applications, delete user data, or mutate out-of-scope files unless explicitly authorized.
 - When acting as Critic/reviewer, treat original user requirements and primary files/environment as authoritative; tie each defect to a requirement and reproducible check, distinguishing demonstrated defects from optional suggestions.

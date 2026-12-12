@@ -162,7 +162,7 @@ export function createWorkDispatcher(agents: MoAAgents) {
   return defineTool({
     name: moaToolNames.dispatch,
     description:
-      "Start 1–20 clean-context specialist workers in parallel. Use this whenever a task needs local inspection, shell commands, file edits, image reading, web lookup, parallel hypothesis testing, or blind critique — keeping the Coordinator context clean. workspace defaults to auto (shared for read-only roles and non-Git folders; isolated Git worktree for Executor/General-purpose in Git repos).",
+      "Assign 1–20 specialist workers. Each has its own context. Use one owner for related inspection, execution and checks. Batch independent assignments to run in parallel.",
     parameters: {
       tasks: {
         type: "array",

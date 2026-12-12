@@ -35,7 +35,7 @@ Start one to twenty clean-history native continuable Agents. A successful result
 | moa_dispatch item | Meaning |
 | --- | --- |
 | `name`, `task`, `role` | Required label, complete assignment, and role. |
-| `workspace` | `auto` by default (`shared` for read-only roles and non-Git directories; isolated Git worktree for `Executor` in Git repos). Explicit `isolated` stays strict; `shared` uses the creator's cwd. |
+| `workspace` | `auto` shares the workspace for read-only roles, a single writer and non-Git directories. Concurrent writers in Git repositories get isolated worktrees. Explicit `isolated` stays strict. `shared` uses the creator's cwd. |
 | `evidence_required` | Optional concrete proof the worker must return (paths, commands, exit codes, raw records). |
 | `constraints` | Optional explicit prohibitions and scope boundaries. |
 | `effort` | Optional per-worker reasoning effort routing (`low`, `medium`, `high`), applied via native `agent.model.select()`. |

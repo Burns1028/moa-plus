@@ -20,7 +20,7 @@ Coordinator 与 Worker 使用同一套原生 Agent Loop。区别在于身份、�
 
 Coordinator 是面向用户的**薄协调器（Thin Coordinator）与认知控制面**，负责意图主权、任务拆解、证据裁判、风险控制和最终交付。默认开启 `thinCoordinator: true` 时，重型与高熵执行工具（`pwsh`、`bash`、`edit`、`write`、`grep`、`read_image`、`web_search`、`web_fetch`）从 Coordinator 物理剥离，主上下文保持干净；纯聊天或简单概念答复仍可直接 1 步零开销完成，凡涉真实探测、执行或复杂综合均通过 `moa_dispatch` 委派给 Worker。
 
-Worker 在独立上下文中承担具体职责，采用四个正交专家角色：`Investigator`（读/查/搜/诊断取证，禁止改文件）、`Executor`（全量原生执行、修改、构建与测试）、`Critic`（独立盲审与可复现核查，禁止改产物）、`Researcher`（联网与文档检索）；同时在运行时保持对旧角色名（`Explorer`/`Planner`/`Deep Research`/`General-purpose`）的兼容。每条工作线只有一名负责人；`workspace` 默认为 `auto`（只读角色与非 Git 目录自动走 `shared`，Git 仓库中的 `Executor` 自动用独立 worktree 隔离）；支持按 Worker 传入 `evidence_required`、`constraints`、`effort`（通过原生 `agent.model.select()` 路由）与可选 `model`。独立审阅与盲审只接收原始需求与一手产物引用，不传递作者内部推理。默认不开放下级派生；需要多层团队时明确启用 `nested`。创建者、`moa_branch` 的历史来源和最终汇报对象是三个不同的事实。
+Worker 在独立上下文中承担具体职责，采用四个正交专家角色：`Investigator`（读/查/搜/诊断取证，禁止改文件）、`Executor`（全量原生执行、修改、构建与测试）、`Critic`（独立盲审与可复现核查，禁止改产物）、`Researcher`（联网与文档检索）；同时在运行时保持对旧角色名（`Explorer`/`Planner`/`Deep Research`/`General-purpose`）的兼容。每条工作线只有一名负责人；`workspace` 默认为 `auto`（只读角色、单个写入者和非 Git 目录使用 `shared`，Git 仓库中有多个并发写入者时自动使用独立 worktree）；支持按 Worker 传入 `evidence_required`、`constraints`、`effort`（通过原生 `agent.model.select()` 路由）与可选 `model`。独立审阅与盲审只接收原始需求与一手产物引用，不传递作者内部推理。默认不开放下级派生；需要多层团队时明确启用 `nested`。创建者、`moa_branch` 的历史来源和最终汇报对象是三个不同的事实。
 
 ## Coordinator 的操作流
 
