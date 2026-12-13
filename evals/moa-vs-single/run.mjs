@@ -7,13 +7,14 @@ import { fileURLToPath } from 'node:url';
 import { cases } from './suite.mjs';
 import { makeReport } from './report.mjs';
 import { earlyCompactionPolicy, evaluationArms } from './compaction-control.mjs';
+import { caseEnvironment } from './case-environment.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repository = resolve(here, '../..');
 const args = process.argv.slice(2);
 const option = (name, fallback) => { const at = args.indexOf(name); return at < 0 ? fallback : args[at + 1]; };
 const hash = value => createHash('sha256').update(value).digest('hex');
-const sourceFiles = ['suite.mjs', 'cases-code.mjs', 'cases-analysis.mjs', 'cases-hard.mjs', 'cases-antifragile.mjs', 'run.mjs', 'run-case.mjs', 'outcome-observation.mjs', 'compaction-control.mjs', 'report.mjs'];
+const sourceFiles = ['suite.mjs', 'cases-code.mjs', 'cases-analysis.mjs', 'cases-hard.mjs', 'cases-antifragile.mjs', 'run.mjs', 'run-case.mjs', 'case-environment.mjs', 'outcome-observation.mjs', 'compaction-control.mjs', 'report.mjs'];
 const fingerprints = async () => Object.fromEntries(await Promise.all(sourceFiles.map(async name => [name, hash(await readFile(join(here, name)))])));
 const planPath = resolve(option('--plan', join(option('--output', '.'), 'manifest.json')));
 async function describeBuild(directory) {
@@ -90,7 +91,7 @@ async function dispatch(manifest, entry, bootOnly = false) {
   const directory = join(dirname(planPath), 'runs', entry.id);
   const task = cases.find(task => task.id === entry.caseId);
   const child = spawn(manifest.local.engine, [join(here, 'run-case.mjs'), planPath, entry.id, ...(bootOnly ? ['--boot-only'] : [])],
-    { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    { env: caseEnvironment(process.env), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '', stderr = '', forced = false;
   child.stdout.on('data', chunk => { stdout += chunk; });
   child.stderr.on('data', chunk => { stderr += chunk; });
@@ -151,7 +152,7 @@ async function execute() {
       await writeFile(preflightPath, JSON.stringify(temporary, null, 2));
       // dispatch child always reads planPath; preflight entries are supplied through a separate CLI process.
       const command = [join(here, 'run-case.mjs'), preflightPath, entry.id, '--boot-only'];
-      const stdout = execFileSync(manifest.local.engine, command, { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, windowsHide: true, encoding: 'utf8', timeout: 60000 });
+      const stdout = execFileSync(manifest.local.engine, command, { env: caseEnvironment(process.env), windowsHide: true, encoding: 'utf8', timeout: 60000 });
       const result = JSON.parse(await readFile(join(dirname(planPath), 'runs', entry.id, 'result.json'), 'utf8'));
       assert.ok(result.bootOnly && !result.stopReason && result.validControl && result.modelRequestCount === 0, `${arm} preflight failed: ${stdout.slice(-1000)}`);
       console.log(JSON.stringify({ preflight: arm, tools: result.visibleToolNames, compaction: result.compaction?.resolvedConfig, modelStarted: false }));
