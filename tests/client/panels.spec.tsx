@@ -22,6 +22,7 @@ import { submissionFixture } from "./submission-fixture.ts";
 import { snapshot, sid } from "./fixture.ts";
 import { en } from "../../packages/project-mode/src/client/locales.ts";
 import type {
+  SessionModeView,
   WorkerMessageAttachment,
   WorkerTimelineTurn,
 } from "../../packages/project-mode/src/shared/index.ts";
@@ -268,9 +269,200 @@ function timelineEntry(turn: number): HTMLElement {
     .closest<HTMLElement>("article")!;
 }
 
-it("keeps blank MoA+ sessions clean without floating onboarding popovers", async () => {
-  const b = await bench();
-  expect(b.slots.entries("conversation.input.dock")).toHaveLength(0);
+function guideToggle(
+  b: Awaited<ReturnType<typeof bench>>,
+  sessionId: ReturnType<typeof sid>,
+  session: { openState: string; blank: boolean; running: boolean; subagent: null },
+  input: { draft: string; attachmentIds: unknown[]; phase: string },
+) {
+  const entry = b.slots.entries("conversation.input.left")
+    .find((item) => item.options.id === "project-mode.toggle")!;
+  const Toggle = entry.component as any;
+  return <Toggle {...entry.inject?.()} sessionId={sessionId} t={t}
+    useSession={(select: (snapshot: typeof session) => unknown) => select(session)}
+    useInput={(select: (snapshot: typeof input) => unknown) => select(input)} />;
+}
+
+it("closes the guide beside the off button and remembers the dismissal", async () => {
+  const sessionId = sid("parent");
+  const session = { openState: "open", blank: true, running: false, subagent: null };
+  const input = { draft: "", attachmentIds: [], phase: "plain" };
+  async function mount() {
+    const b = await bench();
+    Object.assign(b.remote, {
+      mode: async () => ({ ok: true, value: { sessionId, enabled: false, role: "ordinary", canToggle: true, revision: 1 } }),
+    });
+    await b.client.refreshMode(sessionId);
+    return { b, view: render(guideToggle(b, sessionId, session, input)) };
+  }
+  const first = await mount();
+  const toggle = screen.getByRole("button", { name: en.project });
+  const guide = document.querySelector('[data-guide-stage="enable"]');
+  expect(guide?.querySelector(".pm-guide-readable")?.textContent).toBe(en.guideEnable);
+  expect(document.getElementById(toggle.getAttribute("aria-describedby")!)).toBe(guide?.querySelector(".pm-guide-description"));
+  input.draft = "My own task";
+  first.view.rerender(guideToggle(first.b, sessionId, session, input));
+  expect(screen.queryByRole("button", { name: en.guideClose })).toBeNull();
+  input.draft = "";
+  first.view.rerender(guideToggle(first.b, sessionId, session, input));
+  fireEvent.click(screen.getByRole("button", { name: en.guideClose }));
+  expect(screen.queryByRole("button", { name: en.guideClose })).toBeNull();
+  expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  first.view.unmount();
+  await mount();
+  expect(screen.queryByRole("button", { name: en.guideClose })).toBeNull();
+});
+
+it("remembers the first guide appearance without a click or dismissal", async () => {
+  const sessionId = sid("parent");
+  const session = { openState: "open", blank: true, running: false, subagent: null };
+  const input = { draft: "", attachmentIds: [], phase: "plain" };
+  async function mount() {
+    const b = await bench();
+    Object.assign(b.remote, {
+      mode: async () => ({ ok: true, value: { sessionId, enabled: false, role: "ordinary", canToggle: true, revision: 1 } }),
+    });
+    await b.client.refreshMode(sessionId);
+    return render(guideToggle(b, sessionId, session, input));
+  }
+  const first = await mount();
+  expect(screen.getByRole("button", { name: en.guideClose })).toBeTruthy();
+  first.unmount();
+
+  await mount();
+  expect(screen.getByRole("button", { name: en.project }).getAttribute("aria-pressed")).toBe("false");
+  expect(screen.queryByRole("button", { name: en.guideClose })).toBeNull();
+});
+
+it.each([
+  [0, en.guideResult],
+  [1, en.guideResultOneWorker],
+  [2, en.guideResultWorkers.replace("{count}", "2")],
+] as const)("shows the first real task's result once with %i participating workers", async (workerCount, resultCopy) => {
+  const sessionId = sid("parent");
+  let mode: SessionModeView = {
+    sessionId,
+    role: "ordinary",
+    enabled: false,
+    canToggle: true,
+    revision: 1,
+  };
+  const session = { openState: "open", blank: true, running: false, subagent: null };
+  const input = { draft: "", attachmentIds: [], phase: "plain" };
+  const turns = new Map<number, { end: { seq: number; data: { reason: { kind: string } } } }>();
+  let inputSource = "project-mode-assignment";
+  const chat = {
+    nodes: { values: () => [{ kind: "user", data: { seq: 10, source: { kind: inputSource } } }] },
+    timeline: { turns, get turnOrder() { return [...turns.keys()]; } },
+  };
+  const finish = (turn: number, seq: number, kind: string) => {
+    turns.set(turn, { end: { seq, data: { reason: { kind } } } });
+  };
+  async function mount() {
+    const b = await bench();
+    const initial = snapshot();
+    const [worker] = initial.workers;
+    const [membership] = initial.turnMemberships;
+    const deleted = sid("removed");
+    const participants = [sid("exporter"), sid("reviewer")].slice(0, workerCount);
+    b.client.store.accept({
+      ...initial,
+      revision: initial.revision + 1,
+      workers: [
+        worker,
+        { ...worker, workerId: deleted, lifecycle: "deleted" },
+        ...participants.map(workerId => ({ ...worker, workerId })),
+      ],
+      turnMemberships: [
+        { ...membership, coordinatorTurn: 2 },
+        { ...membership, workerId: deleted },
+        ...participants.flatMap(workerId => [
+          { ...membership, workerId, segmentStartSeq: 10 },
+          { ...membership, workerId, segmentStartSeq: 40 },
+        ]),
+      ],
+    });
+    const setEnabled = vi.fn(async (_id: typeof sessionId, enabled: boolean) => {
+      mode = { ...mode, enabled, role: enabled ? "coordinator" : "ordinary", revision: mode.revision + 1 };
+      return { ok: true, value: mode };
+    });
+    Object.assign(b.remote, { mode: async () => ({ ok: true, value: mode }), setEnabled });
+    const prompt = vi.fn();
+    const binding = { sessionId, session: { prompt } };
+    Object.assign(b.root.sessions, {
+      binding: (id: string) => id === sessionId ? binding : undefined,
+    });
+    const requestDraftInitialization = vi.fn(() => "applied");
+    Object.assign(b.root.conversation, { input: { requestDraftInitialization } });
+    await b.client.refreshMode(sessionId);
+    const entry = b.slots.entries("conversation.input.dock")
+      .find((item) => item.options.id === "project-mode.first-run-guide")!;
+    const Bubble = entry.component as any;
+    const element = () => <>
+      {guideToggle(b, sessionId, session, input)}
+      <Bubble sessionId={sessionId} session={{ ...session }} input={{ ...input }}
+        useChat={(select: (snapshot: typeof chat) => unknown) => select(chat)} t={t} />
+    </>;
+    const view = render(element());
+    const stage = () => view.container.querySelector("[data-guide-stage]")?.getAttribute("data-guide-stage");
+    return { view, redraw: () => view.rerender(element()), stage, binding, prompt, requestDraftInitialization, setEnabled };
+  }
+
+  const first = await mount();
+  expect(first.stage()).toBeUndefined();
+  expect(screen.getByRole("button", { name: en.guideClose })).toBeTruthy();
+  first.setEnabled.mockRejectedValueOnce(new Error("Toggle unavailable"));
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: en.project })));
+  expect(first.stage()).toBeUndefined();
+  expect(screen.getByRole("button", { name: en.project }).getAttribute("aria-pressed")).toBe("false");
+  expect(screen.getByRole("alert").textContent).toContain("Toggle unavailable");
+  first.setEnabled.mockClear();
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: en.project })));
+  expect(first.setEnabled).toHaveBeenCalledExactlyOnceWith(sessionId, true, 1, expect.any(String));
+  expect(screen.queryByRole("button", { name: en.guideClose })).toBeNull();
+  expect(first.stage()).toBe("example");
+  fireEvent.click(screen.getByRole("button", { name: en.guideFill }));
+  expect(first.requestDraftInitialization).toHaveBeenCalledExactlyOnceWith(first.binding, {
+    prompt: en.guideExamplePrompt,
+    whenDraftExists: "keep",
+  });
+  expect(first.prompt).not.toHaveBeenCalled();
+  input.draft = en.guideExamplePrompt;
+  first.redraw();
+  expect(first.stage()).toBe("send");
+
+  session.blank = false;
+  mode = { ...mode, canToggle: false, modeLocked: true };
+  finish(1, 20, "completed");
+  first.redraw();
+  expect(first.stage()).toBeUndefined();
+  turns.clear();
+  inputSource = "user";
+  finish(1, 21, "handoff");
+  finish(2, 35, "aborted");
+  first.redraw();
+  expect(first.stage()).toBeUndefined();
+
+  session.running = true;
+  await act(async () => first.redraw());
+  expect(first.stage()).toBe("workers");
+  finish(3, 51, "completed");
+  first.redraw();
+  expect(first.stage()).not.toBe("result");
+  session.running = false;
+  await act(async () => first.redraw());
+  expect(first.stage()).toBe("result");
+  expect(screen.getByRole("status").querySelector(".pm-guide-readable")?.textContent).toBe(resultCopy);
+  expect(within(first.view.container.querySelector<HTMLElement>('[data-guide-stage="result"]')!).queryByRole("img", { name: en.project })).toBeNull();
+  expect(screen.getByRole("button", { name: en.guideDone })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: en.guideDone }));
+  finish(4, 61, "completed");
+  first.redraw();
+  expect(first.stage()).toBeUndefined();
+  first.view.unmount();
+
+  const reopened = await mount();
+  expect(reopened.stage()).toBeUndefined();
 });
 
 it("shows attachment-only timeline input and opens its existing native file resource", async () => {
@@ -501,10 +693,11 @@ it("retains all three sections for a turn without new input, output or artifacts
   expect(timelineEntry(2).querySelectorAll("h4")).toHaveLength(3);
 });
 
-it("registers a native Workers tab and progressively opens it once only after a visible Worker exists", async () => {
+it("keeps the current sidebar layout and focus when a Worker appears", async () => {
   const b = await bench();
   expect(b.types.has("project-mode-workers")).toBe(true);
-  // Start with no visible workers — right sidebar stays untouched.
+  const fileTab = { id: "current-file", kind: "text" };
+  b.sidebar.tabsIn().push(fileTab);
   act(() =>
     b.client.store.accept({
       ...snapshot(),
@@ -512,34 +705,25 @@ it("registers a native Workers tab and progressively opens it once only after a 
       workers: [],
     }),
   );
-  const entry = b.slots
-    .entries("conversation.session.header.actions")
-    .find((e: any) => e.options.id === "project-mode.panels")!;
-  const props = {
+  const entries = b.slots.entries("conversation.session.header.actions");
+  render(<>{entries.map(entry => React.createElement(entry.component as React.ComponentType<any>, {
+    key: entry.options.id,
     ...entry.inject?.(),
     sessionId: sid("parent"),
     useSession: (select: any) => select({ openState: "open" }),
-  };
-  const Component = entry.component as any;
-  const ui = render(<Component {...props} />);
-  await new Promise((r) => setTimeout(r, 30));
-  expect(b.sidebar.openTabIn).not.toHaveBeenCalled();
-  expect(b.sidebar.openResourceIn).not.toHaveBeenCalled();
-
-  // Once a visible worker joins, Workers opens once without forcing notes.md open.
+  }))}</>);
   act(() =>
     b.client.store.accept({
       ...snapshot(),
       revision: 3,
     }),
   );
-  await vi.waitFor(() => expect(b.sidebar.openTabIn).toHaveBeenCalledTimes(1));
+  await act(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+  expect(b.sidebar.openTabIn).not.toHaveBeenCalled();
+  expect(b.sidebar.focus).not.toHaveBeenCalled();
   expect(b.sidebar.openResourceIn).not.toHaveBeenCalled();
-  b.sidebar.tabsIn().splice(0);
-  ui.unmount();
-  render(<Component {...props} />);
-  await new Promise((r) => setTimeout(r, 30));
-  expect(b.sidebar.openTabIn).toHaveBeenCalledTimes(1);
+  expect(b.sidebar.tabsIn()).toEqual([fileTab]);
+  expect(b.remote.timeline).not.toHaveBeenCalled();
   await b.fiber.dispose();
   expect(b.types.size).toBe(0);
 });
@@ -704,7 +888,7 @@ it("selects workers inside one native tab, renders per-turn inputs/outputs/artif
   expect(b.streamDisposals).toHaveBeenCalled();
 });
 
-it("offers explicit reopen actions only while a Project is selected", async () => {
+it("opens the Workers timeline from the Views menu of a selected Project", async () => {
   const b = await bench();
   const entry = b.slots
     .entries("conversation.session.header.views.actions")
@@ -717,6 +901,8 @@ it("offers explicit reopen actions only while a Project is selected", async () =
     sid("parent"),
     "project-mode-workers",
   );
+  drawTimeline(b);
+  expect(await screen.findByText("Output child")).toBeDefined();
   act(() => b.sidebar.mounted.set(sid("ordinary")));
   expect(screen.queryByRole("menuitem", { name: "Workers" })).toBeNull();
 });
@@ -898,4 +1084,109 @@ it("omits removed and uncreated workers, switches away from a deleted selection 
   expect(screen.queryByText(en.selectWorker)).toBeNull();
   expect(screen.queryByText("Output child")).toBeNull();
   expect(b.streamSignals.every((signal) => signal.aborted)).toBe(true);
+});
+
+it("opens the current child, preserving a manual selection only within the same conversation", async () => {
+  const b = await bench();
+  const control = vi.fn(async () => ({ ok: true, value: { accepted: true } }));
+  Object.assign(b.remote, { control });
+  b.client.store.accept({
+    ...snapshot(),
+    revision: 2,
+    workers: [
+      ...snapshot().workers,
+      { ...snapshot().workers[0], workerId: sid("other"), name: "Scout" },
+    ],
+  });
+  const entry = b.slots
+    .entries("sidebar.right.pane.tab")
+    .find((e: any) => e.options.key === "project-mode-workers")!;
+  const Component = entry.component as any;
+  const signal = new AbortController().signal;
+  const panel = (id: string) => (
+    <Component
+      {...entry.inject?.()}
+      sessionId={sid(id)}
+      t={t}
+      useTabInfo={() => ({ tab: { visible: true, signal, actions: {} } })}
+    />
+  );
+  const ui = render(panel("other"));
+  await screen.findByText("Output other");
+  fireEvent.click(screen.getByRole("button", { name: en.stopAction }));
+  await vi.waitFor(() =>
+    expect(control).toHaveBeenCalledWith(
+      sid("parent"),
+      { action: "interrupt", worker_id: sid("other") },
+      expect.any(String),
+      expect.any(AbortSignal),
+    ),
+  );
+  fireEvent.click(screen.getByRole("button", { name: /Builder/ }));
+  await screen.findByText("Output child");
+  ui.rerender(panel("other"));
+  expect(screen.getByText("Output child")).toBeTruthy();
+  ui.rerender(panel("child"));
+  await screen.findByText("Output child");
+  ui.rerender(panel("other"));
+  await screen.findByText("Output other");
+  expect(screen.queryByText("Output child")).toBeNull();
+});
+
+it("shows a failed Stop and lets the user retry without reloading the timeline", async () => {
+  const b = await bench();
+  const control = vi.fn()
+    .mockRejectedValueOnce(new Error("transport reset"))
+    .mockResolvedValue({ ok: true, value: { accepted: true } });
+  Object.assign(b.remote, { control });
+  drawTimeline(b);
+  await screen.findByText("Output child");
+  fireEvent.click(screen.getByRole("button", { name: en.stopAction }));
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain(t("stopFailed", { name: "Builder" }));
+  fireEvent.click(within(alert).getByRole("button", { name: en.retry }));
+  await vi.waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  expect(control).toHaveBeenCalledTimes(2);
+  expect(b.remote.timeline).toHaveBeenCalledTimes(1);
+});
+
+it("identifies a rejected Stop all request and retries only the affected worker", async () => {
+  const b = await bench();
+  const control = vi.fn()
+    .mockResolvedValueOnce({ ok: true, value: { accepted: true } })
+    .mockResolvedValueOnce({ ok: false, error: { message: "unavailable" } })
+    .mockResolvedValue({ ok: true, value: { accepted: true } });
+  Object.assign(b.remote, { control });
+  b.client.store.accept({
+    ...snapshot(),
+    revision: 2,
+    workers: [
+      ...snapshot().workers,
+      { ...snapshot().workers[0], workerId: sid("other"), name: "Scout" },
+    ],
+  });
+  drawTimeline(b);
+  await screen.findByText("Output child");
+  fireEvent.click(screen.getByRole("button", { name: en.stopAll }));
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain(t("stopFailed", { name: "Scout" }));
+  expect(alert.textContent).not.toContain("Builder");
+  fireEvent.click(within(alert).getByRole("button", { name: en.retry }));
+  await vi.waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  expect(control.mock.calls.map((args) => args[1].worker_id)).toEqual([
+    "child", "other", "other",
+  ]);
+});
+
+it("labels resumed worker turns without rendering internal payloads as inputs", async () => {
+  const turns = (["workerResult", "backgroundResult"] as const).map((notice, i) =>
+    timelineTurn(2 - i, {
+      inputs: [{ id: notice, seq: i, time: i, notice, text: "" }],
+    }),
+  );
+  const b = await bench(undefined, undefined, turns);
+  drawTimeline(b);
+  await screen.findByText(en.workerResult);
+  expect(screen.getByText(en.backgroundResult)).toBeTruthy();
+  expect(screen.queryByText(en.emptyInput)).toBeNull();
 });

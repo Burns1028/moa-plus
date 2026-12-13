@@ -145,6 +145,23 @@ async function normalizeCoordinatorStep(
       !(host.record(agent.id) ?? host.owner(agent.id))
     )
       return decision;
+    // Explicit native input resumed this Worker. The ordinary claim loop below
+    // will include its parked reports in this same step, with their original IDs.
+    if (owner.workers.some((w) => w.id === agent.id && w.reportsPaused)) {
+      await waitForTurn(
+        host.update(rootId, (r) => {
+          control.throwIfAborted();
+          return {
+            ...r,
+            workers: r.workers.map((w) =>
+              w.id === agent.id ? { ...w, reportsPaused: false } : w,
+            ),
+          };
+        }),
+        control,
+      );
+      control.throwIfAborted();
+    }
     if (
       host.record(agent.id)?.project.mode === "enabled" &&
       decision.messages.some((m) => m.source.kind === "user")

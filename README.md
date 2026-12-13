@@ -20,12 +20,12 @@
 
 Single-threaded agents hit three structural ceilings on deep debugging, large codebase exploration, and high-stakes edits: **context rot**, **serial latency**, and **self-confirmation bias**. MoA+ separates work into a clean control plane, execution plane, and independent verification plane on top of DSH's native runtime:
 
-- **Thin Coordinator (Control Plane)**: owns user intent, decomposition, evidence arbitration, and final delivery. High-entropy execution tools (`pwsh`, `bash`, `edit`, `write`, `grep`, `read_image`, `web_search`, `web_fetch`) live exclusively on Workers so raw shell logs and failed trials never pollute the main context. Pure Q&A and lightweight `read`/`glob` lookups still finish directly in 1 step with zero overhead.
+- **Coordinator** can handle one deliverable directly under native DSH permissions. It can delegate independent work in parallel. Set `thinCoordinator: true` to reserve commands, writes and heavy inspection for Workers.
 - **Four Orthogonal Specialists (Execution Plane)**: `moa_dispatch` runs up to 20 isolated persistent Workers in parallel — `Investigator` (read-only evidence gathering and diagnosis), `Executor` (edits, builds, and tests), `Critic` (independent review and reproducible checks), and `Researcher` (web and documentation lookup). `moa_branch` forks committed history for counterfactual comparisons.
 - **Adaptive Workspaces & Compute Routing**: `workspace` defaults to `auto` — read-only roles, non-Git directories, and single-writer tasks run directly in `shared` mode, while >= 2 concurrent write workers automatically isolate edits in Git worktrees (explicit `isolated` stays strict) with Coordinator-level `moa_workspace` (`diff` / `land`) inspection and 3-way merge landing. Each assignment accepts per-worker `effort` (`low` / `medium` / `high` via native `agent.model.select()`), optional `model`, `evidence_required`, and `constraints`.
 - **Direct Messaging & Clean Pivoting**: `moa_message` supports asynchronous `notify` (`steer`/`queue`) and deadlock-checked blocking `request`/`reply_to`; `moa_observe` inspects status or waits natively; `moa_stop(destroy=true)` cleanly discards stale or polluted branches before redirecting. Slow tools promote to native background jobs automatically.
 - **Session-Isolated Memory & Pointer over Payload**: each session stores its own `notes.md`, `archived.md`, `rubrics.md`, and offloaded reports under `<workspace>/.moa/sessions/<projectId>/` via Coordinator-only `moa_notes`, eliminating cross-session contamination, while `context/index.md` (`moa_context`) preserves workspace-shared verified facts. Oversized worker reports (> 6,000 chars) automatically offload to disk and return a bounded preview plus file pointer.
-- **Risk-Triggered Blind Verification**: direct chat and single clean read-only lookups close with zero verification overhead. Whenever a task runs an `Executor`, mutates workspace files, synthesizes multiple workers, recovers from errors, or invokes `moa_review`, MoA+ automatically triggers a hidden Rubric Builder and an independent blind Outcome Verifier (isolated from the Coordinator's reasoning chain) to verify primary artifacts against the original human request.
+- **Independent verification** checks the proposed answer and artifacts against the original request after a command, edit, write, execution assignment, workspace change, multiple assignments, Worker failure or explicit `moa_review`. Chat and simple file lookups skip this step.
 
 Typing `@` in an enabled MoA+ Coordinator also exposes five built-in orchestration packs (**并行攻坚**, **多方会审**, **协同探索**, **迭代精修**, **统筹推进**) that expand into editable prompts. See the [orchestration guide](docs/orchestration.md).
 
@@ -60,9 +60,10 @@ Configure a model in native settings, open a new conversation, and toggle **MoA+
 MoA+ integrates directly into DSH's native interface and interaction model:
 
 - **Per-conversation toggle**: click the **MoA+** wordmark before the first message to enable the mode; once started, the conversation keeps that identity.
+- **Updates in the main chat**. The Coordinator can share a finding while work continues. Open a Worker to follow its conversations. After the final answer, earlier updates are available in the turn’s process.
 - **Capsules are live child conversations**: click any Worker capsule (or expand the Coordinator in the sidebar) to open its native conversation and give direct instructions; the Coordinator observes your updates automatically.
 - **Live human steering**: while Workers execute, the Coordinator stays clean and responsive to native `steer`, `queue`, attachments, and file references.
-- **Workers timeline & working notes**: inspect turn-by-turn Worker inputs, outputs, and file artifacts in the closable `Workers` tab alongside the session's `notes.md` view.
+- **Workers timeline & working notes**. Open *Views → Workers* for each Worker’s inputs, outputs, and files by turn. The same menu opens the session’s working notes.
 
 ---
 

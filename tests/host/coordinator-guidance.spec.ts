@@ -47,7 +47,7 @@ function policyCopies(request: GenerateOptions) {
   );
 }
 
-it.each([true, false, "on-demand"] as const)("describes configured outcome verification in Coordinator facts only (mode=%s)", async (completionVerification) => {
+it.each([true, false, "on-demand", "risk-triggered"] as const)("aligns dispatch guidance with configured outcome verification (mode=%s)", async (completionVerification) => {
   const f = await fixture(undefined, { completionVerification });
   try {
     const call = (name: string, args: object): StreamChunk[] => {
@@ -80,6 +80,10 @@ it.each([true, false, "on-demand"] as const)("describes configured outcome verif
     await agent.whenIdle();
     const request = f.adapter.requests.find((entry) => entry.sessionId === agent.id)!;
     const facts = runtimeText(request);
+    const dispatcher = request.tools?.find(tool => tool.name === "moa_dispatch");
+    expect(dispatcher).toBeDefined();
+    expect(dispatcher!.description?.includes("independently verifies Executor deliverables"))
+      .toBe(completionVerification === true || completionVerification === "risk-triggered");
     expect(request.tools?.map(tool => tool.name)).not.toContain("moa_submit_review");
     if (completionVerification === true) {
       expect(facts).toContain("MoA+ prepares the project's host-managed rubrics.md from human requirements and explicitly referenced specification snapshots");
@@ -93,6 +97,9 @@ it.each([true, false, "on-demand"] as const)("describes configured outcome verif
       expect(review.tools?.map(tool => tool.name)).toEqual(expect.arrayContaining([
         "moa_read_checklist", "moa_read_delivery", "moa_submit_review",
       ]));
+    } else if (completionVerification === "risk-triggered") {
+      expect(facts).toContain("risk-triggered");
+      expect(verifierStep).toBe(0);
     } else if (completionVerification === false) {
       expect(facts).toContain("Automatic outcome verification is not enabled in this runtime");
       expect(facts).not.toContain("automatically runs an independent tool-backed Outcome Verifier");

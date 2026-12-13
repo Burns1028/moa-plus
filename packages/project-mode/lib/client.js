@@ -30,6 +30,7 @@ window.__ModuleLoader__.load({
 		let zod = require("zod");
 		let _deepseek_ai_dsh_client_ui_primitives = require("@deepseek-ai/dsh-client-ui-primitives");
 		let react_jsx_runtime = require("react/jsx-runtime");
+		let react_dom = require("react-dom");
 		// ../../node_modules/@deepseek-ai/dsh-typert-protocol/lib/types/remote-info.js
 		/** Lazy assembly of generated Remote definitions using caller-supplied Zod; no runtime imports. */
 		/**
@@ -1757,6 +1758,11 @@ window.__ModuleLoader__.load({
 					"seq": zod.z.number(),
 					"time": zod.z.number(),
 					"text": zod.z.string(),
+					"notice": zod.z.union([
+						zod.z.undefined(),
+						zod.z.literal("backgroundResult"),
+						zod.z.literal("workerResult")
+					]).optional().describe("A synthetic continuation label. Internal results stay in the native session."),
 					"displayText": zod.z.union([zod.z.undefined(), zod.z.string()]).optional().describe("UI-only body without an exactly verified MoA transport/birth identity prefix; text stays original."),
 					"attachments": zod.z.union([zod.z.undefined(), zod.z.array(zod.z.union([zod.z.object({
 						"type": zod.z.literal("file"),
@@ -1799,6 +1805,11 @@ window.__ModuleLoader__.load({
 					"seq": zod.z.number(),
 					"time": zod.z.number(),
 					"text": zod.z.string(),
+					"notice": zod.z.union([
+						zod.z.undefined(),
+						zod.z.literal("backgroundResult"),
+						zod.z.literal("workerResult")
+					]).optional().describe("A synthetic continuation label. Internal results stay in the native session."),
 					"displayText": zod.z.union([zod.z.undefined(), zod.z.string()]).optional().describe("UI-only body without an exactly verified MoA transport/birth identity prefix; text stays original."),
 					"attachments": zod.z.union([zod.z.undefined(), zod.z.array(zod.z.union([zod.z.object({
 						"type": zod.z.literal("file"),
@@ -2740,7 +2751,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1054,
+						"line": 1058,
 						"column": 9
 					}
 				},
@@ -3018,7 +3029,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1070,
+						"line": 1074,
 						"column": 9
 					}
 				},
@@ -3868,7 +3879,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1017,
+						"line": 1021,
 						"column": 10
 					}
 				},
@@ -3924,7 +3935,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1044,
+						"line": 1048,
 						"column": 10
 					}
 				},
@@ -4169,7 +4180,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1082,
+						"line": 1086,
 						"column": 9
 					}
 				},
@@ -4261,7 +4272,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1136,
+						"line": 1140,
 						"column": 3
 					}
 				},
@@ -4403,7 +4414,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1141,
+						"line": 1145,
 						"column": 9
 					}
 				},
@@ -5243,7 +5254,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 991,
+						"line": 995,
 						"column": 9
 					}
 				},
@@ -5342,6 +5353,11 @@ window.__ModuleLoader__.load({
 														"seq": { "type": "number" },
 														"time": { "type": "number" },
 														"text": { "type": "string" },
+														"notice": {
+															"type": "string",
+															"enum": ["backgroundResult", "workerResult"],
+															"description": "A synthetic continuation label. Internal results stay in the native session."
+														},
 														"displayText": {
 															"type": "string",
 															"description": "UI-only body without an exactly verified MoA transport/birth identity prefix; text stays original."
@@ -5481,6 +5497,11 @@ window.__ModuleLoader__.load({
 														"seq": { "type": "number" },
 														"time": { "type": "number" },
 														"text": { "type": "string" },
+														"notice": {
+															"type": "string",
+															"enum": ["backgroundResult", "workerResult"],
+															"description": "A synthetic continuation label. Internal results stay in the native session."
+														},
 														"displayText": {
 															"type": "string",
 															"description": "UI-only body without an exactly verified MoA transport/birth identity prefix; text stays original."
@@ -5660,7 +5681,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1105,
+						"line": 1109,
 						"column": 10
 					}
 				}
@@ -6353,11 +6374,6 @@ window.__ModuleLoader__.load({
 			if (root !== "" && normalized.startsWith(`${root}/`)) return sessionFileAddress(sessionId, normalized.slice(root.length + 1));
 			return sessionFileAddress(sessionId, normalized);
 		}
-		// src/shared/worker-membership.ts
-		/** Public membership excludes removed Workers and creation-only placeholders. */
-		function isVisibleWorker(worker) {
-			return worker.lifecycle !== "deleted" && worker.lifecycle !== "provision-failed";
-		}
 		// src/client/hooks.ts
 		/** Stable selected snapshot prevents unrelated token frames from rendering a row. */
 		function useSelected(subscribe, select) {
@@ -6450,6 +6466,11 @@ window.__ModuleLoader__.load({
 			};
 			return null;
 		}
+		// src/shared/worker-membership.ts
+		/** Public membership excludes removed Workers and creation-only placeholders. */
+		function isVisibleWorker(worker) {
+			return worker.lifecycle !== "deleted" && worker.lifecycle !== "provision-failed";
+		}
 		// src/client/styles.ts
 		/** Only Project-owned controls; native sidebar rows keep all native styling. */
 		const styles = `
@@ -6495,10 +6516,38 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 .pm-agent-message{box-sizing:border-box;width:100%;max-width:100%;min-width:0;margin:10px 0;border:1px solid var(--dsw-alias-border-l4);border-radius:10px;color:var(--dsw-alias-label-primary);font:inherit;text-align:left;overflow-wrap:anywhere}
 .pm-agent-message>summary{list-style:none;cursor:pointer;padding:10px 12px;border-radius:10px}.pm-agent-message>summary::-webkit-details-marker{display:none}.pm-agent-message>summary:hover{background:var(--dsw-alias-interactive-bg-hover)}.pm-agent-message>summary:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
 .pm-agent-message[data-settled]>summary{padding:8px 12px}
+.pm-user-update{margin:6px 0;color:var(--dsw-alias-label-primary);font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
+.pm-update-receipt{padding:0;border:0;background:none;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px}
+button.pm-update-receipt{cursor:pointer}button.pm-update-receipt:hover{text-decoration:underline}
 .pm-agent-heading{display:flex;align-items:center;gap:7px;min-width:0;font-size:12px;line-height:20px}.pm-agent-heading>.pm-worker-icon{width:16px;height:16px}.pm-agent-sender{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}.pm-agent-kind{flex:none;color:var(--dsw-alias-label-tertiary);font-size:11px}.pm-agent-chevron{width:14px;height:14px;margin-left:auto;flex:none;fill:none;stroke:var(--dsw-alias-label-tertiary);stroke-width:1.5;transition:transform .15s}.pm-agent-message[open]>summary .pm-agent-chevron{transform:rotate(90deg)}
 .pm-agent-preview{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin:4px 21px 0 23px;color:var(--dsw-alias-label-secondary);font-size:13px;line-height:1.6}
 .pm-agent-body{min-width:0;padding:12px;border-top:1px solid var(--dsw-alias-border-l4);font-size:13px;line-height:1.65}.pm-agent-body>*:first-child{margin-top:0}.pm-agent-body>*:last-child{margin-bottom:0}.pm-agent-reasoning{margin:0 0 10px;color:var(--dsw-alias-label-secondary)}.pm-agent-reasoning>summary{cursor:pointer;font-size:12px}.pm-agent-reasoning[open]>summary{margin-bottom:8px}
 .pm-agent-empty{color:var(--dsw-alias-label-tertiary)}
+.pm-first-guide{
+  --pm-guide-accent:#526b00;--pm-guide-bg:#f7f9ef;--pm-guide-edge:#dce4c8;
+  position:relative;display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;
+  width:max-content;max-width:calc(100% - 32px);box-sizing:border-box;
+  margin:4px 16px 12px;padding:8px 10px 8px 13px;border:1px solid var(--pm-guide-edge);
+  border-radius:13px;background:var(--pm-guide-bg);color:var(--dsw-alias-label-primary);
+  font:inherit;font-size:13px;line-height:20px;animation:pm-guide-in .24s ease-out both
+}
+body[data-ds-dark-theme] .pm-first-guide{--pm-guide-accent:#cbff45;--pm-guide-bg:#23291b;--pm-guide-edge:#47562f}
+.pm-guide-line{position:relative;min-width:0;overflow-wrap:anywhere}
+.pm-guide-readable{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.pm-guide-measure{visibility:hidden}
+.pm-guide-typed{position:absolute;inset:0}
+.pm-guide-caret{display:inline-block;width:1px;height:1em;vertical-align:-2px;margin-inline-start:1px;background:var(--pm-guide-accent)}
+.pm-guide-actions{display:flex;align-items:center;gap:3px}
+.pm-guide-by-toggle{position:fixed;z-index:100;margin:0;max-width:min(300px,calc(100vw - 24px));flex-wrap:nowrap;padding:6px 6px 6px 12px;gap:6px}
+.pm-guide-description{min-width:0;position:relative}
+.pm-guide-description>.pm-guide-line{display:block}
+.pm-guide-by-toggle>button{flex:none}
+.pm-mode-button[aria-describedby]:enabled{
+  outline:1px solid #526b00;outline-offset:3px
+}
+body[data-ds-dark-theme] .pm-mode-button[aria-describedby]:enabled{outline-color:#cbff45}
+@keyframes pm-guide-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){.pm-first-guide{animation:none}}
 `;
 		// src/client/worker-icon.tsx
 		const colors = [
@@ -6866,7 +6915,7 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 				}, c.key))
 			});
 		}
-		function ProjectToggle({ client, sessionId, running, open, t }) {
+		function ProjectToggle({ client, sessionId, running, buttonRef, guideDescriptionId, open, t }) {
 			useStylesheet("moa-core", styles);
 			const state = useSelected(client.subscribeModes, () => client.mode(sessionId));
 			const projectMode = useSelected(client.store.subscribe, () => {
@@ -6900,8 +6949,10 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 				"aria-busy": state.busy,
 				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
 					type: "button",
+					ref: buttonRef,
 					className: "pm-mode-button",
 					"aria-label": t("project"),
+					"aria-describedby": guideDescriptionId,
 					"aria-pressed": state.value?.enabled ?? false,
 					title: reason ? t(`blocked.${reason}`) : state.value?.enabled ? t("toggleEnabledHint") : t("toggleHint"),
 					disabled: state.busy || !state.value?.canToggle,
@@ -6918,7 +6969,8 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 		// src/client/panel-styles.ts
 		const panelStyles = `
 .pm-workers-panel{display:grid;grid-template-columns:minmax(128px,29%) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);height:100%;min-height:0;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px}
-.pm-team-bar{grid-column:1 / -1;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 14px;border-bottom:1px solid var(--dsw-alias-border-primary,#8883);font-size:12px;color:var(--dsw-alias-label-secondary,#999)}
+.pm-team-bar{grid-column:1 / -1;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;max-height:10em;overflow:auto;gap:10px;padding:8px 14px;border-bottom:1px solid var(--dsw-alias-border-primary,#8883);font-size:12px;color:var(--dsw-alias-label-secondary,#999)}
+.pm-stop-failure{flex-basis:100%;overflow-wrap:anywhere;color:var(--dsw-alias-state-danger-primary,#c44)}
 .pm-team-bar button{border:0;background:transparent;padding:2px 6px;border-radius:5px;font:inherit;font-size:12px;color:var(--dsw-alias-state-danger-primary,#c44);cursor:pointer}
 .pm-team-bar button:hover{background:var(--dsw-alias-interactive-bg-hover,#8882)}
 .pm-team-bar button:disabled{opacity:.5;cursor:default}
@@ -6998,7 +7050,7 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 			const outcome = turn.outcome === null ? "working" : turn.outcome === "handoff" ? "continued" : turn.outcome === "completed" ? "completed" : turn.outcome === "aborted" ? "stopped" : "failed";
 			const body = (messages) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)(MessageBody, {
 				message: {
-					text: messages.map((message) => message.displayText ?? message.text).filter(Boolean).join("\n\n"),
+					text: messages.map((message) => message.notice ? t(message.notice) : message.displayText ?? message.text).filter(Boolean).join("\n\n"),
 					attachments: messages.flatMap((message) => message.attachments ?? [])
 				},
 				labels,
@@ -7055,15 +7107,19 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 				]
 			});
 		}
-		function WorkersPanel({ client, open, timeline, sessionId, useTabInfo, t }) {
+		function WorkersPanel(props) {
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(SessionWorkersPanel, { ...props }, props.sessionId);
+		}
+		function SessionWorkersPanel({ client, open, timeline, sessionId, useTabInfo, t }) {
 			const project = useSelected(client.store.subscribe, () => projectForSession(client, sessionId));
 			const generation = useSelected(client.subscribeModes, () => client.connectionVersion);
 			useStylesheet("moa-panel", panelStyles);
 			useSelected(client.subscribeModes, () => client.modeVersion);
 			const { tab } = useTabInfo();
-			const [chosen, choose] = react.useState();
+			const [chosen, choose] = react.useState(sessionId);
+			const [failedStops, setFailedStops] = react.useState(() => /* @__PURE__ */ new Map());
 			const axisRef = react.useRef(null);
-			const workers = (project?.workers ?? []).filter(isVisibleWorker), worker = workers.find((w) => w.workerId === chosen) ?? workers[0];
+			const workers = (project?.workers ?? []).filter(isVisibleWorker), worker = workers.find((w) => w.workerId === chosen) ?? workers.find((w) => w.workerId === sessionId) ?? workers[0];
 			const nativeReady = worker?.lifecycle === "active" && worker.availability === "live";
 			const [windowSize, setWindowSize] = react.useState(10), [retry, setRetry] = react.useState(0);
 			const [state, setState] = react.useState();
@@ -7128,22 +7184,48 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 			});
 			const activeWorkers = workers.filter((w) => w.phase === "working" || w.phase === "starting");
 			const allStopping = activeWorkers.length > 0 && activeWorkers.every((w) => client.isStoppingWorker(w.workerId));
+			async function stop(target) {
+				if (!project || client.isStoppingWorker(target.workerId)) return;
+				const ok = await client.stopWorker(project.project.coordinatorSessionId, target.workerId);
+				setFailedStops((previous) => {
+					const next = new Map(previous);
+					if (ok) next.delete(target.workerId);
+					else next.set(target.workerId, target.startedAt);
+					return next;
+				});
+			}
 			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 				className: "pm-workers-panel",
 				children: [
 					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 						className: "pm-team-bar",
-						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: activeWorkers.length > 0 ? t("teamSummaryRunning", {
-							running: activeWorkers.length,
-							total: workers.length
-						}) : t("teamSummaryIdle", { total: workers.length }) }), activeWorkers.length >= 2 && project && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
-							type: "button",
-							disabled: allStopping,
-							onClick: () => {
-								for (const w of activeWorkers) client.stopWorker(project.project.coordinatorSessionId, w.workerId);
-							},
-							children: t("stopAll")
-						})]
+						children: [
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: activeWorkers.length > 0 ? t("teamSummaryRunning", {
+								running: activeWorkers.length,
+								total: workers.length
+							}) : t("teamSummaryIdle", { total: workers.length }) }),
+							activeWorkers.length >= 2 && project && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+								type: "button",
+								disabled: allStopping,
+								onClick: () => {
+									for (const w of activeWorkers) stop(w);
+								},
+								children: t("stopAll")
+							}),
+							activeWorkers.map((w) => failedStops.has(w.workerId) && failedStops.get(w.workerId) === w.startedAt && !client.isStoppingWorker(w.workerId) ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+								className: "pm-stop-failure",
+								role: "alert",
+								children: [
+									t("stopFailed", { name: w.name }),
+									" ",
+									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: () => void stop(w),
+										children: t("retry")
+									})
+								]
+							}, w.workerId) : null)
+						]
 					}),
 					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("nav", {
 						className: "pm-workers-list",
@@ -7200,9 +7282,7 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 									type: "button",
 									className: "pm-worker-stop",
 									disabled: client.isStoppingWorker(worker.workerId),
-									onClick: () => {
-										client.stopWorker(project.project.coordinatorSessionId, worker.workerId);
-									},
+									onClick: () => void stop(worker),
 									children: t(client.isStoppingWorker(worker.workerId) ? "stoppingAction" : "stopAction")
 								}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
 									type: "button",
@@ -7258,7 +7338,6 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 		// src/client/panels.tsx
 		const WORKERS = "project-mode-workers";
 		function registerProjectPanels(ctx, client, open) {
-			const initialized = /* @__PURE__ */ new Set();
 			const shared = () => ({
 				client,
 				open,
@@ -7297,47 +7376,6 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 					},
 					children: t("notesPanel")
 				})] });
-			}));
-			ctx.slots.inject("conversation.session.header.actions", () => ctx.slots.register({
-				name: "conversation.session.header.actions",
-				id: "project-mode.panels"
-			}, function ProgressiveWorkersPanel({ sessionId, useSession }) {
-				const project = useSelected(client.store.subscribe, () => projectForSession(client, sessionId));
-				const hasVisibleWorkers = Boolean(project?.workers.some(isVisibleWorker));
-				const mounted = useSelected(ctx.sidebarRight.mounted.subscribe, ctx.sidebarRight.mounted.getSnapshot);
-				const openState = useSession((s) => s.openState);
-				const types = useSelected((listener) => ctx.sidebarRightTabs.subscribe(listener), () => ctx.sidebarRightTabs.entries());
-				react.useEffect(() => {
-					if (mounted !== sessionId || project?.project.mode !== "enabled" || !hasVisibleWorkers) return;
-					const marker = `project-mode.panels.v2.${sessionId}`;
-					if (initialized.has(marker)) return;
-					try {
-						if (localStorage.getItem(marker)) return;
-					} catch {}
-					const frame = requestAnimationFrame(() => {
-						if (ctx.sidebarRight.mounted.getSnapshot() !== sessionId) return;
-						const existing = ctx.sidebarRight.tabsIn(sessionId), previous = ctx.sidebarRight.active();
-						const guide = existing.length === 1 && existing[0].kind === "guide" ? existing[0] : void 0;
-						if (!existing.some((tab) => tab.kind === WORKERS)) ctx.sidebarRight.openTabIn(sessionId, WORKERS, guide ? { replaceTab: guide.id } : {});
-						const workers = ctx.sidebarRight.tabsIn(sessionId).find((tab) => tab.kind === WORKERS);
-						if (!workers) return;
-						initialized.add(marker);
-						ctx.sidebarRight.focus(previous && !guide ? previous.id : workers.id);
-						try {
-							localStorage.setItem(marker, "1");
-						} catch {}
-					});
-					return () => cancelAnimationFrame(frame);
-				}, [
-					project?.project.id,
-					project?.project.mode,
-					hasVisibleWorkers,
-					mounted,
-					openState,
-					sessionId,
-					types
-				]);
-				return null;
 			}));
 		}
 		// src/client/tail.ts
@@ -7582,6 +7620,19 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 		}
 		// src/client/locales.ts
 		const en = {
+			guideEnable: "Select MoA+ to try a task with multiple assistants.",
+			guideClose: "Close the MoA+ guide",
+			guideExample: "Try a sample task, or write something of your own.",
+			guideSend: "Make the request your own, then send it when ready.",
+			guideWorkers: "Open a worker card above to see how that part is going.",
+			guideResult: "Your result is ready.",
+			guideResultOneWorker: "Your result is ready. One worker contributed.",
+			guideResultWorkers: "Your result is ready. {count} workers contributed.",
+			guideFill: "Fill in sample",
+			guideSkip: "Skip",
+			guideDone: "Got it",
+			guideMenu: "MoA+ first-run guide",
+			guideExamplePrompt: "Our notes exporter supports both default order and title sorting. Work on two things in parallel: write a three-line user update and list three acceptance checks. Combine them into a short release card.",
 			timeline: "Work timeline",
 			noWorkers: "No workers yet",
 			selectWorker: "Select a worker to view its work.",
@@ -7589,6 +7640,7 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 			stopWorker: "Stop {name}",
 			stopAction: "Stop",
 			stopAll: "Stop all",
+			stopFailed: "Could not stop {name}.",
 			stoppingAction: "Stopping…",
 			teamSummaryRunning: "{running} running · {total} total",
 			teamSummaryIdle: "{total} workers",
@@ -7602,12 +7654,18 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 			timelineOutputs: "Output",
 			timelineArtifacts: "Artifacts",
 			emptyInput: "No new input in this turn",
+			backgroundResult: "A background tool returned a result.",
+			workerResult: "A child worker reported back.",
 			collapseText: "Collapse full text",
 			fromCoordinator: "Coordinator",
 			fromAgent: "Agent",
 			fromUser: "User",
 			messageFrom: "From {name}",
 			messageContent: "Message content",
+			updateSending: "Sending update…",
+			updateSent: "Update sent",
+			updateInterrupted: "Update interrupted",
+			updateFailed: "Update failed",
 			agentMessage: "Message",
 			agentReport: "Report",
 			agentAssignment: "Assignment",
@@ -7675,6 +7733,19 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 			"verification.haltedCount": "Blind review found {count} unresolved gap(s)"
 		};
 		const zh = {
+			guideEnable: "点 MoA+，试试让多个助手分工。",
+			guideClose: "关闭 MoA+ 引导",
+			guideExample: "试一条示例，也可以写自己的任务。",
+			guideSend: "这条需求可以改，准备好后点发送。",
+			guideWorkers: "点开上方的子助手卡片，就能看各自的进展。",
+			guideResult: "结果已就绪。",
+			guideResultOneWorker: "结果已就绪，1 位子助手参与。",
+			guideResultWorkers: "结果已就绪，{count} 位子助手参与。",
+			guideFill: "填入示例",
+			guideSkip: "跳过",
+			guideDone: "知道了",
+			guideMenu: "MoA+ 使用引导",
+			guideExamplePrompt: "笔记导出工具支持默认顺序和标题排序。请并行准备两项内容：写三行用户更新说明，列三条验收检查。最后合成一份简短的发布卡片。",
 			timeline: "工作轴",
 			noWorkers: "还没有子智能体",
 			selectWorker: "选择一个子智能体查看工作记录。",
@@ -7682,6 +7753,7 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 			stopWorker: "中止 {name}",
 			stopAction: "中止",
 			stopAll: "全部中止",
+			stopFailed: "未能中止「{name}」。",
 			stoppingAction: "正在中止…",
 			teamSummaryRunning: "{running} 运行中 · 共 {total} 个",
 			teamSummaryIdle: "共 {total} 个子智能体",
@@ -7695,12 +7767,18 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 			timelineOutputs: "输出",
 			timelineArtifacts: "产物",
 			emptyInput: "本轮无新输入",
+			backgroundResult: "后台工具已返回结果。",
+			workerResult: "下级助手已发回汇报。",
 			collapseText: "收起全文",
 			fromCoordinator: "主协调器",
 			fromAgent: "子智能体",
 			fromUser: "用户",
 			messageFrom: "来自 {name}",
 			messageContent: "消息内容",
+			updateSending: "正在同步进展…",
+			updateSent: "已同步进展",
+			updateInterrupted: "同步已中断",
+			updateFailed: "进展同步失败",
 			agentMessage: "消息",
 			agentReport: "汇报",
 			agentAssignment: "任务",
@@ -7896,6 +7974,324 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 				})]
 			});
 		}
+		// src/client/user-update.tsx
+		function publishedText(event) {
+			if (event.type !== "tool/result" || event.surfaceOp !== "append" || event.data.message.isError) return;
+			const meta = event.data.meta;
+			if (!meta || typeof meta !== "object" || Array.isArray(meta)) return;
+			if (typeof meta.moaUserMessage === "string") return meta.moaUserMessage;
+		}
+		/** A published update sits outside collapsed tool steps and inside its native Turn's process. */
+		const userUpdateDefinition = {
+			kind: "project-mode-user-update",
+			target: "chat",
+			match(event) {
+				if (event.type !== "tool/result" || !publishedText(event)) return null;
+				const { turn, step, message } = event.data;
+				return {
+					id: JSON.stringify([
+						turn,
+						step,
+						message.toolCallId
+					]),
+					role: "start"
+				};
+			},
+			start: (_context, match) => publishedText(match.event),
+			update: (context) => context.state,
+			publication: () => "immediate",
+			buildViewNode(context) {
+				if (!context.start || !context.state) return null;
+				return {
+					kind: "project-mode-user-update",
+					target: "chat",
+					id: context.id,
+					key: context.key,
+					anchorSeq: context.start.event.seq,
+					location: context.start.location,
+					visibility: "visible",
+					groupTree: "process",
+					data: { text: context.state }
+				};
+			}
+		};
+		function UserUpdate({ node }) {
+			useStylesheet("moa-core", styles);
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+				className: "pm-user-update",
+				children: node.data.text
+			});
+		}
+		/** The native step keeps an inspectable receipt, including failures before publication. */
+		function UserUpdateReceipt(props) {
+			useStylesheet("moa-core", styles);
+			let label = props.t("updateSending");
+			if (props.phase === "result") label = props.block.isError ? props.t(props.block.error?.code === "interrupted" ? "updateInterrupted" : "updateFailed") : props.t("updateSent");
+			return props.inspect ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+				type: "button",
+				className: "pm-update-receipt",
+				onClick: props.inspect,
+				children: label
+			}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+				className: "pm-update-receipt",
+				children: label
+			});
+		}
+		// src/shared/tool-names.ts
+		/** Current model-facing MoA names. Stored native history keeps its original names. */
+		const moaToolNames = {
+			dispatch: "moa_dispatch",
+			branch: "moa_branch",
+			message: "moa_message",
+			sendUserMessage: "moa_send_user_message",
+			observe: "moa_observe",
+			stop: "moa_stop",
+			context: "moa_context",
+			notes: "moa_notes",
+			workspace: "moa_workspace",
+			review: "moa_review",
+			jobStatus: "moa_job_status",
+			jobStop: "moa_job_stop",
+			publishChecklist: "moa_publish_checklist",
+			readChecklist: "moa_read_checklist",
+			readDelivery: "moa_read_delivery",
+			submitReview: "moa_submit_review"
+		};
+		// src/client/first-run-guide.tsx
+		const progressKey = "project-mode.first-run-guide";
+		const finished = "finished";
+		function canStartGuide(session) {
+			return session.openState === "open" && session.blank && !session.running && !session.subagent;
+		}
+		function firstCompletedTaskTurn(chat) {
+			let firstInput = Infinity;
+			for (const node of chat.nodes.values()) {
+				if (node.kind !== "user") continue;
+				const { source, seq } = node.data;
+				if (source && typeof source === "object" && "kind" in source && source.kind === "user") firstInput = Math.min(firstInput, seq);
+			}
+			for (const turn of chat.timeline.turnOrder) {
+				const end = chat.timeline.turns.get(turn)?.end;
+				if (end?.data.reason.kind === "completed" && end.seq > firstInput) return turn;
+			}
+		}
+		function TypedLine({ text }) {
+			const characters = react.useMemo(() => Array.from(text), [text]);
+			const [count, setCount] = react.useState(0);
+			react.useEffect(() => {
+				if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+					setCount(characters.length);
+					return;
+				}
+				let cursor = 0;
+				const timer = window.setInterval(() => {
+					cursor += 1;
+					setCount(cursor);
+					if (cursor >= characters.length) window.clearInterval(timer);
+				}, 22);
+				return () => window.clearInterval(timer);
+			}, [characters]);
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+				className: "pm-guide-line",
+				role: "status",
+				children: [
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: "pm-guide-readable",
+						children: text
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: "pm-guide-measure",
+						"aria-hidden": "true",
+						children: text
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+						className: "pm-guide-typed",
+						"aria-hidden": "true",
+						children: [characters.slice(0, count).join(""), count < characters.length && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { className: "pm-guide-caret" })]
+					})
+				]
+			});
+		}
+		const copy = {
+			example: "guideExample",
+			send: "guideSend",
+			workers: "guideWorkers",
+			result: "guideResult"
+		};
+		function registerFirstRunGuide(ctx, client) {
+			let progress = null;
+			try {
+				if (localStorage.getItem(progressKey) !== null) progress = finished;
+			} catch {}
+			let result;
+			const listeners = /* @__PURE__ */ new Set();
+			const subscribe = (listener) => {
+				listeners.add(listener);
+				return () => {
+					listeners.delete(listener);
+				};
+			};
+			const notify = () => {
+				for (const listener of listeners) listener();
+			};
+			const clearResult = (sessionId) => {
+				if (result?.sessionId !== sessionId) return;
+				result = void 0;
+				notify();
+			};
+			const rememberSeen = () => {
+				try {
+					localStorage.setItem(progressKey, finished);
+				} catch {}
+			};
+			const setProgress = (next) => {
+				progress = next;
+				if (next !== null) rememberSeen();
+				notify();
+			};
+			const dismiss = () => {
+				result = void 0;
+				setProgress(finished);
+			};
+			ctx.slots.inject("conversation.input.dock", () => ctx.slots.register({
+				name: "conversation.input.dock",
+				id: "project-mode.first-run-guide",
+				locale: "project-mode"
+			}, function FirstRunBubble({ sessionId, session, input, useChat, t }) {
+				const current = useSelected(subscribe, () => progress);
+				const workerCount = useSelected(subscribe, () => result?.sessionId === sessionId ? result.workerCount : void 0);
+				const mode = useSelected(client.subscribeModes, () => client.mode(sessionId).value);
+				const workers = useSelected(client.store.subscribe, () => current === sessionId && client.store.project(sessionId)?.workers.some((worker) => worker.lifecycle === "active"));
+				const candidate = canStartGuide(session) && mode?.canToggle;
+				const completedTurn = useChat((chat) => current === sessionId && mode?.enabled ? firstCompletedTaskTurn(chat) : void 0);
+				react.useEffect(() => {
+					if (candidate && mode?.enabled && progress === null) setProgress(sessionId);
+					if (candidate && !mode?.enabled && progress === sessionId) setProgress(null);
+				}, [
+					candidate,
+					current,
+					mode?.enabled,
+					sessionId
+				]);
+				react.useEffect(() => {
+					if (progress !== sessionId || completedTurn === void 0) return;
+					const project = client.store.project(sessionId);
+					const participants = new Set(project?.turnMemberships.filter((member) => member.coordinatorTurn === completedTurn).map((member) => member.workerId));
+					result = {
+						sessionId,
+						workerCount: project?.workers.filter((worker) => participants.has(worker.workerId) && isVisibleWorker(worker)).length ?? 0
+					};
+					setProgress(finished);
+				}, [sessionId, completedTurn]);
+				react.useEffect(() => () => clearResult(sessionId), [sessionId]);
+				react.useEffect(() => {
+					if (session.running) clearResult(sessionId);
+				}, [sessionId, session.running]);
+				let stage;
+				const empty = input.draft === "" && input.attachmentIds.length === 0 && input.phase === "plain";
+				if (workerCount !== void 0 && !session.running) stage = "result";
+				else if (current === sessionId && session.running && workers) stage = "workers";
+				else if (candidate && mode?.enabled && (current === null || current === sessionId)) stage = empty ? "example" : "send";
+				if (!stage) return null;
+				let message = t(copy[stage]);
+				if (stage === "result" && workerCount !== void 0) {
+					if (workerCount === 1) message = t("guideResultOneWorker");
+					if (workerCount > 1) message = t("guideResultWorkers", { count: workerCount });
+				}
+				return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+					className: "pm-first-guide",
+					"data-guide-stage": stage,
+					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(TypedLine, { text: message }, message), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: "pm-guide-actions",
+						children: [stage === "example" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+							type: "button",
+							size: "sm",
+							variant: "outline",
+							onClick: () => {
+								const binding = ctx.sessions.binding(sessionId);
+								if (binding) ctx.conversation.input.requestDraftInitialization(binding, {
+									prompt: t("guideExamplePrompt"),
+									whenDraftExists: "keep"
+								});
+							},
+							children: t("guideFill")
+						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+							type: "button",
+							size: "sm",
+							onClick: dismiss,
+							children: t(stage === "result" ? "guideDone" : "guideSkip")
+						})]
+					})]
+				}, stage);
+			}));
+			ctx.inject(["sidebarRight"], (scope) => {
+				scope.slots.inject("sidebar.panellist.actions", () => scope.slots.register({
+					name: "sidebar.panellist.actions",
+					id: "project-mode.reopen-first-run-guide",
+					locale: "project-mode"
+				}, function ReopenGuide({ onDismiss, t }) {
+					const id = useSelected(scope.sidebarRight.mounted.subscribe, scope.sidebarRight.mounted.getSnapshot);
+					const session = id ? scope.sessions.binding(id)?.session : void 0;
+					if (!useSelected((listener) => session?.subscribe(listener) ?? (() => {}), () => {
+						const state = session?.getSnapshot();
+						return !!state?.blank && !state.running && !state.subagent;
+					})) return null;
+					return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.MenuItemButton, {
+						onSelect: () => {
+							result = void 0;
+							setProgress(null);
+							onDismiss();
+						},
+						children: t("guideMenu")
+					});
+				}));
+			});
+			return function GuidedProjectToggle(p) {
+				const { sessionId, useSession, useInput, t } = p;
+				const blank = useSession(canStartGuide);
+				const running = useSession((session) => session.running);
+				const empty = useInput((input) => input.draft === "" && input.attachmentIds.length === 0 && input.phase === "plain");
+				const mode = useSelected(client.subscribeModes, () => client.mode(sessionId));
+				const open = useSelected(subscribe, () => progress) === null && blank && empty && !mode.busy && mode.value?.canToggle === true && !mode.value.enabled;
+				const anchorRef = react.useRef(null);
+				const panelRef = react.useRef(null);
+				const descriptionId = react.useId();
+				const position = (0, _deepseek_ai_dsh_client_ui_primitives.useAnchoredPosition)({
+					open,
+					anchorRef,
+					panelRef,
+					side: "top",
+					gap: 8,
+					margin: 12
+				});
+				const visible = open && position !== null;
+				react.useEffect(() => {
+					if (visible) rememberSeen();
+				}, [visible]);
+				return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(ProjectToggle, {
+					...p,
+					running,
+					buttonRef: anchorRef,
+					guideDescriptionId: open ? descriptionId : void 0
+				}), open && (0, react_dom.createPortal)(/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+					ref: panelRef,
+					className: "pm-first-guide pm-guide-by-toggle",
+					"data-guide-stage": "enable",
+					style: position ?? { visibility: "hidden" },
+					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+						id: descriptionId,
+						className: "pm-guide-description",
+						children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(TypedLine, { text: t("guideEnable") })
+					}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+						type: "button",
+						size: "sm",
+						"aria-label": t("guideClose"),
+						onClick: dismiss,
+						icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconCloseOutlineRegular, { "aria-hidden": "true" })
+					})]
+				}), document.body)] });
+			};
+		}
 		// src/client/index.tsx
 		const inject = [
 			"remote",
@@ -7947,8 +8343,19 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 				en,
 				zh
 			}));
+			const GuidedProjectToggle = registerFirstRunGuide(ctx, client);
 			ctx.effect(() => ctx.uiConversation.events.register(humanBoundaryDefinition));
 			ctx.effect(() => ctx.uiConversation.events.register(workerTailDefinition));
+			ctx.effect(() => ctx.uiConversation.events.register(userUpdateDefinition));
+			ctx.slots.inject("conversation.chat.node", () => ctx.slots.register({
+				name: "conversation.chat.node",
+				key: "project-mode-user-update"
+			}, UserUpdate));
+			ctx.slots.inject("tool.call.toolview", () => ctx.slots.register({
+				name: "tool.call.toolview",
+				key: moaToolNames.sendUserMessage,
+				locale: "project-mode"
+			}, UserUpdateReceipt));
 			const refreshRoots = () => {
 				const list = ctx.sessions.list.getSnapshot();
 				for (const row of Object.values(list.byId)) if ((row.retainedBy.mainView ?? 0) > 0 && ctx.sessions.subagentAddress(row.id)) client.refreshMode(row.id);
@@ -7970,10 +8377,7 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 				order: 5,
 				locale: "project-mode",
 				inject: shared
-			}, (p) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)(ProjectToggle, {
-				...p,
-				running: p.useSession((session) => session.running)
-			})));
+			}, GuidedProjectToggle));
 			ctx.slots.inject("conversation.chat.node", () => ctx.slots.register({
 				name: "conversation.chat.node",
 				key: "project-mode-workers-tail",
@@ -8000,12 +8404,13 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 					historyReady
 				]);
 				const closed = p.useChat((s) => s.timeline.turns.get(p.node.data.turn)?.end !== void 0);
+				const workerSession = p.useSession((s) => Boolean(s.subagent));
 				const settled = p.useChat((s) => {
 					const reason = s.timeline.turns.get(p.node.data.turn)?.end?.data.reason.kind;
 					return reason === "completed" || reason === "handoff";
 				});
 				const selected = p.useChat((s) => segmentTail(s, p.node) !== null);
-				return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [p.node.data.incoming && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(AgentMessage, {
+				return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [workerSession && p.node.data.incoming && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(AgentMessage, {
 					...p,
 					message: p.node.data.incoming,
 					settled,

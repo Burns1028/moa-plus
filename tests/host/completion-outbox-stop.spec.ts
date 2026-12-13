@@ -155,6 +155,86 @@ it.each(["completed", "aborted"] as const)(
   },
 );
 
+it.each(["visible", "closed"])("parks a sibling report until its stopped recipient resumes (%s view)", async (view) => {
+  const f = await fixture();
+  const rootStarted = Promise.withResolvers<void>(), releaseRoot = Promise.withResolvers<void>();
+  const targetStarted = Promise.withResolvers<void>(), releaseSender = Promise.withResolvers<void>();
+  const control = new AbortController();
+  let stream: AsyncGenerator<unknown> | undefined;
+  try {
+    const { agent: root } = await f.ctx.agents.create({
+      sessionId: SessionId("sibling-report"), meta: { cwd: f.root },
+      agentOptions: { provider: "test", model: "test" },
+    });
+    await f.ctx.projectMode.setEnabled(root.id, true, 0, "enable");
+    const host = f.ctx.projectMode as any;
+    const { signal } = control;
+    let targetId: string | undefined;
+    f.adapter.handler = async (options) => {
+      if (options.sessionId === root.id) {
+        rootStarted.resolve();
+        await releaseRoot.promise;
+        return response("Coordinator finished.");
+      }
+      if (!targetId) {
+        targetId = options.sessionId;
+        targetStarted.resolve();
+        return untilAborted(options.signal!);
+      }
+      if (options.sessionId === targetId) return response("Received report.");
+      await releaseSender.promise;
+      return response("Sibling report.");
+    };
+    root.followup(input("Have the sender report to the recipient."));
+    await rootStarted.promise;
+    const task = { role: "General-purpose", workspace: "shared" };
+    const [recipient] = await host.moa.dispatch(root, [
+      { ...task, name: "Recipient", task: "Receive the report." },
+    ], "recipient", signal);
+    await targetStarted.promise;
+    const id = SessionId(recipient.workerId);
+    stream = host.followWorkerParent(root.id, id, signal);
+    await stream!.next();
+    await host.moa.dispatch(root, [
+      { ...task, name: "Sender", task: "Report.", reportTo: id },
+    ], "sender", signal);
+    await host.moa.stopWork(root, id, signal);
+    if (view === "closed") {
+      await stream!.return(undefined);
+      await expect.poll(() => f.ctx.agents.get(id)).toBeUndefined();
+    }
+    releaseSender.resolve();
+    const delivery = () => (host.record(root.id) as RecordState).deliveries.find(d => d.targetId === id);
+    await expect.poll(delivery).toMatchObject({ state: "pending", attempts: 0 });
+    releaseRoot.resolve();
+    await root.whenIdle();
+    expect(root.session.snapshotEvents().filter(e => e.type === "turn/end").at(-1))
+      .toMatchObject({ data: { reason: { kind: "completed" } } });
+    expect(delivery()?.state).toBe("pending");
+    if (view === "closed") {
+      stream = host.followWorkerParent(root.id, id, signal);
+      await stream!.next();
+    }
+    const target = f.ctx.agents.get(id)!;
+    await host.outbox.deliver(root.id);
+    expect(f.adapter.requests.filter(r => r.sessionId === id)).toHaveLength(1);
+    target.followup(input("Continue."));
+    await target.whenIdle();
+    await host.outbox.deliver(root.id);
+    await expect.poll(() => delivery()?.state).toBe("consumed");
+    expect(host.worker(host.record(root.id), id).reportsPaused).toBe(false);
+    expect(target.session.snapshotEvents().filter(e =>
+      e.type === "user/message" && e.data.id === delivery()?.message.id,
+    )).toHaveLength(1);
+  } finally {
+    releaseRoot.resolve();
+    releaseSender.resolve();
+    control.abort();
+    await stream?.return(undefined);
+    await f.dispose();
+  }
+});
+
 it("rechecks joined Stop after awaited native receipt adoption before admitting another result", async () => {
   const f = await fixture();
   const adopting = Promise.withResolvers<void>();

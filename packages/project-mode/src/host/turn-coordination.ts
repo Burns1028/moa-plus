@@ -127,9 +127,16 @@ export class TurnCoordination {
             throw new Error(
               `project-mode/admission-uncertain: ${uncertain.operationId}`,
             );
-          const results = r.deliveries.filter(
-            (d) => d.state !== "consumed" && d.state !== "suppressed",
-          );
+          // Reports parked by Stop remain owed to their recipient on resume.
+          // They cannot advance while the Coordinator waits for this turn.
+          const results = r.deliveries.filter((d) => {
+            if (d.state === "consumed" || d.state === "suppressed") return false;
+            if (!d.targetId || d.targetId === agent.id) return true;
+            return (
+              !r.workers.some((w) => w.id === d.targetId && w.reportsPaused) &&
+              !this.host.ctx.agents.get(SessionId(d.targetId))?.moaStopped
+            );
+          });
           const failed = results.find(
             (d) =>
               d.lastError && d.attempts > this.host.config.retryMaxAttempts,
@@ -208,15 +215,25 @@ export class TurnCoordination {
             return;
           }
           const busy = views.filter((v) => v.status === "busy");
+          const settled =
+            !results.length &&
+            !this.host.pendingOperations(agent.id) &&
+            !views.some((v) => v.queueLength || v.pendingSteerCount);
+          const entries = settled
+            ? busy.flatMap((v) =>
+                inspectLingeringBackground(this.host.ctx, v.workerId, v.name) ?? [],
+              )
+            : [];
+          const idleExceptBackground = settled && entries.length === busy.length;
+          const unacknowledged = entries.filter(
+            (entry) => !r.reminders[lingeringBackgroundKey(entry)],
+          );
           // Orphaned accepted assignments on completely idle workers (e.g. a
           // Worker crashed or the host restarted mid-worker-turn without
           // emitting turn/end) would otherwise deadlock every future turn.
           const orphanedPending =
             pending.length > 0 &&
-            !results.length &&
-            !this.host.pendingOperations(agent.id) &&
-            !busy.length &&
-            !views.some((v) => v.queueLength || v.pendingSteerCount) &&
+            idleExceptBackground &&
             pending.every((a) => {
               const view = views.find((v) => v.workerId === a.workerId);
               return (
@@ -227,7 +244,9 @@ export class TurnCoordination {
                 !view.pendingSteerCount
               );
             });
-          if (orphanedPending) {
+          // Resolve any outstanding daemon notice first. An acknowledged
+          // daemon cannot produce a completion for another idle Worker.
+          if (orphanedPending && !unacknowledged.length) {
             backgroundWait = undefined;
             const pairs = pending
               .map((a) => [a.workerId, a.id] as const)
@@ -281,38 +300,16 @@ export class TurnCoordination {
             );
             return;
           }
-          const onlyIdleBackground =
-            !pending.length &&
-            !results.length &&
-            !this.host.pendingOperations(agent.id) &&
-            !views.some((v) => v.queueLength || v.pendingSteerCount) &&
-            busy.length > 0 &&
-            busy.every(
-              (v) =>
-                inspectLingeringBackground(
-                  this.host.ctx,
-                  v.workerId,
-                  v.name,
-                ) !== undefined,
-            );
-          if (onlyIdleBackground) {
-            const entries = busy
-              .map(
-                (v) =>
-                  inspectLingeringBackground(
-                    this.host.ctx,
-                    v.workerId,
-                    v.name,
-                  )!,
-              )
-              .sort((a, b) => a.workerId.localeCompare(b.workerId));
-            const unacknowledged = entries.filter(
-              (e) => !r.reminders[lingeringBackgroundKey(e)],
-            );
+          if (
+            idleExceptBackground &&
+            busy.length &&
+            (!pending.length || orphanedPending)
+          ) {
             // If the Coordinator was already notified of every lingering
             // background worker and explicitly chose to conclude its turn (e.g.
             // an intentionally running daemon/app), release turn closure cleanly.
             if (!unacknowledged.length) return;
+            unacknowledged.sort((a, b) => a.workerId.localeCompare(b.workerId));
             const identity = JSON.stringify(
               unacknowledged.map((e) => lingeringBackgroundKey(e)),
             );

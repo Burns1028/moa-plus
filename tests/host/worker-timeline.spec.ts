@@ -445,3 +445,71 @@ it("streams native turns newest first with visible dialogue and recorded artifac
     await f.dispose();
   }
 });
+
+it("projects only the trigger of a resumed turn and keeps ordinary task inputs clean", async () => {
+  const parentId = SessionId("p");
+  const workerId = SessionId("c");
+  const background = createUserMessage({
+    source: {
+      kind: "moa-background-result",
+      form: "notice",
+      summary: "Private tool name",
+      tool_call_id: "internal-handle",
+    },
+    content: [{ type: "text", text: "INTERNAL_TOOL_RESULT" }],
+  });
+  const report = createUserMessage({
+    source: {
+      kind: "project-mode-result",
+      form: "relay",
+      workerId: SessionId("grandchild"),
+      workerTurn: 3,
+      completionId: "private-completion",
+    },
+    content: [{ type: "text", text: "PRIVATE_REPORT" }],
+  });
+  const task = createUserMessage({
+    source: { kind: "user" },
+    content: [{ type: "text", text: "Run the task." }],
+  });
+  const events = [
+    { type: "turn/start", data: { turn: 1 } },
+    { type: "user/message", data: task },
+    { type: "user/message", data: background },
+    { type: "turn/end", data: { turn: 1, reason: { kind: "handoff" } } },
+    { type: "turn/start", data: { turn: 2 } },
+    { type: "user/message", data: report },
+    { type: "turn/end", data: { turn: 2, reason: { kind: "completed" } } },
+    { type: "turn/start", data: { turn: 3 } },
+    { type: "user/message", data: { ...background, id: "resumed" } },
+    { type: "turn/end", data: { turn: 3, reason: { kind: "completed" } } },
+  ].map((event, seq) => ({ ...event, seq, time: seq + 100 }));
+  const host = {
+    record: () => ({ project: { coordinatorSessionId: parentId }, assignments: [] }),
+    worker: () => ({ lifecycle: "active" }),
+    view: async () => ({ status: "idle" }),
+    ctx: {
+      get: () => undefined,
+      sessionQuery: {
+        observeSession: async () => ({
+          inheritedEventCount: 0,
+          header: { cwd: "/workspace" },
+          cursor: events.length,
+          events,
+          [Symbol.dispose]() {},
+        }),
+      },
+    },
+  } as unknown as HostAccess;
+  const page = await readWorkerTimeline(
+    host, parentId, workerId, 10, new AbortController().signal,
+  );
+  expect(page.turns.map((turn) => turn.inputs)).toMatchObject([
+    [{ id: "resumed", seq: 8, time: 108, notice: "backgroundResult", text: "" }],
+    [{ id: report.id, seq: 5, time: 105, notice: "workerResult", text: "" }],
+    [{ id: task.id, actor: "user", text: "Run the task." }],
+  ]);
+  expect(JSON.stringify(page)).not.toMatch(
+    /INTERNAL_TOOL_RESULT|PRIVATE_REPORT|Private tool name|internal-handle|private-completion/,
+  );
+});

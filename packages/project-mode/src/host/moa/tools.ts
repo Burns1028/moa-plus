@@ -3,6 +3,8 @@ import { defineTool } from "@deepseek-ai/dsh-tools";
 import { SessionId } from "@deepseek-ai/dsh-session";
 import { z } from "zod";
 import type { MoAAgents } from "./agents.ts";
+import type { HostAccess } from "../host-access.ts";
+import type { CompletionVerificationMode } from "../config.ts";
 import { toolOperationId } from "../native.ts";
 import { peerMessageSchema, type MoAMessageBroker } from "./messages.ts";
 
@@ -156,17 +158,22 @@ const assignmentSchema = z.object({
     .max(20),
 });
 const roleDescription =
-  "Investigator: read/inspect/web/shell diagnostic evidence gathering (no file edit/write). Executor: full native execution tools for running commands, editing files, builds and tests. Critic: blind independent verification with read/inspect/shell checks (no file edit/write). Researcher: web_search, web_fetch, read, glob and grep.";
-export function createWorkDispatcher(agents: MoAAgents) {
+  "Investigator: read-only diagnosis with read/inspect/web/shell. Executor: full native tools for running commands, editing files, builds and tests. Critic: independently test a specific disputed claim with read-only evidence. Researcher: web_search, web_fetch, read, glob and grep.";
+export function createWorkDispatcher(agents: MoAAgents, verification: CompletionVerificationMode) {
+  const review = verification === true || verification === "risk-triggered"
+    ? " The Host independently verifies Executor deliverables before final delivery. Assign extra reviewers only a distinct unresolved question."
+    : "";
   return defineTool({
     name: moaToolNames.dispatch,
-    description:
-      "Start 1–20 clean-context specialist workers in parallel. Use this whenever a task needs local inspection, shell commands, file edits, image reading, web lookup, parallel hypothesis testing, or blind critique — keeping the Coordinator context clean. workspace defaults to auto (shared for read-only roles and non-Git folders; isolated Git worktree for Executor/General-purpose in Git repos).",
+    description: "Delegate a self-contained request with owner, or give specialists explicit tasks. Choose exactly one form." + review,
     parameters: {
+      owner: {
+        type: "string",
+        description: "Coordinator only. Use alone to name one Executor receiving this turn's single human text verbatim for discovery, execution and checks.",
+      },
       tasks: {
         type: "array",
-        required: true,
-        description: "Agents to start in parallel",
+        description: "Alternative to owner. Explicit assignments for independent workstreams, attachments, prior context or a specific role.",
         items: {
           type: "object",
           properties: {
@@ -219,10 +226,15 @@ export function createWorkDispatcher(agents: MoAAgents) {
     output,
     async execute(args, exec) {
       if (!exec.agent) throw new Error("moa/agent-required");
+      if ((args.owner === undefined) === (args.tasks === undefined))
+        throw new Error("moa/choose-owner-or-tasks: supply either owner or tasks");
+      const tasks = args.owner === undefined
+        ? assignmentSchema.parse(args).tasks
+        : [agents.currentAssignment(exec.agent, z.string().trim().min(1).parse(args.owner))];
       return JSON.stringify(
         await agents.dispatch(
           exec.agent,
-          assignmentSchema.parse(args).tasks,
+          tasks,
           toolOperationId(exec),
           exec.signal,
         ),
@@ -394,6 +406,28 @@ export function createWorkspaceTool(agents: MoAAgents) {
           exec.signal,
         ),
       );
+    },
+  });
+}
+
+export function createUserMessenger(host: Pick<HostAccess, "requireCoordinator">) {
+  return defineTool({
+    name: moaToolNames.sendUserMessage,
+    nativeOnly: true,
+    description:
+      "Show the user a concise update in the main conversation and continue the task immediately.",
+    parameters: {
+      text: { type: "string", required: true, description: "Update to display to the user" },
+    },
+    output: {
+      schema: output.schema,
+      render: () => [{ type: "text", text: "Sent." }],
+      presentationMeta: (_args, text: string) => ({ moaUserMessage: text }),
+    },
+    async execute(args, exec) {
+      if (!exec.agent) throw new Error("moa/agent-required");
+      host.requireCoordinator(exec.agent);
+      return z.string().trim().min(1).parse(args.text);
     },
   });
 }

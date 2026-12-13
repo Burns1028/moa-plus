@@ -209,6 +209,8 @@ export interface WorkerTimelineMessage {
     seq: number;
     time: number;
     text: string;
+    /** A synthetic continuation label. Internal results stay in the native session. */
+    notice?: "backgroundResult" | "workerResult";
     /** UI-only body without an exactly verified MoA transport/birth identity prefix; text stays original. */
     displayText?: string;
     attachments?: WorkerMessageAttachment[];

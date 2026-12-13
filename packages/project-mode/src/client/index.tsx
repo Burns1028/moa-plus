@@ -24,7 +24,6 @@ import {
   segmentHistoryTarget,
 } from "./tail.ts";
 import {
-  ProjectToggle,
   VerificationStrip,
   WorkerCapsuleList,
   type SharedProps,
@@ -34,6 +33,9 @@ import { workerReadOnly, composerMatch } from "./tree.ts";
 import { en, zh } from "./locales.ts";
 import { useSelected } from "./hooks.ts";
 import { AgentMessage } from "./agent-message.tsx";
+import { UserUpdate, UserUpdateReceipt, userUpdateDefinition } from "./user-update.tsx";
+import { moaToolNames } from "../shared/tool-names.ts";
+import { registerFirstRunGuide } from "./first-run-guide.tsx";
 export const inject = [
   "remote",
   "sessions",
@@ -98,8 +100,19 @@ function applyProjectClient(ctx: Context) {
     ),
   );
   ctx.effect(() => ctx.locale.register("project-mode", { en, zh }));
+  const GuidedProjectToggle = registerFirstRunGuide(ctx, client);
   ctx.effect(() => ctx.uiConversation.events.register(humanBoundaryDefinition));
   ctx.effect(() => ctx.uiConversation.events.register(workerTailDefinition));
+  ctx.effect(() => ctx.uiConversation.events.register(userUpdateDefinition));
+  ctx.slots.inject("conversation.chat.node", () => ctx.slots.register({
+    name: "conversation.chat.node",
+    key: "project-mode-user-update",
+  }, UserUpdate));
+  ctx.slots.inject("tool.call.toolview", () => ctx.slots.register({
+    name: "tool.call.toolview",
+    key: moaToolNames.sendUserMessage,
+    locale: "project-mode",
+  }, UserUpdateReceipt));
   const refreshRoots = () => {
     const list = ctx.sessions.list.getSnapshot();
     for (const row of Object.values(list.byId))
@@ -128,16 +141,7 @@ function applyProjectClient(ctx: Context) {
         locale: "project-mode",
         inject: shared,
       },
-      (
-        p: PropsRuntime<"conversation.input.left"> &
-          PropsLocale<"project-mode"> &
-          Omit<SharedProps, "t">,
-      ) => (
-        <ProjectToggle
-          {...p}
-          running={p.useSession((session) => session.running)}
-        />
-      ),
+      GuidedProjectToggle,
     ),
   );
   ctx.slots.inject("conversation.chat.node", () =>
@@ -189,6 +193,7 @@ function applyProjectClient(ctx: Context) {
         const closed = p.useChat(
           (s) => s.timeline.turns.get(p.node.data.turn)?.end !== undefined,
         );
+        const workerSession = p.useSession((s) => Boolean(s.subagent));
         const settled = p.useChat((s) => {
           const reason = s.timeline.turns.get(p.node.data.turn)?.end?.data.reason.kind;
           return reason === "completed" || reason === "handoff";
@@ -196,7 +201,7 @@ function applyProjectClient(ctx: Context) {
         const selected = p.useChat((s) => segmentTail(s, p.node) !== null);
         return (
           <>
-            {p.node.data.incoming && <AgentMessage {...p} message={p.node.data.incoming} settled={settled} opening={p.node.data.openingInput} />}
+            {workerSession && p.node.data.incoming && <AgentMessage {...p} message={p.node.data.incoming} settled={settled} opening={p.node.data.openingInput} />}
             {selected && (
               <>
                 <WorkerCapsuleList

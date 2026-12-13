@@ -119,7 +119,15 @@ it.each([
         const count = (verification.get(id) ?? 0) + 1;
         verification.set(id, count);
         if (count === 1) return call("moa_read_checklist");
-        if (count === 2) return call("moa_read_delivery");
+        if (count === 2) {
+          const result = request.messages.findLast(message => message.role === "tool");
+          const body = result?.content.filter(block => block.type === "text").map(block => block.text).join("\n") ?? "";
+          expect(body).toContain("- Satisfy the original human requirements");
+          expect(JSON.parse(body.split("\n").at(-1)!)).toEqual(expected);
+          expect(body).not.toContain("ORIGINAL HUMAN SOURCE SNAPSHOT");
+          expect(body).not.toContain("RESTORED TASK COMPLETE");
+          return call("moa_read_delivery");
+        }
         return call("moa_submit_review", { status: "Pass", issues: [] });
       }
       const input = readSavedTaskContext(request);
@@ -136,14 +144,19 @@ it.each([
       if (complete) {
         expect(request.messages.filter(message => message.role === "system").flatMap(message => message.content).filter(block => block.type === "text").map(block => block.text).join("\n")).toBe(completePrompt);
       }
-      if (++parentSteps === 1) return call("moa_review", { criteria: "Satisfy the original task", promise: "RESTORED TASK COMPLETE" });
+      if (++parentSteps === 1) return call("moa_dispatch", { owner: "executor" });
+      if (parentSteps === 2) {
+        const receipt = request.messages.findLast(message => message.role === "tool");
+        expect(JSON.stringify(receipt?.content)).toContain("moa/explicit-task-required");
+        return call("moa_review", { criteria: "Satisfy the original task", promise: "RESTORED TASK COMPLETE" });
+      }
       return response(expected[0] === original ? "RESTORED TASK COMPLETE" : "The next task is complete");
     };
     agent.followup(prompt("456"));
     await agent.whenIdle();
     readSavedTaskContext(f.adapter.requests.find(request => request.sessionId === agent.id)!);
-    expect(parentSteps).toBe(2);
-    expect(admittedInputs).toEqual([builtInputs[0], builtInputs[0]]);
+    expect(parentSteps).toBe(3);
+    expect(admittedInputs).toEqual([builtInputs[0], builtInputs[0], builtInputs[0]]);
     expect(agent.session.snapshotEvents().findLast(event => event.type === "turn/end")).toMatchObject({ data: { reason: { kind: "completed" } } });
     expect(agent.session.snapshotEvents().filter(event => event.type === "user/message" && event.data.source.kind === "user")).toHaveLength(1);
     const contexts = agent.session.snapshotEvents().filter(event => event.type === "user/message" && event.data.source.kind === "runtime-context");
@@ -152,7 +165,7 @@ it.each([
     expected = ["Deliver the next independent report"];
     agent.followup(prompt(expected[0]));
     await agent.whenIdle();
-    expect(parentSteps).toBe(3);
+    expect(parentSteps).toBe(4);
     expect(admittedInputs.at(-1)).toEqual(builtInputs[1]);
     expect(agent.session.snapshotEvents().findLast(event => event.type === "turn/end")).toMatchObject({ data: { reason: { kind: "completed" } } });
   } finally { await f.dispose(); }

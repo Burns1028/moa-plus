@@ -165,6 +165,16 @@ for (const { mode, testsRequired, selectedEffort, attemptShell, persistent, comp
     skip: !modules || (attemptShell && process.platform !== 'win32'), timeout: 20000,
   }, async () => {
     const f = await fixture(mode, testsRequired, selectedEffort, attemptShell, { persistent, completePreset, defaultPwshJobs });
+    // A host can impose a read-only path even when the default full-access
+    // profile opts out of the Windows lease. Exercise that refusal explicitly.
+    if (attemptShell) {
+      const { project: { paths } } = await f.ctx.projectMode.snapshot(f.agent.id);
+      f.ctx.on('agent/created', ({ agent }) => {
+        if (String(agent.id).startsWith('moa-verifier-')) {
+          agent.ctx.effect(() => f.ctx.sandboxPolicy.restrictReadOnly(agent.id, [paths.notes, paths.archived]), 'fixture host record policy');
+        }
+      });
+    }
     const errors = [], shellResults = [], jobEvents = [], approvalEvents = [], inspections = [];
     let main = 0, builder = 0, verifier = 0, retry = '', shellOwner;
     f.ctx.on('agent/error', ({ error }) => errors.push(error));
@@ -328,6 +338,42 @@ for (const failedRole of ['builder', 'verifier']) {
   });
 }
 
+test('Windows full-access verification completes only after a real PowerShell check succeeds', {
+  skip: !modules || process.platform !== 'win32', timeout: 20000,
+}, async () => {
+  const f = await fixture('native', true, 'high');
+  const results = [], errors = [];
+  let step = 0;
+  f.ctx.on('agent/error', ({ error }) => errors.push(error));
+  f.ctx.on('tools/result', (exec, result) => {
+    if (exec.name === 'pwsh') results.push(result);
+  });
+  try {
+    f.adapter.handler = request => {
+      const id = String(request.sessionId);
+      if (id.startsWith('moa-builder-')) {
+        return call('moa_publish_checklist', { rubric: '- [1] Run the PowerShell check', tests_required: true });
+      }
+      if (!id.startsWith('moa-verifier-')) return text('Report ready');
+      switch (++step) {
+        case 1: return call('moa_read_checklist');
+        case 2: return call('moa_read_delivery');
+        case 3: return call('pwsh', { command: "Write-Output 'CHECK_OK'", description: 'Verify output', timeoutMs: 5000 });
+        case 4: return call('moa_submit_review', { status: 'Pass', issues: [] });
+        default: throw new Error('unexpected extra verification step');
+      }
+    };
+    f.agent.followup(f.createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Run the PowerShell check' }] }));
+    await f.agent.whenIdle();
+    assert.deepEqual(errors, []);
+    assert.equal(results.length, 1);
+    assert.equal(results[0].isError, false);
+    assert.match(JSON.stringify(results[0].content), /CHECK_OK/);
+    assert.equal(step, 4);
+    assert.equal(f.agent.session.snapshotEvents().findLast(event => event.type === 'turn/end').data.reason.kind, 'completed');
+  } finally { await f.dispose(); }
+});
+
 test('rc2 Windows native moa_dispatch and Fork run protected PowerShell in isolated workspaces and clean only owned resources', {
   skip: !modules || process.platform !== 'win32', timeout: 60000,
 }, async () => {
@@ -379,8 +425,8 @@ test('rc2 Windows native moa_dispatch and Fork run protected PowerShell in isola
         if (parentSteps <= receipts.length) return call('moa_stop', { id: receipts[parentSteps - 1].workerId, destroy: true });
         return text('Owned isolated resources removed');
       }
-      if (parentSteps === 1) return call('moa_dispatch', { tasks: [{ name: 'isolated task', task: 'Execute the native Worker command and return its result', role: 'General-purpose', workspace: 'isolated' }] });
-      if (parentSteps === 2) return call('moa_branch', { source: f.agent.id, name: 'isolated fork', task: 'Execute the native fork command and return its result', role: 'General-purpose', workspace: 'isolated' });
+      if (parentSteps === 1) return call('moa_dispatch', { tasks: [{ name: 'isolated task', task: 'Execute the native Worker command and return its result', role: 'Executor', workspace: 'isolated' }] });
+      if (parentSteps === 2) return call('moa_branch', { source: f.agent.id, name: 'isolated fork', task: 'Execute the native fork command and return its result', role: 'Executor', workspace: 'isolated' });
       if (parentSteps === 3) return call('moa_observe', { wait: 'all', timeout_ms: 5000 });
       if (parentSteps > 5) f.agent.cancel({ kind: 'user' });
       return text('Both native Workers have returned');

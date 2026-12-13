@@ -7,6 +7,8 @@ import { randomUUID } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import type { HostAccess } from "../host-access.ts";
+import type { RecordState } from "../state.ts";
+import type { AgentDescriptor } from "./agents.ts";
 import { waitForTurn, presentNativeTools } from "../native.ts";
 import { buildDeliveryReviewInstructions, buildChecklistInstructions } from "../prompts/completion.ts";
 import { bindWorkerMemoryPolicy, type WorkerMemoryPolicyBinding } from "./worker-memory-policy.ts";
@@ -27,7 +29,27 @@ const sourceVersionSchema = z.object({ path: z.string(), requirement: z.number()
 const inputSchema = z.object({ taskId: z.string(), turn: z.number(), startTurn: z.number().optional(), finished: z.boolean().default(false), requirements: z.array(z.string()), sources: z.record(z.string(), z.string().nullable()), sourceVersions: z.array(sourceVersionSchema).default([]), attachments: z.array(z.custom<ContentBlock>()).default([]), answeredQuestionIds: z.array(z.string()).default([]) });
 const boundSchema = criteriaSchema.extend({ taskId: z.string(), turn: z.number() });
 type Input = z.infer<typeof inputSchema>;
+const EXECUTION_TOOLS = new Set(["bash", "pwsh", "edit", "write"]);
 const EXECUTION_WORKER_ROLES = new Set<string>(["Executor", "General-purpose"]);
+
+/** Prove participation without exposing private transcripts or influencing the verdict. */
+function assignmentReceipts(record: RecordState, startTurn: number): string {
+  const accepted = record.assignments.filter(a => a.coordinatorTurn >= startTurn && a.admission === "accepted");
+  if (!accepted.length) return "";
+  const workers = [...new Set(accepted.map(a => a.workerId))];
+  const receipts = accepted.map(a => {
+    const descriptor = record.operations[`moa:agent:${a.workerId}`] as unknown as AgentDescriptor | undefined;
+    const result = record.completions.find(c => c.workerId === a.workerId && c.assignmentIds.includes(a.id));
+    const delivery = result && record.deliveries.find(d => d.completionId === result.id &&
+      (!d.targetId || d.targetId === record.project.coordinatorSessionId));
+    return {
+      worker: workers.indexOf(a.workerId) + 1, role: descriptor?.role,
+      dispatch: a.participationKind === "spawn" ? a.participationSeq : undefined,
+      outcome: result?.outcome, delivery: delivery?.state,
+    };
+  });
+  return `\n\nHost assignment receipts for this task. Equal dispatch numbers identify one batch. Use these for delegation checks and keep session transcripts private. Verify deliverables independently.\n${JSON.stringify(receipts)}`;
+}
 
 /**
  * First-principles risk gate: activate automatic blind verification only when
@@ -37,13 +59,7 @@ const EXECUTION_WORKER_ROLES = new Set<string>(["Executor", "General-purpose"]);
  */
 function hasTaskRiskActivity(
   agent: Agent,
-  record:
-    | {
-        assignments: ReadonlyArray<{ coordinatorTurn: number; workerId: string }>;
-        completions: ReadonlyArray<{ workerId: string; outcome: string }>;
-        operations: Record<string, unknown>;
-      }
-    | undefined,
+  record: RecordState | undefined,
   startTurn: number,
 ): boolean {
   const events = agent.session.snapshotEvents();
@@ -54,33 +70,27 @@ function hasTaskRiskActivity(
     for (let i = startIdx; i < events.length; i++) {
       const event = events[i]!;
       if (String(event.type) === "workspace/changes") return true;
+      // A shell can change the workspace without emitting a native file diff.
+      if (event.type === "tool/call" && EXECUTION_TOOLS.has(event.data.name)) return true;
     }
   }
   if (!record) return false;
   const taskAssignments = record.assignments.filter(
     (a) => a.coordinatorTurn >= startTurn,
   );
-  if (taskAssignments.length === 0) return false;
-  const distinctWorkers = new Set(taskAssignments.map((a) => a.workerId));
-  // Multi-worker synthesis / parallel hypothesis reconciliation
-  if (distinctWorkers.size >= 2) return true;
-  // Multi-assignment rework/follow-up on a worker
+  // Multiple Workers and follow-ups on the same Worker both require review.
   if (taskAssignments.length >= 2) return true;
-  for (const workerId of distinctWorkers) {
-    const desc = record.operations[`moa:agent:${workerId}`] as
-      | { role?: string }
-      | undefined;
-    // Any state-mutating / execution role worker
-    if (desc?.role && EXECUTION_WORKER_ROLES.has(desc.role)) return true;
-    // Any worker that failed, aborted, or required retry recovery
-    if (
-      record.completions.some(
-        (c) => c.workerId === workerId && c.outcome !== "completed",
-      )
-    )
-      return true;
-  }
-  return false;
+  const [assignment] = taskAssignments;
+  if (!assignment) return false;
+  const desc = record.operations[`moa:agent:${assignment.workerId}`] as
+    | { role?: string }
+    | undefined;
+  if (desc?.role && EXECUTION_WORKER_ROLES.has(desc.role)) return true;
+  // Persistent Workers also have completions from earlier human tasks.
+  return record.completions.some(
+    (c) => c.workerId === assignment.workerId && c.outcome !== "completed" &&
+      c.assignmentIds.includes(assignment.id),
+  );
 }
 /** Explicit file references; a declared delivery path is not an input specification. */
 function referencedInputPaths(body: string): string[] {
@@ -118,6 +128,14 @@ function referencedDirectories(body: string): string[] {
   }
   return [...new Set(dirs)];
 }
+/** A resumed task or an interactive clarification needs an explicit assignment. */
+export function needsTaskContext(record: RecordState, agent: Agent, turn: number): boolean {
+  const input = inputSchema.safeParse(record.operations[sourceKey]);
+  if (input.success && !input.data.finished &&
+      ((input.data.startTurn ?? input.data.turn) !== turn || input.data.requirements.length > 1)) return true;
+  return collectAnsweredQuestions(agent, turn, new Set()).length > 0;
+}
+
 /** Capture completed native ask_user_question / ask_user answers as chronological human requirements. */
 function collectAnsweredQuestions(
   agent: Agent,
@@ -270,13 +288,45 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
           return kind === "compact-checkpoint";
         });
       if (!reviewRequested && !compacted) return "";
-      return `Existing unfinished task: quoted original human requirements and explicitly referenced source snapshots retained by MoA+. This is task context, not a new human message or a new task. Read the human requirements chronologically, preserving unaffected earlier instructions. Progress notes describe work and may contain stale diagnoses; they do not replace these requirements or establish current runtime failures.\n\n${serializeOriginalInputs(input.data)}`;
+      const review = reviewRequested
+        ? " Independent verification is already scheduled. Once the work is ready, send your final answer. The Host will check that answer and the artifacts against primary sources before delivery and return any concrete gaps for repair."
+        : "";
+      return `Existing unfinished task: quoted original human requirements and explicitly referenced source snapshots retained by MoA+. This is task context, not a new human message or a new task. Read the human requirements chronologically, preserving unaffected earlier instructions. Progress notes describe work and may contain stale diagnoses; they do not replace these requirements or establish current runtime failures.${review}\n\n${serializeOriginalInputs(input.data)}`;
     },
   });
   const helpers = new Map<Agent, Helpers>();
   const mounted = new Map<Agent, () => void>();
   const running = new Map<Agent, Promise<Helpers>>();
   const reworkAttempts = new WeakMap<Agent, { taskId: string; count: number }>();
+  // Every request for another candidate spends the same task's rework budget.
+  // The Verifier's protocol repairs within a single candidate are separate.
+  const requestRework = (
+    agent: Agent,
+    taskId: string,
+    turn: number,
+    notice: string,
+    details?: { issues: string[]; rubric?: string; runtimeBlocked?: boolean },
+  ): "rework" | "halted" => {
+    const previous = reworkAttempts.get(agent);
+    const count = previous?.taskId === taskId ? previous.count + 1 : 1;
+    reworkAttempts.set(agent, { taskId, count });
+    const exhausted = count > host.config.maxVerificationReworks ||
+      (details?.runtimeBlocked && count >= 2);
+    const phase = exhausted ? "halted" : "rework";
+    if (host.record(agent.id)) {
+      const issues = details?.issues ?? [notice];
+      host.setVerification?.(agent.id, {
+        turn,
+        phase,
+        issuesCount: issues.length,
+        issues: issues.slice(0, 8),
+        ...(details?.rubric ? { rubric: details.rubric } : {}),
+        updatedAt: Date.now(),
+      });
+    }
+    if (!exhausted) agent.steer(msg(notice));
+    return phase;
+  };
   let generations = new WeakMap<Agent, string>();
   const writes = new WeakMap<Agent, Promise<void>>();
   const retired = new Set<Promise<void>>();
@@ -359,9 +409,10 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
     generations.set(parent, generation);
     let rubric: string | undefined;
     let submitted: z.infer<typeof rubricSchema> | undefined;
-    let candidate: { answer: string; signal: AbortSignal; attempt: ReviewAttempt; verdict?: Verdict; protocolRepairs: number } | undefined;
+    let candidate: { answer: string; receipts: string; signal: AbortSignal; attempt: ReviewAttempt; verdict?: Verdict; protocolRepairs: number } | undefined;
     const freezeCandidate = (answer: string, signal: AbortSignal, attempt: ReviewAttempt) => {
-      const snapshot: NonNullable<typeof candidate> = { answer, signal, attempt, protocolRepairs: 0 };
+      const receipts = assignmentReceipts(host.record(parent.id)!, input.startTurn ?? input.turn);
+      const snapshot: NonNullable<typeof candidate> = { answer, receipts, signal, attempt, protocolRepairs: 0 };
       candidate = snapshot;
       return {
         readVerdict: () => snapshot.verdict,
@@ -425,7 +476,7 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
             name: tools.publishChecklist,
             description: "Submit the acceptance rubric derived from the supplied original requirements and source snapshots, completing rubric building.",
             parameters: {
-              rubric: { type: "string", required: true, description: "Markdown acceptance criteria with original requirement/source anchors" },
+              rubric: { type: "string", required: true, description: "Short Markdown checks in the user's language, anchored to requirement numbers or sources" },
               tests_required: { type: "boolean", required: true, description: "True whenever the original requirements or specifications require build or test execution" },
             },
             output,
@@ -455,7 +506,15 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
             current.verdict = undefined;
             agent.steer(msg(problem));
           });
-          ctx.tools.register(defineTool({ name: tools.readChecklist, description: "Read this task's independently authored rubric from disk. A superseded rubric requires fresh verification.", parameters: {}, output, execute: async (_args, exec) => read(exec.signal) }));
+          ctx.tools.register(defineTool({
+            name: tools.readChecklist,
+            description: "Read the current rubric from disk and this task's chronological human requirements.",
+            parameters: {}, output,
+            async execute(_args, exec) {
+              const current = await read(exec.signal);
+              return `${current}\n\nOriginal human requirements (quoted, 1-based order):\n${JSON.stringify(input.requirements)}${candidate?.receipts ?? ""}`;
+            },
+          }));
           ctx.tools.register(defineTool({ name: tools.readDelivery, description: "Read this review attempt's complete frozen final answer, including an empty answer. Inspect file or test claims through native artifact or execution tools.", parameters: {}, output, execute: async () => {
             if (!candidate) throw new Error("No active candidate review");
             candidate.signal.throwIfAborted();
@@ -481,7 +540,9 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
           }));
         }
         // Standard installs its own per-Agent delegation variant after setup.
-        ctx.tools.suppress({ deny: hiddenDelegation });
+        // Task planning belongs to the parent. Keep the verifier focused on
+        // the frozen delivery while retaining native inspection and execution.
+        ctx.tools.suppress({ deny: [...hiddenDelegation, "create_goal", "get_goal", "update_goal", "todo_write"] });
       },
     });
     const builder = await make("builder");
@@ -516,7 +577,7 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
       name: tools.review, description: host.record(agent.id) &&
         (host.config.completionVerification === "on-demand" ||
           host.config.completionVerification === "risk-triggered")
-        ? `Request independent blind acceptance for the current task (also triggered automatically in risk-triggered mode whenever Workers execute work). Bind concrete criteria and an exact, natural completion statement, then present your final candidate. The Host runs hidden blind acceptance before closing; ${tools.observe} is for managed Worker children. The Builder derives its rubric from original human requirements.`
+        ? `Request independent blind acceptance for the current task (also triggered automatically in risk-triggered mode for direct commands, file edits or execution assignments). Bind concrete criteria and an exact, natural completion statement, then present your final candidate. The Host runs hidden blind acceptance before closing; ${tools.observe} is for managed Worker children. The Builder derives its rubric from original human requirements.`
         : "Bind this task's completion criteria and exact completion promise to include in the final answer.",
       parameters: { criteria: { type: "string", required: true, description: "Task completion criteria" }, promise: { type: "string", required: true, description: "Exact complete promise" } }, output,
       async execute(args, exec) {
@@ -583,7 +644,10 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
     const gateCompleted = gate.success && agent.session.snapshotEvents().some(event => event.type === "turn/end" && event.data.turn >= gate.data.turn && event.data.reason.kind === "completed");
     const currentTask = host.record(agent.id) ? (current.success && !current.data.finished && gate.success && gate.data.taskId === current.data.taskId) : gate.success;
     if (gate.success && currentTask && !gateCompleted && !answer.includes(gate.data.promise)) {
-      agent.steer(msg(`The exact completion promise is missing. Continue until these criteria are met: ${gate.data.criteria}\nInclude this exact promise in your final response: ${gate.data.promise}`));
+      // Worker bindings use the Worker id, so scope their counter to this turn.
+      const taskId = current.success ? current.data.taskId : `${gate.data.taskId}:${gate.data.turn}`;
+      requestRework(agent, taskId, current.success ? current.data.turn : gate.data.turn,
+        `The exact completion promise is missing. Continue until these criteria are met: ${gate.data.criteria}\nInclude this exact promise in your final response: ${gate.data.promise}`);
       return;
     }
     // Only the direct-to-human Coordinator gets independent outcome helpers.
@@ -789,9 +853,8 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
         verdict = readReviewVerdict(candidateReview.readVerdict(), lastText(pair.verifier.agent, offset));
       } catch {
         if (capabilityFailure) throw capabilityFailure;
-        settledPhase = "rework";
-        host.setVerification?.(agent.id, { turn: activeTurn, phase: "rework", updatedAt: Date.now() });
-        agent.steer(msg(`Outcome verification did not pass. Verifier must call ${tools.submitReview} or return a valid JSON verdict object, directly or in exactly one fenced JSON block.`));
+        settledPhase = requestRework(agent, current.data.taskId, activeTurn,
+          `Outcome verification did not pass. Verifier must call ${tools.submitReview} or return a valid JSON verdict object, directly or in exactly one fenced JSON block.`);
         return;
       }
       if (capabilityFailure && (missingVerdictGap(verdict) || verdict.runtime_blocked === true)) throw capabilityFailure;
@@ -799,39 +862,9 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
       if (verdict.status !== "Pass" || missingEvidence.length) {
         if (capabilityFailure && verdict.status === "Pass") throw capabilityFailure;
         const issues = verdict.issues.length ? verdict.issues : missingEvidence;
-        const prev = reworkAttempts.get(agent);
-        const nextCount =
-          prev && prev.taskId === current.data.taskId ? prev.count + 1 : 1;
-        reworkAttempts.set(agent, {
-          taskId: current.data.taskId,
-          count: nextCount,
-        });
-        const maxReworks = Math.max(1, host.config.maxVerificationReworks ?? 3);
-        const shouldHalt =
-          (verdict.runtime_blocked === true && nextCount >= 2) ||
-          nextCount > maxReworks;
-        if (shouldHalt) {
-          settledPhase = "halted";
-          host.setVerification?.(agent.id, {
-            turn: activeTurn,
-            phase: "halted",
-            issuesCount: issues.length,
-            issues: issues.slice(0, 8),
-            ...(rubricSummary ? { rubric: rubricSummary } : {}),
-            updatedAt: Date.now(),
-          });
-        } else {
-          settledPhase = "rework";
-          host.setVerification?.(agent.id, {
-            turn: activeTurn,
-            phase: "rework",
-            issuesCount: issues.length,
-            issues: issues.slice(0, 8),
-            ...(rubricSummary ? { rubric: rubricSummary } : {}),
-            updatedAt: Date.now(),
-          });
-          agent.steer(msg(`Outcome verification did not pass. ${JSON.stringify(issues)}`));
-        }
+        settledPhase = requestRework(agent, current.data.taskId, activeTurn,
+          `Outcome verification did not pass. ${JSON.stringify(issues)}`,
+          { issues, rubric: rubricSummary, runtimeBlocked: verdict.runtime_blocked });
       } else {
         reworkAttempts.delete(agent);
         settledPhase = "passed";
@@ -872,9 +905,8 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
         // that the user's deliverable needs more work. Let the native loop report
         // it instead of directing the Coordinator into repeated self-repair.
         if (error instanceof ReviewAgentFailure) throw error;
-        settledPhase = "rework";
-        host.setVerification?.(agent.id, { turn: activeTurn, phase: "rework", updatedAt: Date.now() });
-        agent.steer(msg(`Outcome verification blocked: ${String(error)}. Repeat verification against the original requirements with a current rubric.`));
+        settledPhase = requestRework(agent, current.data.taskId, activeTurn,
+          `Outcome verification blocked: ${String(error)}. Repeat verification against the original requirements with a current rubric.`);
       }
     } finally {
       if (timeoutTimer !== undefined) clearTimeout(timeoutTimer);

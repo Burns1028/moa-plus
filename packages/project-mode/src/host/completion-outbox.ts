@@ -256,7 +256,11 @@ export class CompletionOutbox {
       }));
       return;
     }
-    if (target?.lifecycle === "deleting" || this.normalizing.has(targetId))
+    if (
+      target?.lifecycle === "deleting" ||
+      target?.reportsPaused ||
+      this.normalizing.has(targetId)
+    )
       return;
     // A legacy/native parent delivery may have been consumed while this plugin
     // was absent. Reconcile BEFORE resolving/waking the cold coordinator.

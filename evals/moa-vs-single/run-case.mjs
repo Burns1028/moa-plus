@@ -1,4 +1,4 @@
-// One real native DSH run. Raw sessions stay in the explicitly supplied output directory.
+// One native DSH run. The parent collects evidence into its archive after exit.
 import assert from 'node:assert/strict';
 import { cp, mkdir, readFile, writeFile, stat } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
@@ -6,11 +6,11 @@ import { createHash, randomUUID } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { cases } from './suite.mjs';
-import { observeNativeOutcome } from './outcome-observation.mjs';
+import { deliveryGap, observeNativeOutcome } from './outcome-observation.mjs';
 import { armMode, createCompactionObserver, earlyCompactionPolicy, flushLiveSessions, requestRoutingMetadata, verifyCompactionConfig } from './compaction-control.mjs';
 
-const [manifestPath, runId, bootOnly] = process.argv.slice(2);
-assert.ok(manifestPath && runId, 'Use run.mjs to prepare and dispatch evaluation runs');
+const [manifestPath, runId, stage, bootOnly] = process.argv.slice(2);
+assert.ok(manifestPath && runId && stage, 'Use run.mjs to prepare and dispatch evaluation runs');
 const manifest = JSON.parse(await readFile(resolve(manifestPath), 'utf8'));
 const entry = manifest.runs.find(row => row.id === runId);
 assert.ok(entry, 'Run must exist in the frozen plan');
@@ -30,8 +30,8 @@ await verifyBuild(manifest.local.repository, manifest.candidate, 'Candidate');
 if (manifest.baseline) await verifyBuild(manifest.local.baselineRepository, manifest.baseline, 'Baseline');
 const task = cases.find(row => row.id === entry.caseId);
 assert.ok(task);
-const directory = join(dirname(resolve(manifestPath)), 'runs', runId);
-await mkdir(directory, { recursive: false });
+const archive = join(dirname(resolve(manifestPath)), 'runs', runId);
+const directory = resolve(stage);
 const project = join(directory, 'project');
 const home = join(directory, 'home');
 const profileDirectory = join(home, 'profiles', 'evaluation');
@@ -94,7 +94,7 @@ const requests = [], agents = [], tools = [], errors = [], textMessages = [];
 const compactionObserver = createCompactionObserver();
 const result = { id: runId, caseId: entry.caseId, arm: entry.arm, repetition: entry.repetition,
   startedAt: new Date().toISOString(), runtime: process.versions, model: manifest.model, ...(moa ? { pluginBuild } : {}),
-  completed: false, stopReason: null, project, requests, tools, agents, errors,
+  completed: false, stopReason: null, project: join(archive, 'project'), requests, tools, agents, errors,
   compaction: { requestedPolicy: compactPolicy, events: compactionObserver.events } };
 let ctx, shutdown, root, submittedAt, firstTextAt, timer;
 let stopPromise;
@@ -194,9 +194,12 @@ try {
         if (!waiting && root.status === 'idle' && root.session.seq === seq) break;
       }
     })()]);
-    const ends = root.session.snapshotEvents().filter(event => event.type === 'turn/end');
-    result.endReason = ends.at(-1)?.data.reason;
-    result.completed = result.endReason?.kind === 'completed';
+    const review = moa ? (await ctx.projectMode.snapshot(root.id))?.verification : undefined;
+    result.reviewPhase = review?.phase ?? null;
+    result.stopReason ??= deliveryGap(root.session.snapshotEvents(), agents.map(agent => ({
+      kind: agentKind(agent), status: agent.status, events: agent.session.snapshotEvents(),
+    })), review);
+    result.completed = !result.stopReason;
   }
 } catch (error) {
   errors.push({ phase: 'run', message: errorText(error) });
@@ -216,8 +219,7 @@ try {
     result.rootTurnCount = events.filter(event => event.type === 'turn/end').length;
     result.rootTextMessages = textMessages;
   }
-  result.agents = agents.map(agent => ({ id: agent.id,
-    kind: agent === root ? 'root' : /^moa-builder-/.test(agent.id) ? 'builder' : /^moa-verifier-/.test(agent.id) ? 'verifier' : 'worker',
+  result.agents = agents.map(agent => ({ id: agent.id, kind: agentKind(agent),
     finalStatus: agent.status, stepCount: agent.session.snapshotEvents().filter(event => event.type === 'step/start').length }));
   result.validControl = moa || agents.length === 1;
   if (!result.validControl) errors.push({ phase: 'control', message: 'Single-agent baseline unexpectedly created a child' });
@@ -235,4 +237,10 @@ try {
   console.log(JSON.stringify({ id: runId, completed: result.completed, responseElapsedMs: result.responseElapsedMs,
     requests: requests.length, totalTokens: result.usage.totalTokens, agents: result.agents.length, stopReason: result.stopReason }));
   if (shutdown) await shutdown.shutdown(0);
+}
+
+function agentKind(agent) {
+  if (agent === root) return 'root';
+  if (/^moa-builder-/.test(agent.id)) return 'builder';
+  return /^moa-verifier-/.test(agent.id) ? 'verifier' : 'worker';
 }

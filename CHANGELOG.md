@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Allow the Coordinator to handle a single deliverable under native permissions. Set `thinCoordinator: true` to retain the previous delegation boundary. Direct shell, write and edit calls now trigger risk-based independent review even without a file change event.
+- Supply anonymous assignment receipts to the verifier alongside the checklist. The verifier checks artifacts independently and can confirm participation without consulting private conversations.
+- Evaluate terminal answers, verification and settled background work separately from file scores. Stage comparison runs in separate temporary directories.
+
 ## 0.3.4 — 2026-12-09
 
 - Guard against orphaned accepted assignments left by crashed or restarted Workers in `TurnCoordination.guardTurn` (excluding `provision-failed` workers from `pending`, performing a final `ingest` check, steering the Coordinator once with an actionable notice, and releasing turn closure cleanly once acknowledged instead of bricking future turns).

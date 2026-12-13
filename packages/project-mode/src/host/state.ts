@@ -48,6 +48,8 @@ export const workerSchema = z.object({
   ]),
   createdAt: z.number(),
   deletedAt: z.number().optional(),
+  // An explicit Stop parks peer reports even after the Worker view closes.
+  reportsPaused: z.boolean().optional(),
   // Restore only children this Project archive actually brought along.
   archivedByCoordinator: z.boolean().optional(),
 });

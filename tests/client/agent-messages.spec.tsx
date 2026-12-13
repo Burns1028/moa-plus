@@ -59,11 +59,12 @@ async function bench() {
   assembler.activateTarget("chat");
   const read = () => { assembler.flush(); return assembler.get("chat")!; };
   const t = (key: keyof typeof en, args?: Record<string, string>) => Object.entries(args ?? {}).reduce((text, [k, v]) => text.replace(`{${k}}`, v), en[key] as string);
-  const draw = (node: Chat.ChatNode<"project-mode-workers-tail">, sessionId = "parent") => {
+  const draw = (node: Chat.ChatNode<"project-mode-workers-tail">, sessionId: string) => {
     const element = () => React.createElement(entry.component as React.ComponentType<any>, {
     ...entry.inject?.(), sessionId: sid(sessionId), node, t,
     useChat: (select: any) => select(read()),
-    useSession: (select: any) => select({ openState: "open", loadingOlder: false }),
+    useSession: (select: any) => select({ openState: "open", loadingOlder: false,
+      subagent: sessionId === "parent" ? null : { address: { parentSessionId: "parent", childSessionId: sessionId } } }),
     });
     const ui = render(element());
     return { ...ui, refresh: () => ui.rerender(element()) };
@@ -71,7 +72,7 @@ async function bench() {
   return { assembler, read, draw, client };
 }
 
-it.each(["parent", "another-worker"])("shows a worker message in %s as a compact process card that opens its original Markdown, preserving ordinary native contexts", async recipient => {
+it("shows peer messages inside a Worker's conversation while keeping the main chat clear and ordinary native contexts intact", async () => {
   const b = await bench();
   const body = "**Ready**\n\n- evidence\n\n" + "Complete reusable evidence. ".repeat(30) + "\n\n### Final evidence\n\nOriginal final paragraph.";
   b.assembler.replaceWindow([
@@ -83,7 +84,10 @@ it.each(["parent", "another-worker"])("shows a worker message in %s as a compact
   expect(nodes.filter(n => n.anchorSeq >= 3 && n.anchorSeq < 4)).toHaveLength(1);
   const incoming = nodes.find(n => n.kind === "project-mode-workers-tail") as Chat.ChatNode<"project-mode-workers-tail">;
   expect(incoming).toBeDefined();
-  const ui = b.draw(incoming, recipient);
+  const main = b.draw(incoming, "parent");
+  expect(main.container.querySelector("[data-moa-message]")).toBeNull();
+  expect(main.container.textContent).not.toContain("Final evidence");
+  const ui = b.draw(incoming, "another-worker");
   expect(screen.getByText("From Builder")).toBeDefined();
   const message = ui.container.querySelector<HTMLElement>("[data-moa-message]")!;
   expect(getComputedStyle(message).marginLeft).toBe("0px");
@@ -121,12 +125,12 @@ it("keeps an incoming message readable after later output takes the capsule seat
   expect(segmentTail(b.read(), first)).toBeNull();
   expect(later.filter(n => segmentTail(b.read(), n))).toHaveLength(1);
   expect(b.read().nodes.processSource(first.key).getSnapshot()?.hasInterleavedInput).toBe(false);
-  const ui = b.draw(first);
+  const ui = b.draw(first, "another-worker");
   expect(screen.getByText("Earlier progress")).toBeDefined();
   expect(ui.container.querySelector(".pm-capsules")).toBeNull();
 });
 
-it("retains a result-only capsule seat and original final content without its routing header", async () => {
+it("keeps the Worker capsule in the main chat without duplicating its final report", async () => {
   const b = await bench();
   const project = snapshot();
   project.turnMemberships = [{ ...project.turnMemberships[0], coordinatorTurn: 1, segmentStartSeq: 3, participationSeq: 4 }];
@@ -142,13 +146,9 @@ it("retains a result-only capsule seat and original final content without its ro
   expect(nodes.filter(n => n.anchorSeq >= 4 && n.anchorSeq < 5)).toHaveLength(1);
   const result = nodes.find(n => n.kind === "project-mode-workers-tail") as Chat.ChatNode<"project-mode-workers-tail">;
   expect(segmentTail(b.read(), result)?.segmentStartSeq).toBe(3);
-  const ui = b.draw(result);
-  expect(screen.getByText("From Builder")).toBeDefined();
-  expect(getComputedStyle(ui.container.querySelector("[data-moa-message]")!).marginLeft).toBe("0px");
-  const disclosure = ui.container.querySelector("details")!;
-  expect(disclosure.open).toBe(false);
-  fireEvent.click(disclosure.querySelector("summary")!);
-  expect(await screen.findByRole("heading", { name: "Exact result" })).toBeDefined();
+  const ui = b.draw(result, "parent");
+  expect(ui.container.querySelector("[data-moa-message]")).toBeNull();
+  expect(ui.container.textContent).not.toContain("Exact result");
   expect(ui.container.textContent).not.toContain("Completion done");
   expect(ui.container.querySelectorAll(".pm-capsule")).toHaveLength(1);
 });
@@ -166,7 +166,7 @@ it("previews the actual final answer and keeps reasoning separate from the messa
     ] }),
   ], false);
   const node = [...b.read().nodes.values()].find(n => n.kind === "project-mode-workers-tail") as Chat.ChatNode<"project-mode-workers-tail">;
-  const ui = b.draw(node);
+  const ui = b.draw(node, "another-worker");
   const message = ui.container.querySelector<HTMLDetailsElement>("[data-moa-message]")!;
   expect(message.querySelector("summary")?.textContent).toContain("Deliverable Ready");
   expect(ui.container.textContent).not.toContain("Internal comparison");
@@ -237,7 +237,7 @@ it.each(["completed", "handoff", "aborted"])("settles a message after %s while r
       "From: child\n### Evidence\n\nFull original report."),
   ], false);
   const node = [...b.read().nodes.values()].find(n => n.kind === "project-mode-workers-tail") as Chat.ChatNode<"project-mode-workers-tail">;
-  const ui = b.draw(node);
+  const ui = b.draw(node, "another-worker");
   const card = ui.container.querySelector<HTMLDetailsElement>("[data-moa-message]")!;
   expect(card.querySelector(".pm-agent-preview")).not.toBeNull();
   fireEvent.click(card.querySelector("summary")!);

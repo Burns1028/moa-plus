@@ -131,9 +131,11 @@ node --test tests/compat/rc2-completion.test.mjs
 
 It drives native/PTC parents and completion helpers with a scripted model, then
 checks an explicit native cache write and the persisted version-5 projection.
-Windows-only cases also verify that required tests cannot pass when Worker shell
-record protection is unavailable. These cases skip on other platforms; the suite
-requires `MOA_COMPAT_MODULES` and runs separately from the default rc.3 tests.
+Windows cases use a real PowerShell command in full-access mode and separately
+exercise a host-imposed read-only policy. A required check must fail if the
+shell cannot enforce that policy. An optional inspection can continue through
+the native filesystem. These cases skip on other platforms. The suite requires
+`MOA_COMPAT_MODULES` and runs separately from the default rc.3 tests.
 
 ## Platform and version limits
 
@@ -154,6 +156,13 @@ reparse or multiply-linked records refuse the call. Source records outside an
 isolated worktree remain protected through the reviewed owned-ancestor/MIC
 boundary. Full-access and additional-root policies are not substituted for the
 reviewed single-workspace policy. Windows still reports `partial` enforcement.
+
+When Windows runs with full access or extra writable roots, MoA+ does not
+attach its own session record lease to a shell-backed worker or verifier.
+Coordinator-only tools still control note management, but direct shell access
+in this configuration lacks OS protection for those records. Use the supported
+single-root workspace policy for native record protection. Restrictions
+explicitly imposed by the host remain in force.
 
 Persistent PowerShell/PTY, PTC's persistent Node owner and the experimental
 worktree/forge command consumers do not acknowledge this new Windows lease

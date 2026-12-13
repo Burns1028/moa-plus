@@ -7,9 +7,9 @@ import ProjectMode from "../../packages/project-mode/src/host/index.ts";
 import { Config } from "../../packages/project-mode/src/host/config.ts";
 import { fixture, response } from "./fixture.ts";
 
-it("defaults to risk-triggered verification and Thin Coordinator while completing 123 with zero overhead", async () => {
+it("defaults to risk-triggered verification and direct execution while completing 123 with zero overhead", async () => {
   expect(Config({}).completionVerification).toBe("risk-triggered");
-  expect(Config({}).thinCoordinator).toBe(true);
+  expect(Config({}).thinCoordinator).toBe(false);
   expect(Config({}).sessionScopedMemory).toBe(true);
   expect(Config({}).slowToolBackgroundAfterSeconds).toBe(180);
   expect(Config({ completionVerification: "on-demand" }).completionVerification).toBe(

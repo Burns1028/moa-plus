@@ -137,7 +137,11 @@ function TimelineTurn({
     <MessageBody
       message={{
         text: messages
-          .map((message) => message.displayText ?? message.text)
+          .map((message) =>
+            message.notice
+              ? t(message.notice)
+              : message.displayText ?? message.text,
+          )
           .filter(Boolean)
           .join("\n\n"),
         attachments: messages.flatMap((message) => message.attachments ?? []),
@@ -202,7 +206,12 @@ function TimelineTurn({
     </article>
   );
 }
-export function WorkersPanel({
+export function WorkersPanel(props: WorkersPanelProps) {
+  // The native tab may stay mounted while its owning conversation changes.
+  return <SessionWorkersPanel key={props.sessionId} {...props} />;
+}
+
+function SessionWorkersPanel({
   client,
   open,
   timeline,
@@ -224,10 +233,16 @@ export function WorkersPanel({
   );
   void stopVersion;
   const { tab } = useTabInfo();
-  const [chosen, choose] = React.useState<SessionId>();
+  const [chosen, choose] = React.useState<SessionId>(sessionId);
+  const [failedStops, setFailedStops] = React.useState(
+    () => new Map<SessionId, number | undefined>(),
+  );
   const axisRef = React.useRef<HTMLElement>(null);
   const workers = (project?.workers ?? []).filter(isVisibleWorker),
-    worker = workers.find((w) => w.workerId === chosen) ?? workers[0];
+    worker =
+      workers.find((w) => w.workerId === chosen) ??
+      workers.find((w) => w.workerId === sessionId) ??
+      workers[0];
   const nativeReady =
     worker?.lifecycle === "active" && worker.availability === "live";
   const [windowSize, setWindowSize] = React.useState(10),
@@ -309,6 +324,19 @@ export function WorkersPanel({
   const allStopping =
     activeWorkers.length > 0 &&
     activeWorkers.every((w) => client.isStoppingWorker(w.workerId));
+  async function stop(target: (typeof workers)[number]) {
+    if (!project || client.isStoppingWorker(target.workerId)) return;
+    const ok = await client.stopWorker(
+      project.project.coordinatorSessionId,
+      target.workerId,
+    );
+    setFailedStops((previous) => {
+      const next = new Map(previous);
+      if (ok) next.delete(target.workerId);
+      else next.set(target.workerId, target.startedAt);
+      return next;
+    });
+  }
   return (
     <div className="pm-workers-panel">
       <div className="pm-team-bar">
@@ -325,16 +353,23 @@ export function WorkersPanel({
             type="button"
             disabled={allStopping}
             onClick={() => {
-              for (const w of activeWorkers) {
-                void client.stopWorker(
-                  project.project.coordinatorSessionId,
-                  w.workerId,
-                );
-              }
+              for (const w of activeWorkers) void stop(w);
             }}
           >
             {t("stopAll")}
           </button>
+        )}
+        {activeWorkers.map((w) =>
+          failedStops.has(w.workerId) &&
+          failedStops.get(w.workerId) === w.startedAt &&
+          !client.isStoppingWorker(w.workerId) ? (
+            <div key={w.workerId} className="pm-stop-failure" role="alert">
+              {t("stopFailed", { name: w.name })}{" "}
+              <button type="button" onClick={() => void stop(w)}>
+                {t("retry")}
+              </button>
+            </div>
+          ) : null,
         )}
       </div>
       <nav className="pm-workers-list" aria-label={t("workers")}>
@@ -410,12 +445,7 @@ export function WorkersPanel({
                   type="button"
                   className="pm-worker-stop"
                   disabled={client.isStoppingWorker(worker.workerId)}
-                  onClick={() => {
-                    void client.stopWorker(
-                      project!.project.coordinatorSessionId,
-                      worker.workerId,
-                    );
-                  }}
+                  onClick={() => void stop(worker)}
                 >
                   {t(
                     client.isStoppingWorker(worker.workerId)

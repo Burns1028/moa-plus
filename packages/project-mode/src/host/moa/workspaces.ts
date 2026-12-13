@@ -557,9 +557,23 @@ export class MoAWorkspaceManager {
     return this.git(record.worktreeRoot, ["rev-parse", "HEAD"], signal);
   }
 
+  // Only previews pass through JS strings. Let Git write patches for landing
+  // directly so binary framing, trailing spaces and non-UTF-8 bytes survive.
+  private async indexPatch(
+    cwd: string, base: string, env: Record<string, string>,
+    signal: AbortSignal, output?: string,
+  ) {
+    return this.runScoped(cwd, [
+      "git", "diff", "--cached", "--binary", "--no-color", "--no-ext-diff",
+      "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/",
+      ...(output ? [`--output=${output}`] : []), base,
+    ], signal, env);
+  }
+
   private async captureWorktreePatch(
     record: Extract<MoAWorkspaceRecord, { mode: "isolated" }>,
     signal: AbortSignal,
+    output?: string,
   ): Promise<{
     baseCommit: string;
     stat: string;
@@ -592,22 +606,14 @@ export class MoAWorkspaceManager {
         signal,
         env,
       );
-      const namesRaw = await this.git(
+      const namesRaw = await this.runScoped(
         record.worktreeRoot,
-        ["diff", "--cached", "--name-only", baseCommit],
+        ["git", "diff", "--cached", "--name-only", "-z", baseCommit],
         signal,
         env,
       );
-      const patch = await this.git(
-        record.worktreeRoot,
-        ["diff", "--cached", "--binary", baseCommit],
-        signal,
-        env,
-      );
-      const files = namesRaw
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter(Boolean);
+      const patch = await this.indexPatch(record.worktreeRoot, baseCommit, env, signal, output);
+      const files = namesRaw.split("\0").filter(Boolean);
       return { baseCommit, stat, files, patch };
     } finally {
       try {
@@ -680,17 +686,6 @@ export class MoAWorkspaceManager {
         message: "Worker already operates directly in the shared workspace.",
       };
     }
-    const captured = await this.captureWorktreePatch(record, signal);
-    if (!captured.files.length || !captured.patch.trim()) {
-      return {
-        applied: false,
-        mode: "isolated",
-        branch: record.branch,
-        files: [],
-        stat: "",
-        message: "No changes to land from this isolated worktree.",
-      };
-    }
     const sourceRoot = await this.git(
       record.sourceDirectory,
       ["rev-parse", "--show-toplevel"],
@@ -702,19 +697,35 @@ export class MoAWorkspaceManager {
       `moa-land-${randomUUID()}.patch`,
     );
     const patchTarget = await fs.resolve(patchPath, { signal });
+    const path = fs.processPath(patchTarget);
+    const tempIndex = join(record.gitDirectory, `moa-land-index-${randomUUID()}`);
+    const env = { GIT_INDEX_FILE: tempIndex };
+    await fs.writeText(
+      patchTarget, "", { kind: "createIfAbsent" }, signal, this.capabilities.policy(),
+    );
     try {
-      await fs.writeText(
-        patchTarget,
-        `${captured.patch}\n`,
-        { kind: "createIfAbsent" },
-        signal,
-        this.capabilities.policy(),
-      );
-      await this.git(
-        sourceRoot,
-        ["apply", "--3way", fs.processPath(patchTarget)],
-        signal,
-      );
+      const captured = await this.captureWorktreePatch(record, signal, path);
+      if (!captured.files.length) {
+        return {
+          applied: false,
+          mode: "isolated",
+          branch: record.branch,
+          files: [],
+          stat: "",
+          message: "No changes to land from this isolated worktree.",
+        };
+      }
+      // Three-way apply can leave both clean hunks and conflict stages behind.
+      // Resolve against a private copy of the parent index, then apply the
+      // resolved delta in one ordinary, all-or-nothing Git operation.
+      const parent = await this.git(sourceRoot, ["write-tree"], signal);
+      await this.git(sourceRoot, ["read-tree", parent], signal, env);
+      await this.git(sourceRoot, ["apply", "--cached", "--3way", "--whitespace=nowarn", path], signal, env);
+      const merged = await this.git(sourceRoot, ["write-tree"], signal, env);
+      if (merged !== parent) {
+        await this.indexPatch(sourceRoot, parent, env, signal, path);
+        await this.git(sourceRoot, ["apply", "--index", "--whitespace=nowarn", path], signal);
+      }
       return {
         applied: true,
         mode: "isolated",
@@ -724,11 +735,7 @@ export class MoAWorkspaceManager {
         message: `Landed ${captured.files.length} file(s) from ${record.branch} into ${sourceRoot}.`,
       };
     } finally {
-      try {
-        await this.runRemove(sourceRoot, fs.processPath(patchTarget));
-      } catch {
-        /* Best-effort temp patch cleanup. */
-      }
+      await Promise.allSettled([this.runRemove(sourceRoot, path), this.runRemove(sourceRoot, tempIndex)]);
     }
   }
 }

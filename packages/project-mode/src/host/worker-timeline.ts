@@ -130,6 +130,24 @@ export async function readWorkerTimeline(
       current.outcome = event.data.reason.kind;
       current.finishedAt = event.time;
     }
+    // A background job or nested worker can wake an otherwise empty turn.
+    // Show its trigger without forwarding tool payloads or private reports.
+    if (
+      event.type === "user/message" &&
+      current.inputs.length === 0 &&
+      (event.data.source.kind === "moa-background-result" ||
+        event.data.source.kind === "project-mode-result")
+    ) {
+      current.inputs.push({
+        id: event.data.id,
+        seq: event.seq,
+        time: event.time,
+        text: "",
+        notice: event.data.source.kind === "moa-background-result"
+          ? "backgroundResult"
+          : "workerResult",
+      });
+    }
     if (
       event.type === "user/message" &&
       (event.data.source.kind === "user" ||

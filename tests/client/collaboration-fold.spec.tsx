@@ -10,6 +10,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { humanBoundaryDefinition, workerTailDefinition } from "../../packages/project-mode/src/client/tail.ts";
 import { AgentMessage } from "../../packages/project-mode/src/client/agent-message.tsx";
+import { UserUpdate, userUpdateDefinition } from "../../packages/project-mode/src/client/user-update.tsx";
+import { moaToolNames } from "../../packages/project-mode/src/shared/tool-names.ts";
 import { ProjectClient } from "../../packages/project-mode/src/client/runtime.ts";
 import { en } from "../../packages/project-mode/src/client/locales.ts";
 import { snapshot } from "./fixture.ts";
@@ -81,6 +83,7 @@ async function fixture(modules?: string) {
   chat.apply(ctx);
   service.events.register(humanBoundaryDefinition);
   service.events.register(workerTailDefinition);
+  service.events.register(userUpdateDefinition);
   const assembler = new conversation.ConversationNodeAssembler(service.events, service.views, service.groups);
   assembler.activateTarget("chat");
   const read = () => { assembler.flush(); return assembler.get("chat")!; };
@@ -107,7 +110,8 @@ async function fixture(modules?: string) {
     renderSlot: (_name: string, owner: any) => {
       const reason = read().timeline.turns.get(owner.node.data.turn)?.end?.data.reason.kind;
       return <>
-        {actualMessage && owner.node.data.incoming
+        {owner.node.kind === "project-mode-user-update" ? <UserUpdate {...owner} />
+          : actualMessage && owner.node.data.incoming
           ? <AgentMessage message={owner.node.data.incoming} opening={owner.node.data.openingInput}
               settled={reason === "completed" || reason === "handoff"} client={client} t={t} />
           : <span>Worker evidence remains available.</span>}
@@ -124,6 +128,43 @@ const families = [
 ];
 for (const family of families) describe(`${family.name} native collaboration folding`, () => {
   const check = family.name === "rc2" && !family.modules ? it.skip : it;
+
+  check("places successful updates outside collapsed tool steps, recovers paged results, and folds them with the completed Turn", async () => {
+    const f = await fixture(family.modules);
+    const call = (seq: number, id: string) => event("tool/call", seq, {
+      turn: 1, step: 1, name: moaToolNames.sendUserMessage, callId: id, arguments: '{"text":"private draft"}',
+    });
+    const result = (seq: number, id: string, update?: string, isError = false) => event("tool/result", seq, {
+      turn: 1, step: 1, ...(update && { meta: { moaUserMessage: update } }),
+      message: { id: `result-${id}`, role: "tool", source: { kind: "tool", callId: id }, toolCallId: id, isError,
+        content: [{ type: "text", text: isError ? "failed" : "Sent." }] },
+    });
+    const start = [event("turn/start", 1, { turn: 1 }), event("step/start", 2, { turn: 1, step: 1 }), human(3), call(4, "a")];
+    const first = result(5, "a", "Report is ready.");
+    const rest = [call(5.1, "b"), result(5.2, "b", "Tests passed."), call(5.3, "c"), result(5.4, "c", undefined, true)];
+    const updates = () => f.read().nodes.values().filter(n => n.kind === "project-mode-user-update");
+    f.assembler.replaceWindow(start, false);
+    expect(updates()).toHaveLength(0);
+    f.assembler.replaceWindow([first], true);
+    expect(updates().map(n => n.data.text)).toEqual(["Report is ready."]);
+    const firstKey = updates()[0].key;
+    f.assembler.prepend(start, false);
+    for (const record of rest) f.assembler.append(record);
+    expect(updates().map(n => n.data.text)).toEqual(["Report is ready.", "Tests passed."]);
+    expect(updates()[0].key).toBe(firstKey);
+    const grouped = f.assembler.grouped("chat")!;
+    for (const node of updates()) expect(grouped.entries).toContainEqual({ kind: "node", key: node.key });
+    const view = render(f.seat(firstKey));
+    expect(view.getByText("Report is ready.")).toBeDefined();
+    expect(view.container.querySelector("[data-turn-process-hidden]")).toBeNull();
+    f.assembler.replaceWindow([...start, first, ...rest, ...final()], false);
+    for (const node of updates()) {
+      view.rerender(f.seat(node.key));
+      expect(view.container.querySelector("[data-turn-process-hidden]")).not.toBeNull();
+    }
+    fireEvent.click(view.getByRole("button", { name: "Toggle collaboration" }));
+    expect(view.container.querySelector("[data-turn-process-hidden]")).toBeNull();
+  });
 
   check("keeps the Worker's opening task readable while native completion folds only later communication", async () => {
     const f = await fixture(family.modules);
@@ -200,7 +241,7 @@ for (const family of families) describe(`${family.name} native collaboration fol
     expect(internal.container.querySelector<HTMLDetailsElement>("[data-moa-message]")?.open).toBe(false);
   });
 
-  for (const kind of ["project-mode-result", "moa-message"]) check(`keeps an opening Worker ${kind} report in the Coordinator's process`, async () => {
+  for (const kind of ["project-mode-result", "moa-message"]) check(`retains native process ownership for an opening Worker ${kind} report`, async () => {
     const f = await fixture(family.modules);
     const report = event("user/message", 3, {
       id: "report", role: "user",
@@ -217,9 +258,9 @@ for (const family of families) describe(`${family.name} native collaboration fol
     expect(message.groupTree).toBe("process");
     expect(message.data.openingInput).toBeUndefined();
     expect(f.read().nodes.processSource(message.key).getSnapshot()?.hasInterleavedInput).toBe(false);
-    const ui = render(f.seat(message.key, true));
+    const ui = render(f.seat(message.key));
     expect(ui.container.querySelector("[data-turn-process-hidden]")).not.toBeNull();
-    expect(ui.container.querySelector<HTMLDetailsElement>("[data-moa-message]")?.open).toBe(false);
+    expect(message.data.incoming?.content[0]).toMatchObject({ text: "### Worker report\n\nFull evidence remains recoverable." });
   });
 
   check("shows live communication, folds it after completion, and restores it through the native disclosure action", async () => {
