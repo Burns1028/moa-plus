@@ -74,8 +74,13 @@ it.each([
   } finally { await f.dispose(); }
 });
 
-it.skipIf(!hasBash).each(["native", "ptc"])("inherits preset execution tools for the Verifier while limiting the Builder to rubric submission (parent=%s)", async (mode) => {
-  const f = await fixture(undefined, { completionVerification: true });
+it.skipIf(!hasBash).each([
+  { mode: "native", thin: false },
+  { mode: "ptc", thin: false },
+  { mode: "native", thin: true },
+  { mode: "ptc", thin: true },
+])("inherits preset execution tools for the Verifier while limiting the Builder to rubric submission (parent=$mode, thin=$thin)", async ({ mode, thin }) => {
+  const f = await fixture(undefined, { completionVerification: true, ...(thin ? { thinCoordinator: true } : {}) });
   try {
     await f.ctx.plugin((await import("@deepseek-ai/dsh-subprocess-local")).default);
     await f.ctx.plugin((await import("@deepseek-ai/dsh-sandbox-local")).default);
@@ -102,7 +107,8 @@ it.skipIf(!hasBash).each(["native", "ptc"])("inherits preset execution tools for
     expect(f.ctx.tools.get("bash")).toBeUndefined();
     expect(f.ctx.tools.get("bash", agent)).toBeDefined();
     await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
-    expect(f.ctx.tools.get("bash", agent)).toBeUndefined();
+    if (thin) expect(f.ctx.tools.get("bash", agent)).toBeUndefined();
+    else expect(f.ctx.tools.get("bash", agent)).toBeDefined();
     let main = 0, verifier = 0;
     let builderTools: string[] | undefined, verifierTools: string[] | undefined;
     f.adapter.handler = options => {
