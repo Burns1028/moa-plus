@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile, stat } from 'node:fs/promises';
 import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -86,15 +87,18 @@ async function prepare() {
   console.log(JSON.stringify({ prepared: true, plan: join(output, 'manifest.json'), cases: selectedCases.length, runs: runs.length, modelStarted: false }));
 }
 
-async function dispatch(manifest, entry, preflightPath) {
-  const bootOnly = Boolean(preflightPath);
-  await verifyBuilds(manifest);
-  const directory = join(dirname(planPath), 'runs', entry.id);
-  const task = cases.find(task => task.id === entry.caseId);
-  const stage = await stageCase(directory);
-  const child = spawn(manifest.local.engine, [join(here, 'run-case.mjs'), preflightPath ?? planPath, entry.id, stage.directory, ...(bootOnly ? ['--boot-only'] : [])],
-    { env: caseEnvironment(process.env), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-  let stdout = '', stderr = '', forced = false;
+async function runEngine(engine, argv, timeoutSeconds) {
+  let child;
+  try {
+    child = spawn(engine, argv, { env: caseEnvironment(process.env), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    await once(child, 'spawn');
+  } catch (error) {
+    return { stdout: '', stderr: error.message, exitCode: null, forced: false,
+      launchError: { code: error.code, message: error.message } };
+  }
+  let stdout = '', stderr = '', forced = false, processError;
+  // A failed kill can emit an error before the process releases its files.
+  child.on('error', error => { processError ??= error; });
   child.stdout.on('data', chunk => { stdout += chunk; });
   child.stderr.on('data', chunk => { stderr += chunk; });
   const timer = setTimeout(() => {
@@ -103,12 +107,39 @@ async function dispatch(manifest, entry, preflightPath) {
       try { execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 10000 }); }
       catch { child.kill(); }
     } else child.kill();
-  }, (bootOnly ? 60 : task.timeoutSeconds + 60) * 1000);
-  const exitCode = await new Promise((fulfill, reject) => { child.once('error', reject); child.once('close', fulfill); });
-  clearTimeout(timer);
-  await stage.collect();
+  }, timeoutSeconds * 1000);
+  try {
+    const exitCode = await new Promise(resolve => child.once('close', resolve));
+    if (processError) throw processError;
+    return { stdout, stderr, exitCode, forced };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function dispatch(manifest, entry, preflightPath) {
+  const bootOnly = Boolean(preflightPath);
+  await verifyBuilds(manifest);
+  const directory = join(dirname(planPath), 'runs', entry.id);
+  const task = cases.find(task => task.id === entry.caseId);
+  const stage = await stageCase(directory);
+  const argv = [join(here, 'run-case.mjs'), preflightPath ?? planPath, entry.id, stage.directory, ...(bootOnly ? ['--boot-only'] : [])];
+  const { stdout, stderr, exitCode, forced, launchError } = await runEngine(manifest.local.engine, argv, bootOnly ? 60 : task.timeoutSeconds + 60)
+    .finally(() => stage.collect());
   await writeFile(join(directory, 'stdout.log'), stdout);
   await writeFile(join(directory, 'stderr.log'), stderr);
+  if (launchError) {
+    // No child existed to publish a result or produce a gradable artifact.
+    const failure = { ...entry, bootOnly, completed: false, validControl: false, stopReason: 'engine-launch-failed',
+      errors: [launchError], processExitCode: null, forced: false, responseElapsedMs: null,
+      modelRequestCount: 0, usage: { totalTokens: 0, missingUsageRequests: 0 }, agents: [], finalReply: '' };
+    await writeFile(join(directory, 'result.json'), JSON.stringify(failure, null, 2), { flag: 'wx' });
+    if (!bootOnly) {
+      const scored = { ...failure, category: task.category, title: task.title, grade: { score: null, checks: [] } };
+      await writeFile(join(directory, 'scored.json'), JSON.stringify(scored, null, 2), { flag: 'wx' });
+    }
+    return failure;
+  }
   let result;
   try { result = JSON.parse(await readFile(join(directory, 'result.json'), 'utf8')); }
   catch (error) {
@@ -140,19 +171,37 @@ async function dispatch(manifest, entry, preflightPath) {
   return scored;
 }
 
+function checkLaunchFailures(rows) {
+  const failures = rows.filter(row => row.stopReason === 'engine-launch-failed');
+  if (failures.length) {
+    const reasons = failures.map(row => `${row.id}: ${row.errors[0].message}`);
+    throw new Error(`Engine launch failed. Prepare a new output directory after fixing the engine.\n${reasons.join('\n')}`);
+  }
+}
+
 async function execute() {
   const manifest = JSON.parse(await readFile(planPath, 'utf8'));
   assert.deepEqual(await fingerprints(), manifest.sources, 'Evaluation source must match the frozen plan');
   await verifyBuilds(manifest);
   if (args.includes('--boot-check')) {
     // Preflight uses dedicated plan entries and no model calls; retain its evidence.
-    for (const arm of manifest.arms ?? ['single', 'moa']) {
+    const arms = manifest.arms ?? ['single', 'moa'];
+    const recorded = [];
+    for (const arm of arms) {
+      const path = join(dirname(planPath), 'runs', `preflight-${arm}`, 'result.json');
+      try { recorded.push(JSON.parse(await readFile(path, 'utf8'))); }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
+    }
+    checkLaunchFailures(recorded);
+    assert.equal(recorded.length, 0, 'Preflight already recorded. Use a new output directory.');
+    for (const arm of arms) {
       await verifyBuilds(manifest);
       const entry = { id: `preflight-${arm}`, caseId: manifest.cases[0].id, repetition: 0, arm };
       const temporary = { ...manifest, runs: [...manifest.runs, entry] };
       const preflightPath = join(dirname(planPath), `preflight-${arm}.json`);
-      await writeFile(preflightPath, JSON.stringify(temporary, null, 2));
+      await writeFile(preflightPath, JSON.stringify(temporary, null, 2), { flag: 'wx' });
       const result = await dispatch(manifest, entry, preflightPath);
+      checkLaunchFailures([result]);
       assert.ok(result.bootOnly && !result.stopReason && result.validControl && result.modelRequestCount === 0, `${arm} preflight failed: ${JSON.stringify(result.errors)}`);
       console.log(JSON.stringify({ preflight: arm, tools: result.visibleToolNames, compaction: result.compaction?.resolvedConfig, modelStarted: false }));
     }
@@ -166,7 +215,8 @@ async function execute() {
       // A failed run is evidence: never silently recreate its directory or retry until pass.
       await dispatch(manifest, entry);
     }));
-    await makeReport(planPath);
+    const batch = await makeReport(planPath);
+    checkLaunchFailures(batch.rows);
   }
   const report = await makeReport(planPath);
   console.log(JSON.stringify({ finished: report.finishedRuns, planned: report.plannedRuns, wins: report.qualityWins,
