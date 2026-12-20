@@ -7,7 +7,6 @@ export declare class CompletionOutbox {
     readonly normalizing: Set<SessionId>;
     readonly workerCuts: Map<SessionId, {
         turn: number;
-        executed: boolean;
         inheritedEventCount: number;
         segmentStartSeq: number;
         lastSeq: number;
@@ -20,7 +19,6 @@ export declare class CompletionOutbox {
         handoffMessageIds: string[];
         finished: {
             turn: number;
-            executed: boolean;
             seq: number;
             reason: "error" | "completed" | "aborted" | "max-tokens" | "refusal";
             time: number;

@@ -2,7 +2,7 @@ import { it, expect } from "vitest";
 import { join } from "node:path";
 import { realpath } from "node:fs/promises";
 import { SessionId } from "@deepseek-ai/dsh-session";
-import { createUserMessage, type GenerateOptions, type StreamChunk } from "@deepseek-ai/dsh-llm";
+import { createUserMessage, type GenerateOptions } from "@deepseek-ai/dsh-llm";
 import Loader from "@deepseek-ai/cordis-plugin-loader";
 import Presets from "@deepseek-ai/dsh-agent-preset-registry";
 import { fixture, response } from "./fixture.ts";
@@ -47,93 +47,6 @@ function policyCopies(request: GenerateOptions) {
   );
 }
 
-it.each([true, false, "on-demand", "risk-triggered"] as const)("aligns dispatch guidance with configured outcome verification (mode=%s)", async (completionVerification) => {
-  const f = await fixture(undefined, { completionVerification });
-  try {
-    const call = (name: string, args: object): StreamChunk[] => {
-      const argumentsValue = JSON.stringify(args);
-      return [
-        { type: "block-start", index: 0, blockType: "tool-call" },
-        { type: "tool-call-delta", index: 0, id: "call", name, argumentsDelta: argumentsValue },
-        { type: "block-end", index: 0, block: { type: "tool-call", id: "call", name, arguments: argumentsValue } },
-        { type: "finish", reason: { kind: "tool-calls" } },
-      ];
-    };
-    let verifierStep = 0;
-    f.adapter.handler = (request) => {
-      const id = String(request.sessionId);
-      if (id.startsWith("moa-builder-")) return call("moa_publish_checklist", { rubric: "- Deliver the requested report [human requirement]", tests_required: false });
-      if (id.startsWith("moa-verifier-")) {
-        if (++verifierStep === 1) return call("moa_read_checklist", {});
-        if (verifierStep === 2) return call("moa_read_delivery", {});
-        return response('{"status":"Pass","issues":[]}');
-      }
-      return response("The completed report");
-    };
-    const { agent } = await f.ctx.agents.create({
-      sessionId: SessionId("guidance-completion"),
-      meta: { cwd: f.root },
-      agentOptions: { provider: "test", model: "test" },
-    });
-    await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
-    agent.followup(prompt("Deliver the report"));
-    await agent.whenIdle();
-    const request = f.adapter.requests.find((entry) => entry.sessionId === agent.id)!;
-    const facts = runtimeText(request);
-    const dispatcher = request.tools?.find(tool => tool.name === "moa_dispatch");
-    expect(dispatcher).toBeDefined();
-    expect(dispatcher!.description).not.toContain("independently verifies");
-    expect(request.tools?.map(tool => tool.name)).not.toContain("moa_submit_review");
-    const exposesReview = completionVerification === "on-demand" || completionVerification === true;
-    expect(request.tools?.some(tool => tool.name === "moa_review")).toBe(exposesReview);
-    if (completionVerification === true) {
-      expect(facts).toContain("MoA+ prepares the project's host-managed rubrics.md from human requirements and explicitly referenced specification snapshots");
-      expect(facts).toContain("automatically runs an independent tool-backed Outcome Verifier");
-      expect(facts).toContain("actual candidate answer and artifacts");
-      expect(facts).toContain("runs required checks");
-      expect(facts).toContain("return to you for continued work");
-      expect(facts).not.toContain("Automatic outcome verification is not enabled");
-      expect(verifierStep).toBe(3);
-      const review = f.adapter.requests.find(entry => String(entry.sessionId).startsWith("moa-verifier-"))!;
-      expect(review.tools?.map(tool => tool.name)).toEqual(expect.arrayContaining([
-        "moa_read_checklist", "moa_read_delivery", "moa_submit_review",
-      ]));
-    } else if (completionVerification === "risk-triggered") {
-      expect(facts).toContain("risk-triggered");
-      expect(verifierStep).toBe(0);
-    } else if (completionVerification === false) {
-      expect(facts).toContain("Automatic outcome verification is not enabled in this runtime");
-      expect(facts).not.toContain("automatically runs an independent tool-backed Outcome Verifier");
-      expect(f.adapter.requests.some((entry) => String(entry.sessionId).startsWith("moa-"))).toBe(false);
-    } else {
-      expect(facts).toMatch(/on[- ]demand/i);
-      expect(facts).toContain("moa_review");
-      expect(facts).not.toContain("Automatic outcome verification is not enabled");
-      expect(facts).not.toContain("automatically runs an independent tool-backed Outcome Verifier");
-      expect(verifierStep).toBe(0);
-      expect(f.adapter.requests.some((entry) => String(entry.sessionId).startsWith("moa-"))).toBe(false);
-    }
-
-    const receipt = await f.ctx.projectMode.controlForAgent(
-      agent,
-      { action: "spawn", name: "reviewer", task: "Review the existing report" },
-      "completion-facts-worker",
-      new AbortController().signal,
-    ) as { workerId: SessionId };
-    await f.ctx.agents.get(receipt.workerId)?.whenIdle();
-    await agent.whenIdle();
-    const worker = f.adapter.requests.find((entry) => entry.sessionId === receipt.workerId)!;
-    expect(worker).toBeDefined();
-    expect(worker.tools?.some(tool => tool.name === "moa_review")).toBe(exposesReview);
-    expect(worker.tools?.map(tool => tool.name)).not.toContain("moa_submit_review");
-    const workerFacts = `${systemText(worker)}\n${runtimeText(worker)}`;
-    expect(workerFacts).not.toContain("automatically runs an independent tool-backed Outcome Verifier");
-    expect(workerFacts).not.toContain("Automatic outcome verification is not enabled");
-  } finally {
-    await f.dispose();
-  }
-});
-
 it("provides the worker role and workspace once without suggesting memory files as task inputs", async () => {
   const f = await fixture();
   try {
@@ -142,7 +55,7 @@ it("provides the worker role and workspace once without suggesting memory files 
       meta: { cwd: f.root },
       agentOptions: { provider: "test", model: "test" },
     });
-    const mode = await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
+    await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
     agent.followup(prompt("Continue from the existing evidence and assign the remaining work."));
     await agent.whenIdle();
     const coordinator = f.adapter.requests.find((request) => request.sessionId === agent.id)!;
@@ -157,7 +70,7 @@ it("provides the worker role and workspace once without suggesting memory files 
     const controls: MoAAgents = (f.ctx.projectMode as any).moa;
     const [receipt] = await controls.dispatch(
       agent,
-      [{ name: "reviewer", task: "Review the existing evidence without modifying any file.", role: "General-purpose", workspace: "shared" }],
+      [{ name: "reviewer", task: "Review the existing evidence without modifying any file.", role: "General-purpose" }],
       "selective-memory",
       new AbortController().signal,
     );
@@ -179,10 +92,9 @@ it("provides the worker role and workspace once without suggesting memory files 
     expect(identity.text).toContain(`Workdir: ${await realpath(f.root)} (Shared)`);
     expect(identity.text).toContain(`Report to: ${agent.id}`);
     expect(identity.text).toContain("Role: General-purpose");
-    expect(workerPolicy).toContain("moa_context");
+    expect(workerPolicy).not.toMatch(/moa_context|moa_notes|moa_review|moa_workspace/);
     expect(identity.text).not.toContain(join(f.root, "context", "index.md"));
-    expect(identity.text).not.toContain(mode.paths!.notes);
-    expect(identity.text).not.toContain(mode.paths!.archived);
+    expect(identity.text).not.toMatch(/notes\.md|archived\.md|rubrics\.md/);
   } finally {
     await f.dispose();
   }
@@ -232,9 +144,8 @@ it("keeps collaboration controls in native schemas with one Coordinator policy",
     const request = f.adapter.requests.find((entry) => entry.sessionId === agent.id)!;
     const policy = `${systemText(request)}\n${runtimeText(request)}`;
     expect(policyCopies(request)).toBe(1);
-    expect(request.tools?.map((tool) => tool.name)).toEqual(expect.arrayContaining([
-      "moa_dispatch", "moa_branch", "moa_message", "moa_observe", "moa_stop", "moa_context",
-    ]));
+    const tools = request.tools?.map(tool => tool.name) ?? [];
+    for (const name of policy.match(/\bmoa_\w+/g) ?? []) expect(tools).toContain(name);
 
     const query = request.tools!.find((tool) => tool.name === "moa_observe");
     expect(query?.parameters).toMatchObject({
@@ -282,14 +193,13 @@ it("puts coordinator policy in the actual system message and removes it on plugi
     expect(system).toContain("MoA+ coordinator");
     expect(system).toContain("moa_dispatch");
     expect(system).toContain(coordinatorPrompt);
-    expect(system).toContain("shared index");
+    expect(system).not.toContain("shared index");
     expect(system).toContain("existing worker");
     expect(system).toContain("steer");
     expect(system).toContain("queue");
     expect(policyCopies(first)).toBe(1);
     expect(runtimeText(first)).not.toContain(coordinatorPrompt);
-    expect(runtimeText(first)).toContain("Paths:");
-    expect(runtimeText(first)).toContain(JSON.stringify(join(f.root, "context", "index.md")));
+    expect(runtimeText(first)).not.toContain(JSON.stringify(join(f.root, "context", "index.md")));
     expect(runtimeText(first)).toContain("Worker state sampled for this user input");
     expect(system).toContain("independent question");
     expect(system).toContain("Answer directly");
@@ -301,7 +211,7 @@ it("puts coordinator policy in the actual system message and removes it on plugi
     expect(policyCopies(continued)).toBe(1);
     expect(runtimeText(continued)).not.toContain(coordinatorPrompt);
     expect(runtimeText(continued)).not.toContain("moa_dispatch");
-    expect(runtimeText(continued)).toContain(JSON.stringify(join(f.root, "context", "index.md")));
+    expect(runtimeText(continued)).not.toContain(JSON.stringify(join(f.root, "context", "index.md")));
     expect(runtimeText(continued)).not.toBe(runtimeText(first));
 
     const snapshot = await f.ctx.projectMode.snapshot(agent.id);
@@ -370,9 +280,7 @@ it("keeps one coordinator policy in required context when the native preset owns
     expect(systemText(request)).toBe(completePrompt);
     expect(policyCopies(request)).toBe(1);
     expect(runtimeText(request)).toContain(coordinatorPrompt);
-    expect(runtimeText(request)).toContain("Paths:");
-    expect(runtimeText(request)).toContain("Automatic outcome verification is not enabled in this runtime");
-    expect(runtimeText(request)).toContain(JSON.stringify(join(f.root, "context", "index.md")));
+    expect(runtimeText(request)).not.toContain(JSON.stringify(join(f.root, "context", "index.md")));
     expect(runtimeText(request)).toContain("Worker state sampled for this user input");
     expect(runtimeText(request).split("moa_dispatch")).toHaveLength(2);
 
@@ -384,7 +292,7 @@ it("keeps one coordinator policy in required context when the native preset owns
     const ordinary = f.adapter.requests.at(-1)!;
     expect(systemText(ordinary)).toContain(coordinatorPrompt);
     expect(runtimeText(ordinary)).not.toContain(coordinatorPrompt);
-    expect(runtimeText(ordinary)).toContain(JSON.stringify(join(f.root, "context", "index.md")));
+    expect(runtimeText(ordinary)).not.toContain(JSON.stringify(join(f.root, "context", "index.md")));
     expect(ordinary.messages).toContainEqual(fallbackSnapshot);
     expect(
       `${systemText(ordinary)}\n${runtimeText(ordinary)}`.split(coordinatorPrompt),
@@ -396,7 +304,7 @@ it("keeps one coordinator policy in required context when the native preset owns
     const restored = f.adapter.requests.at(-1)!;
     expect(systemText(restored)).toBe(completePrompt);
     expect(runtimeText(restored)).toContain(coordinatorPrompt);
-    expect(runtimeText(restored)).toContain(JSON.stringify(join(f.root, "context", "index.md")));
+    expect(runtimeText(restored)).not.toContain(JSON.stringify(join(f.root, "context", "index.md")));
     expect(
       `${systemText(restored)}\n${runtimeText(restored)}`.split(coordinatorPrompt),
     ).toHaveLength(2);

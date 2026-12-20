@@ -1,16 +1,12 @@
 import { bindAgentEvents } from "./agent-events.ts";
 import { judgeInterrupt } from "./moa/judge.ts";
 import { bindBackground } from "./moa/background.ts";
-import { bindDeliveryReview } from "./moa/completion.ts";
 import { MoAAgents, type AgentDescriptor } from "./moa/agents.ts";
 import {
   createWorkDispatcher,
   createContextBrancher,
   createTeamObserver,
   createWorkStopper,
-  createSharedContextAccess,
-  createCoordinatorNotesAccess,
-  createWorkspaceTool,
   createUserMessenger,
   createPeerMessenger,
 } from "./moa/tools.ts";
@@ -52,12 +48,10 @@ import type {} from "@deepseek-ai/dsh-api-remote-access";
 import type {} from "@deepseek-ai/dsh-working-directory";
 import type {} from "@deepseek-ai/dsh-sandbox-policy";
 import { defineTool } from "@deepseek-ai/dsh-tools";
-import { moaToolNames } from "../shared/tool-names.ts";
 import { randomUUID } from "node:crypto";
 import { Config } from "./config.ts";
 import { coordinatorPrompt } from "./prompts/coordinator.ts";
 import { workerPrompt } from "./prompts/worker.ts";
-import { contextIndexPath } from "./project-memory.ts";
 import { readWorkerActivity, workerInputContext } from "./worker-activity.ts";
 import {
   domainSpec,
@@ -76,7 +70,6 @@ import type {
   WorkerTimelinePage,
   WorkerParentReady,
   SessionModeView,
-  VerificationStatusView,
 } from "../shared/index.ts";
 export { Config } from "./config.ts";
 export * from "../shared/index.ts";
@@ -151,11 +144,7 @@ export default class ProjectMode extends TypertRemoteService {
   private messages!: MoAMessageBroker;
   private moa!: MoAAgents;
   private moaTools!: ReturnType<typeof defineTool>[];
-  private contextTool!: ReturnType<typeof createSharedContextAccess>;
-  private notesTool!: ReturnType<typeof createCoordinatorNotesAccess>;
   private userMessageTool!: ReturnType<typeof createUserMessenger>;
-  private workspaceTool!: ReturnType<typeof createWorkspaceTool>;
-  private completionAttach?: (agent: Agent) => void;
   private messageTool!: ReturnType<typeof createPeerMessenger>;
   private lifecycle!: ProjectLifecycle;
   private get access(): HostAccess {
@@ -175,12 +164,6 @@ export default class ProjectMode extends TypertRemoteService {
       readHistory: (...args) => this.readHistory(...args),
       enqueue: (id, work) => this.enqueue(id, work),
       notify: () => this.notify(),
-      getVerification: (id) => this.verifications.get(id),
-      setVerification: (id, status) => {
-        if (status) this.verifications.set(id, status);
-        else this.verifications.delete(id);
-        this.notify();
-      },
       ingest: (id) => this.ingest(id),
       latestWorkerEnd: (id) => this.outbox.workerCuts.get(id)?.finished.at(-1)?.seq,
       settledJobs: (id) => this.projectJobs.get(id) ?? Promise.resolve(),
@@ -207,7 +190,6 @@ export default class ProjectMode extends TypertRemoteService {
   }
   private listeners = new Set<() => void>();
   private progress = new Map<SessionId, string>();
-  private verifications = new Map<SessionId, VerificationStatusView>();
   private workerBusySince = new Map<SessionId, number>();
   private workerInputSnapshots = new Map<SessionId, string>();
   private coordinatorContextPolicy = new WeakSet<Agent>();
@@ -238,10 +220,7 @@ export default class ProjectMode extends TypertRemoteService {
       createTeamObserver(this.moa),
       createWorkStopper(this.moa),
     ];
-    this.contextTool = createSharedContextAccess(this.moa);
-    this.notesTool = createCoordinatorNotesAccess(this.moa);
     this.userMessageTool = createUserMessenger(this.access);
-    this.workspaceTool = createWorkspaceTool(this.moa);
     this.turns = new TurnCoordination(this.access);
     this.messages = createNativeMessageBroker(
       this.access,
@@ -372,7 +351,7 @@ export default class ProjectMode extends TypertRemoteService {
           : "",
     });
     // Keep fixed policy in the system message; required runtime context carries
-    // live paths and supplies policy only when a complete preset replaces it.
+    // the policy only when a complete preset replaces it.
     this.ctx.systemPrompt.section({
       name: "project-mode:coordination",
       order: 11000,
@@ -411,7 +390,6 @@ export default class ProjectMode extends TypertRemoteService {
       this.memoryBindings.delete(agent);
       return undefined;
     });
-    if (this.config.completionVerification !== false) this.completionAttach = bindDeliveryReview(this.access);
     this.ctx.effect(
       () => async () => {
         this.available = false;
@@ -598,7 +576,6 @@ export default class ProjectMode extends TypertRemoteService {
   private async prepareAgent(agent: Agent): Promise<void> {
     this.attach(agent);
     await this.applyNativeWorkerModelRouting(agent);
-    this.completionAttach?.(agent);
     if (!this.participant(agent)) {
       await this.releaseBackground(agent);
       return;
@@ -630,7 +607,7 @@ export default class ProjectMode extends TypertRemoteService {
     const controls = enabled || descriptor?.nested === true;
     if (this.reconcilingTools || this.closing.signal.aborted) return;
     const owner = this.owner(agent.id);
-    if (participant && !enabled && owner?.project.mode === "enabled")
+    if (participant && !enabled && owner?.project.mode === "enabled" && "notes" in owner.project.paths)
       this.memoryBindings.set(agent, bindWorkerMemoryPolicy(this.ctx, agent, owner.project.paths, this.memoryBindings.get(agent)));
     const deny = participant
       ? [
@@ -670,11 +647,8 @@ export default class ProjectMode extends TypertRemoteService {
               tools.push(agent.ctx.tools.register(tool));
           if (enabled) {
             tools.push(agent.ctx.tools.register(this.userMessageTool));
-            tools.push(agent.ctx.tools.register(this.notesTool));
-            tools.push(agent.ctx.tools.register(this.workspaceTool));
           }
           tools.push(agent.ctx.tools.register(this.messageTool));
-          tools.push(agent.ctx.tools.register(this.contextTool));
           if (descriptor) {
             tools.push(applyRoleRestrictions(this.ctx, agent, descriptor.role));
           }
@@ -703,24 +677,11 @@ export default class ProjectMode extends TypertRemoteService {
   }
 
   private roleText(agent: Agent): string {
-    const own = this.record(agent.id);
-    if (own?.project.mode === "enabled") {
-      const completion = this.config.completionVerification === true
-        ? "MoA+ prepares the project's host-managed rubrics.md from human requirements and explicitly referenced specification snapshots. Before normal completion of your human-assigned task, MoA+ automatically runs an independent tool-backed Outcome Verifier that inspects the actual candidate answer and artifacts and runs required checks. Review gaps return to you for continued work before final delivery."
-        : this.config.completionVerification === "risk-triggered"
-          ? "Independent verification is risk-triggered by failed workers, commands or file changes."
-          : this.config.completionVerification === "on-demand"
-            ? `Independent acceptance is available on demand through ${moaToolNames.review}. Request it when a separate check adds value for this task. Until then, no Builder or Verifier is created. The original human requirements and source snapshots remain authoritative. Once requested, meet the criteria and include the short natural completion promise; concrete review gaps return for rework. Completion clears the binding for the next task.`
-            : "Automatic outcome verification is not enabled in this runtime.";
-      return `${this.coordinatorContextPolicy.has(agent) ? `${coordinatorPrompt}\n` : ""}Paths: ${JSON.stringify({ ...own.project.paths, contextIndex: contextIndexPath(own.project.paths) })}\n${completion}`;
-    }
-    const parent = this.owner(agent.id);
-    return parent
-      ? parent.operations[`moa:agent:${agent.id}`]
-        ? workerPrompt
-        : `${workerPrompt}\nPaths: ${JSON.stringify({ ...parent.project.paths, contextIndex: contextIndexPath(parent.project.paths) })}`
-      : "";
+    if (this.record(agent.id)?.project.mode === "enabled")
+      return this.coordinatorContextPolicy.has(agent) ? coordinatorPrompt : "";
+    return this.owner(agent.id) ? workerPrompt : "";
   }
+
   private notify() {
     for (const fn of [...this.listeners]) fn();
   }
@@ -1013,7 +974,6 @@ export default class ProjectMode extends TypertRemoteService {
       boundary,
       waiting: this.turns.waiting.has(sessionId),
       pendingSteerCount: agent?.inbox.nextStep.length ?? 0,
-      verification: this.verifications.get(sessionId),
       streamEpoch: this.epoch,
     });
   }

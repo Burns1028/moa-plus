@@ -1,28 +1,32 @@
 import { z } from "zod";
-import { type SessionEvent } from "@deepseek-ai/dsh-session";
 import { type ContentBlock, type UserMessage } from "@deepseek-ai/dsh-llm";
 import type { ProjectionDefinition } from "@deepseek-ai/dsh-session-projection";
-export declare function isExecutionEvent(event: SessionEvent): boolean;
-export declare const pathsSchema: z.ZodObject<{
+export declare const pathsSchema: z.ZodUnion<readonly [z.ZodObject<{
     root: z.ZodString;
     context: z.ZodString;
     notes: z.ZodString;
     archived: z.ZodString;
     index: z.ZodOptional<z.ZodString>;
-}, z.core.$strip>;
+}, z.core.$strip>, z.ZodObject<{
+    root: z.ZodString;
+    reports: z.ZodString;
+}, z.core.$strip>]>;
 export declare const projectSchema: z.ZodObject<{
     version: z.ZodLiteral<1>;
     id: z.ZodString;
     coordinatorSessionId: z.ZodString;
     workspaceId: z.ZodOptional<z.ZodString>;
     workspacePath: z.ZodString;
-    paths: z.ZodObject<{
+    paths: z.ZodUnion<readonly [z.ZodObject<{
         root: z.ZodString;
         context: z.ZodString;
         notes: z.ZodString;
         archived: z.ZodString;
         index: z.ZodOptional<z.ZodString>;
-    }, z.core.$strip>;
+    }, z.core.$strip>, z.ZodObject<{
+        root: z.ZodString;
+        reports: z.ZodString;
+    }, z.core.$strip>]>;
     mode: z.ZodEnum<{
         enabled: "enabled";
         disabled: "disabled";
@@ -90,7 +94,6 @@ export declare const completionSchema: z.ZodObject<{
     workerTurn: z.ZodNumber;
     turnEndSeq: z.ZodNumber;
     assignmentIds: z.ZodArray<z.ZodString>;
-    executed: z.ZodOptional<z.ZodBoolean>;
     outcome: z.ZodEnum<{
         error: "error";
         completed: "completed";
@@ -173,13 +176,16 @@ export declare const recordSchema: z.ZodObject<{
         coordinatorSessionId: z.ZodString;
         workspaceId: z.ZodOptional<z.ZodString>;
         workspacePath: z.ZodString;
-        paths: z.ZodObject<{
+        paths: z.ZodUnion<readonly [z.ZodObject<{
             root: z.ZodString;
             context: z.ZodString;
             notes: z.ZodString;
             archived: z.ZodString;
             index: z.ZodOptional<z.ZodString>;
-        }, z.core.$strip>;
+        }, z.core.$strip>, z.ZodObject<{
+            root: z.ZodString;
+            reports: z.ZodString;
+        }, z.core.$strip>]>;
         mode: z.ZodEnum<{
             enabled: "enabled";
             disabled: "disabled";
@@ -240,7 +246,6 @@ export declare const recordSchema: z.ZodObject<{
         workerTurn: z.ZodNumber;
         turnEndSeq: z.ZodNumber;
         assignmentIds: z.ZodArray<z.ZodString>;
-        executed: z.ZodOptional<z.ZodBoolean>;
         outcome: z.ZodEnum<{
             error: "error";
             completed: "completed";
@@ -335,6 +340,9 @@ export declare const domainSpec: {
                     notes: string;
                     archived: string;
                     index?: string | undefined;
+                } | {
+                    root: string;
+                    reports: string;
                 };
                 mode: "enabled" | "disabled";
                 revision: number;
@@ -379,7 +387,6 @@ export declare const domainSpec: {
                 assignmentIds: string[];
                 outcome: "error" | "completed" | "aborted" | "max-tokens" | "refusal";
                 settledAt: number;
-                executed?: boolean | undefined;
                 lastAssistant?: {
                     messageId: string;
                     seq: number;
@@ -433,7 +440,6 @@ export declare const domainSpec: {
 };
 export declare const projectionSchema: z.ZodObject<{
     turn: z.ZodNumber;
-    executed: z.ZodBoolean;
     inheritedEventCount: z.ZodDefault<z.ZodNumber>;
     segmentStartSeq: z.ZodDefault<z.ZodNumber>;
     lastSeq: z.ZodDefault<z.ZodNumber>;
@@ -451,7 +457,6 @@ export declare const projectionSchema: z.ZodObject<{
     }, z.core.$strip>>;
     finished: z.ZodArray<z.ZodObject<{
         turn: z.ZodNumber;
-        executed: z.ZodBoolean;
         seq: z.ZodNumber;
         reason: z.ZodEnum<{
             error: "error";

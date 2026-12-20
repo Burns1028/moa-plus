@@ -11,29 +11,16 @@ import {
   MessageId,
 } from "@deepseek-ai/dsh-llm";
 import type { ProjectionDefinition } from "@deepseek-ai/dsh-session-projection";
-import { moaToolNames } from "../shared/tool-names.ts";
-
-// Native shell calls can change files without emitting a workspace diff.
-const executionTools = new Set(["pwsh", "bash", "edit", "write"]);
-export function isExecutionEvent(event: SessionEvent): boolean {
-  if (String(event.type) === "workspace/changes") return true;
-  if (event.type !== "tool/call") return false;
-  if (event.data.name !== moaToolNames.workspace) return executionTools.has(event.data.name);
-  try {
-    return JSON.parse(event.data.arguments)?.action === "land";
-  } catch {
-    return false;
-  }
-}
 
 const id = z.string().min(1);
-export const pathsSchema = z.object({
+const legacyPaths = z.object({
   root: id,
   context: id,
   notes: id,
   archived: id,
   index: id.optional(),
 });
+export const pathsSchema = z.union([legacyPaths, z.object({ root: id, reports: id })]);
 export const projectSchema = z.object({
   version: z.literal(1),
   id,
@@ -124,7 +111,6 @@ export const completionSchema = z.object({
   workerTurn: z.number().int(),
   turnEndSeq: z.number().int(),
   assignmentIds: z.array(id),
-  executed: z.boolean().optional(),
   outcome: z.enum(["completed", "aborted", "error", "max-tokens", "refusal"]),
   lastAssistant: assistantSchema.optional(),
   reportPath: z.string().optional(),
@@ -197,7 +183,6 @@ export const domainSpec = defineDomain({
 
 const finishedSchema = z.object({
   turn: z.number().int(),
-  executed: z.boolean(),
   seq: z.number().int(),
   reason: z.enum(["completed", "aborted", "error", "max-tokens", "refusal"]),
   time: z.number(),
@@ -206,7 +191,6 @@ const finishedSchema = z.object({
 });
 export const projectionSchema = z.object({
   turn: z.number().int(),
-  executed: z.boolean(),
   inheritedEventCount: z.number().int().nonnegative().default(0),
   segmentStartSeq: z.number().int().nonnegative().default(0),
   lastSeq: z.number().int().nonnegative().default(0),
@@ -237,11 +221,10 @@ export const projection: ProjectionDefinition<
   Projection
 > = {
   key: "project-mode-results",
-  stateVersion: 6,
+  stateVersion: 5,
   stateSchema: projectionSchema,
   init: (_header, inheritedEventCount) => ({
     turn: 0,
-    executed: false,
     inheritedEventCount,
     segmentStartSeq: 0,
     lastSeq: 0,
@@ -253,7 +236,6 @@ export const projection: ProjectionDefinition<
   }),
   apply(state, event) {
     if (event.seq < state.inheritedEventCount) return state;
-    if (isExecutionEvent(event)) return { ...state, executed: true, lastSeq: event.seq };
     switch (event.type) {
       case "turn/start": {
         // Optional projection fields must be absent, not explicitly undefined,
@@ -312,12 +294,10 @@ export const projection: ProjectionDefinition<
           ...state,
           lastSeq: event.seq,
           handoffMessageIds: [],
-          executed: false,
           finished: [
             ...state.finished,
             {
               turn: event.data.turn,
-              executed: state.executed,
               seq: event.seq,
               time: event.time,
               reason: normalizeReason(event.data.reason.kind),

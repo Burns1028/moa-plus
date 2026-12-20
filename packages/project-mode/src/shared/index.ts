@@ -4,7 +4,9 @@ import type {
   ImageAttachmentRef,
 } from "@deepseek-ai/dsh-attachment";
 
-export interface ProjectPaths {
+export type ProjectPaths = { root: string; reports: string } | LegacyProjectPaths;
+
+export interface LegacyProjectPaths {
   root: string;
   context: string;
   notes: string;
@@ -161,14 +163,6 @@ export interface CoordinatorTurnView {
   pendingSteerCount: number;
   revision: number;
 }
-export interface VerificationStatusView {
-  turn: number;
-  phase: "building-rubric" | "verifying" | "passed" | "rework" | "halted";
-  issuesCount?: number;
-  issues?: string[];
-  rubric?: string;
-  updatedAt: number;
-}
 /** Complete read model sent to Clients; never a second scheduling source. */
 export interface ProjectSnapshot {
   project: ProjectRecord;
@@ -176,7 +170,6 @@ export interface ProjectSnapshot {
   turnMemberships: TurnWorkerMembership[];
   closedTurnOutcomes: TurnWorkerOutcomeView[];
   coordinatorTurn: CoordinatorTurnView | null;
-  verification?: VerificationStatusView;
   streamEpoch: string;
   revision: number;
 }

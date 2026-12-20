@@ -37,7 +37,7 @@ it("保留五个内部标识，并以中文名称、说明和提示展开原生�
 
 it("并行攻坚要求真正独立且完整的分工，并在交付前盲验", () => {
   const { prompt } = orchestrationPacks["fan-out"];
-  expect(prompt).toMatch(/不要强行把紧密耦合的工作/);
+  expect(prompt).toMatch(/紧密耦合的工作由同一人负责/);
   expect(prompt).toMatch(/互不重叠.*完整任务/);
   expect(prompt).toMatch(/不与其他执行者相互协调/);
   expect(prompt).toMatch(/全新的 moa_dispatch 创建独立验收者/);
@@ -64,7 +64,7 @@ it("协同探索各区域只有一名写入者，专家自主改变路线", () =
   expect(prompt.indexOf("先用 moa_dispatch 创建记录员")).toBeLessThan(
     prompt.indexOf("然后批量创建"),
   );
-  expect(prompt).toMatch(/charter\.md：由你一次性写入/);
+  expect(prompt).toMatch(/charter\.md：由记录员.*一次性写入/);
   expect(prompt).toMatch(/findings\/<peer>\/：仅由对应专家写入/);
   expect(prompt).toMatch(/board\.md：仅由记录员写入/);
   expect(prompt).toMatch(/原路线停滞时及时转向/);

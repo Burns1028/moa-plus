@@ -42,7 +42,7 @@ definition from the same native scope/ToolSet as execution, preserving per-Agent
 visibility. This preserves moa_message Request/Reply lifetime without a separate
 executor or message loop.
 
-Isolated moa_dispatch/moa_branch preparation and owned cleanup execute fixed Git/Node argv
+When explicitly requested, isolated worktree preparation and cleanup execute fixed Git/Node argv
 through the acting Session's native sandbox policy. They accept the provider's
 declared `full` or `partial` enforcement, matching the stock native worktree
 service; missing or unknown enforcement is refused. Windows keeps its documented
@@ -51,45 +51,10 @@ selects `danger-full-access`. Native policy refusals, read-only mode, protected
 record paths, canonical project containment and owned-resource checks remain in
 force; using a workspace API cannot bypass them.
 
-Completion helpers select their own native tool presentation. The legacy registry
-uses `tools.presentAs("native")`; rc.2 mounts
-`@deepseek-ai/dsh-tool-executor-native` through the helper's scoped
-`tools.setExecutor` API. The parent keeps its selected native or PTC executor.
-This path runs when the first user turn creates Builder/Verifier helpers.
-
-On runtimes with native model selection, helpers inherit the Coordinator's
-current selection. The Builder selects the lightest supported reasoning effort
-before step preparation through `agent.model.select`; changing it later in
-`agent/request` is rejected by rc.2. The legacy request hook remains for rc.3.
-An errored native Builder or Verifier turn ends the parent through the native
-error path. It must not instruct the Coordinator to repair the plugin or repeat
-the user's work. An ordinary review verdict or superseded rubric still uses the
-existing re-verification flow.
-
-The Coordinator and Builder read the same saved original requirements and source
-snapshots. A required native task-context section restores that material after a
-failed first admission or cold restart, even when the original inbox input never
-reached the Coordinator's committed model history. It is existing task context,
-not a new human message; notes remain progress records. Completed tasks no longer
-supply that context to a later task.
-
-The Verifier treats native structured `READ_ONLY_PATH_UNSUPPORTED` as an
-unavailable capability. Required execution cancels and joins the native helper,
-then reports the error to the parent turn. When execution is not required, the
-failed tool is suppressed only for this review and one native notice directs the
-Verifier to available file tools and `moa_read_delivery`; actual inspection remains
-mandatory. If those tools cannot establish the requirements, the Verifier can
-submit `runtime_blocked: true`, which ends the parent with the observed capability
-error. Ordinary `Partial` and `Block` verdicts retain their concrete rework issues.
-Suppression is released when the review exits. Console text does not establish
-the error code, and no permission escalation removes the record protection.
-
-Coordinator, Builder and Verifier guidance keeps effort proportional to the
-actual request. With no actionable goal or ongoing work, an appropriate short
-acknowledgement or ordinary chat clarification can complete the turn. It does
-not need a blocking question card, workspace exploration or invented missing
-specifications. The same independent review still runs; there is no input-length
-classifier or bypass of the completion gate.
+The Coordinator uses the same native delegation path to request a second
+opinion as it uses for other work. A `Critic` can check a claim against local
+files. When a task requires command execution, the Coordinator delegates it
+to an `Executor` with DSH's existing permissions.
 
 The `project-mode-results` projection uses `stateVersion: 5`. Starting a turn
 removes the prior optional `lastAssistant` field, keeping checkpoints plain JSON
@@ -158,7 +123,7 @@ boundary. Full-access and additional-root policies are not substituted for the
 reviewed single-workspace policy. Windows still reports `partial` enforcement.
 
 When Windows runs with full access or extra writable roots, MoA+ does not
-attach its own session record lease to a shell-backed worker or verifier.
+attach its own session record lease to a shell-backed Worker.
 Coordinator-only tools still control note management, but direct shell access
 in this configuration lacks OS protection for those records. Use the supported
 single-root workspace policy for native record protection. Restrictions

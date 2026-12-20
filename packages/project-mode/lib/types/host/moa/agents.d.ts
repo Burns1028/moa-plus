@@ -1,4 +1,3 @@
-import { type ProjectContextInput, type ProjectNotesInput } from "../project-memory.ts";
 import { type MoAWorkspaceRecord } from "./workspaces.ts";
 import { SessionId, type SessionEvent, type SessionSeq } from "@deepseek-ai/dsh-session";
 import type { SubagentProvider } from "@deepseek-ai/dsh-subagent";
@@ -61,25 +60,16 @@ export declare class MoAAgents {
     /** Forward one self-contained human request, never runtime context, previous
      * turns, attachment placeholders or an arbitrary subset of corrections. */
     currentAssignment(agent: Agent, name: string): WorkAssignment;
-    dispatch(agent: Agent, tasks: WorkAssignment[], operationId: string, signal: AbortSignal, seed?: readonly SessionEvent[]): Promise<(import("../index.ts").ControlReceipt | import("../index.ts").WorkerView | import("../index.ts").WorkerHistoryPage)[]>;
+    dispatch(agent: Agent, tasks: WorkAssignment[], operationId: string, signal: AbortSignal, seed?: readonly SessionEvent[]): Promise<(import("../index.ts").WorkerView | import("../index.ts").ControlReceipt | import("../index.ts").WorkerHistoryPage)[]>;
     private startAssignments;
-    branch(agent: Agent, sourceId: SessionId, item: WorkAssignment, operationId: string, signal: AbortSignal): Promise<string | number | true | import("../index.ts").ControlReceipt | import("../index.ts").WorkerView | import("../index.ts").WorkerHistoryPage | import("zod").JSONType[] | {
+    branch(agent: Agent, sourceId: SessionId, item: WorkAssignment, operationId: string, signal: AbortSignal): Promise<string | number | true | import("zod").JSONType[] | {
         [key: string]: import("zod").JSONType;
-    }>;
+    } | import("../index.ts").WorkerView | import("../index.ts").ControlReceipt | import("../index.ts").WorkerHistoryPage>;
     private recoveryState;
     needsRecovery(record: import("../state.ts").RecordState): boolean;
     private clearWorkspace;
     /** Startup reconciliation cleans abandoned preparations and removed native families. */
     recover(agent: Agent, signal: AbortSignal): Promise<void>;
-    sharedContext(agent: Agent, input: ProjectContextInput, signal: AbortSignal): Promise<{
-        content: string;
-        version: import("@deepseek-ai/dsh-fs").FsVersion;
-        operation?: undefined;
-    } | {
-        version: import("@deepseek-ai/dsh-fs").FsVersion;
-        operation: "create" | "update";
-        content?: undefined;
-    }>;
     stopWork(agent: Agent, childId: SessionId, signal: AbortSignal, options?: {
         destroy?: boolean;
         continueWith?: string;
@@ -205,34 +195,5 @@ export declare class MoAAgents {
             updatedAt: number;
             activity?: import("../index.ts").WorkerActivity | null;
         }[];
-    }>;
-    notes(agent: Agent, input: ProjectNotesInput, signal: AbortSignal): Promise<{
-        file: "notes" | "archived";
-        path: string;
-        content: string;
-        version?: undefined;
-        operation?: undefined;
-    } | {
-        file: "notes" | "archived";
-        path: string;
-        version: import("@deepseek-ai/dsh-fs").FsVersion;
-        operation: "create" | "update";
-        content?: undefined;
-    }>;
-    inspectWorkspace(agent: Agent, workerId: SessionId, action: "diff" | "land", signal: AbortSignal): Promise<{
-        mode: "shared" | "isolated";
-        branch?: string;
-        directory: string;
-        files: string[];
-        stat: string;
-        patch: string;
-        truncated: boolean;
-    } | {
-        applied: boolean;
-        mode: "shared" | "isolated";
-        branch?: string;
-        files: string[];
-        stat: string;
-        message: string;
     }>;
 }

@@ -106,7 +106,7 @@ it("reconciles all six late native tools synchronously through registration, rem
     for (const name of names)
       expect(f.ctx.tools.get(name, agent)).toBeDefined();
     expect(f.ctx.tools.get("moa_dispatch", agent)).toBeUndefined();
-    await f.ctx.plugin(ProjectMode, { completionVerification: false });
+    await f.ctx.plugin(ProjectMode, {});
     for (const name of names)
       expect(f.ctx.tools.get(name, agent)).toBeUndefined();
     expect(

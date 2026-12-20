@@ -144,7 +144,7 @@ const assignmentSchema = z.object({
         name: z.string().min(1),
         task: z.string().min(1),
         role: z.enum(acceptedRoleEnum),
-        workspace: z.enum(["auto", "shared", "isolated"]).optional(),
+        workspace: z.enum(["shared", "isolated"]).optional(),
         reportTo: z.string().min(1).optional(),
         nested: z.boolean().optional(),
         evidence_required: z.string().min(1).optional(),
@@ -179,9 +179,9 @@ export function createWorkDispatcher(agents: MoAAgents) {
             },
             workspace: {
               type: "string",
-              enum: ["auto", "shared", "isolated"],
+              enum: ["shared", "isolated"],
               description:
-                "Auto shares by default and isolates concurrent Git writers in worktrees.",
+                "Shared by default. Use isolated for work that should stay in a separate Git worktree.",
             },
             evidence_required: {
               type: "string",
@@ -258,7 +258,7 @@ export function createContextBrancher(agents: MoAAgents) {
         enum: [...publicRoleEnum],
         description: roleDescription,
       },
-      workspace: { type: "string", enum: ["auto", "shared", "isolated"] },
+      workspace: { type: "string", enum: ["shared", "isolated"] },
       evidence_required: { type: "string" },
       constraints: { type: "string" },
       effort: { type: "string", enum: ["low", "medium", "high"] },
@@ -285,120 +285,6 @@ export function createContextBrancher(agents: MoAAgents) {
           SessionId(source),
           item,
           toolOperationId(exec),
-          exec.signal,
-        ),
-      );
-    },
-  });
-}
-
-export function createSharedContextAccess(agents: MoAAgents) {
-  return defineTool({
-    name: moaToolNames.context,
-    description:
-      "Read or write verified, cross-task reusable workspace knowledge under context/. Never dump ephemeral task logs here. For updates, read version first and supply it; keep index.md current.",
-    parameters: {
-      action: { type: "string", required: true, enum: ["read", "write"] },
-      path: {
-        type: "string",
-        required: true,
-        description: "Path within the shared context directory",
-      },
-      content: {
-        type: "string",
-        description: "Complete file content for write",
-      },
-      version: {
-        type: "string",
-        description: "Version from read; omit only when creating a file",
-      },
-    },
-    output,
-    async execute(args, exec) {
-      if (!exec.agent) throw new Error("moa/agent-required");
-      const input = z
-        .object({
-          action: z.enum(["read", "write"]),
-          path: z.string().min(1),
-          content: z.string().optional(),
-          version: z.string().min(1).optional(),
-        })
-        .parse(args);
-      return JSON.stringify(
-        await agents.sharedContext(exec.agent, input, exec.signal),
-      );
-    },
-  });
-}
-
-export function createCoordinatorNotesAccess(agents: MoAAgents) {
-  return defineTool({
-    name: moaToolNames.notes,
-    description:
-      "Coordinator-only access to this session's private working memory (notes.md) and archive (archived.md). Keep notes concise: goal, verified facts with pointers, disproved hypotheses, active workers, and open uncertainties.",
-    parameters: {
-      action: { type: "string", required: true, enum: ["read", "write"] },
-      file: {
-        type: "string",
-        required: true,
-        enum: ["notes", "archived"],
-        description: "Session memory file to read or write",
-      },
-      content: {
-        type: "string",
-        description: "Complete file content for write",
-      },
-    },
-    output,
-    async execute(args, exec) {
-      if (!exec.agent) throw new Error("moa/agent-required");
-      const input = z
-        .object({
-          action: z.enum(["read", "write"]),
-          file: z.enum(["notes", "archived"]),
-          content: z.string().optional(),
-        })
-        .parse(args);
-      return JSON.stringify(
-        await agents.notes(exec.agent, input, exec.signal),
-      );
-    },
-  });
-}
-
-export function createWorkspaceTool(agents: MoAAgents) {
-  return defineTool({
-    name: moaToolNames.workspace,
-    description:
-      "Inspect net changes (action=diff) or safely apply changes into the main workspace (action=land) for an isolated worktree Worker without needing shell tools on the Coordinator.",
-    parameters: {
-      id: {
-        type: "string",
-        required: true,
-        description: "Worker session ID whose workspace to inspect or land",
-      },
-      action: {
-        type: "string",
-        required: true,
-        enum: ["diff", "land"],
-        description:
-          "diff returns file stat and patch against the worktree snapshot base; land applies those changes cleanly to the main workspace via 3-way git apply.",
-      },
-    },
-    output,
-    async execute(args, exec) {
-      if (!exec.agent) throw new Error("moa/agent-required");
-      const input = z
-        .object({
-          id: z.string().min(1),
-          action: z.enum(["diff", "land"]),
-        })
-        .parse(args);
-      return JSON.stringify(
-        await agents.inspectWorkspace(
-          exec.agent,
-          SessionId(input.id),
-          input.action,
           exec.signal,
         ),
       );

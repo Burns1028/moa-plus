@@ -10,10 +10,6 @@ export interface SharedProps {
     t: Translator;
 }
 export declare function roleLabel(t: Translator, role?: string): string | undefined;
-export declare function VerificationStrip({ client, sessionId, turn, t, }: Pick<SharedProps, "client" | "t"> & {
-    sessionId: SessionId;
-    turn: number;
-}): React.JSX.Element | null;
 export declare function WorkerCapsuleList({ client, sessionId, turn, closed, segmentStartSeq, open, t, }: SharedProps & {
     sessionId: SessionId;
     turn: number;

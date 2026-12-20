@@ -73,7 +73,6 @@ export class CompletionOutbox {
           )
           .map((a) => a.id),
         outcome: finished.reason,
-        executed: finished.executed,
         ...(finished.lastAssistant
           ? { lastAssistant: finished.lastAssistant }
           : {}),

@@ -133,7 +133,7 @@ try {
   ({ ctx, shutdown } = await runProfile({ profile: 'evaluation', patchFiles: [], args: [],
     environment: boot.loadLayeredEnv('dsh', project),
     resolvedProfile: { profile, installAnchor: join(runtime, 'package.json') } }));
-  if (moa) assert.ok(['on-demand', 'risk-triggered'].includes(ctx.projectMode.config.completionVerification), `Unexpected completionVerification: ${ctx.projectMode.config.completionVerification}`);
+  if (moa) assert.ok(ctx.projectMode, "MoA mode is unavailable");
   result.compaction.resolvedConfig = verifyCompactionConfig(ctx.compaction?.config, compactPolicy, manifest.model);
   ctx.on('agent/created', ({ agent }) => agents.push(agent));
   ctx.on('agent/error', ({ agent, error }) => errors.push({ agentId: agent?.id, message: errorText(error) }));
@@ -194,11 +194,9 @@ try {
         if (!waiting && root.status === 'idle' && root.session.seq === seq) break;
       }
     })()]);
-    const review = moa ? (await ctx.projectMode.snapshot(root.id))?.verification : undefined;
-    result.reviewPhase = review?.phase ?? null;
     result.stopReason ??= deliveryGap(root.session.snapshotEvents(), agents.map(agent => ({
       kind: agentKind(agent), status: agent.status, events: agent.session.snapshotEvents(),
-    })), review);
+    })));
     result.completed = !result.stopReason;
   }
 } catch (error) {

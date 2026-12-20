@@ -54,7 +54,7 @@ All names in this table have the `@deepseek-ai/` prefix. Some changes are declar
 
 Read the [background/cancellation contract](native-moa-contract.md), [promptless residency contract](native-moa-residency-contract.md), [Worker attachment contract](native-worker-attachments-contract.md), [protocol presentation contract](native-moa-protocol-presentation-contract.md), and [record ownership contract](native-memory-ownership-contract.md) before altering these seams. Existing batch-local ordering remains native-owned. There is no universal cross-turn tool lease, alternate scheduler, or bypass for model control calls.
 
-Workers need the matching native sandboxed filesystem and Bash providers to protect the Coordinator's notes/archive. Restricted Bash uses macOS Seatbelt or Linux bubblewrap; Linux installations must have a working `bwrap` backend. Landlock-only, Windows ACL and custom-runner restriction dialects currently refuse restricted Bash rather than discard the record policy. Hardlinked or symlinked record entries also refuse that call; on bwrap, the Coordinator must recreate a missing record before restricted Bash runs. Other files and Coordinator/ordinary sessions keep their native permissions. These requirements apply to Worker record ownership even in full-access mode.
+Protecting an existing session's records requires matching native sandboxed filesystem and Bash providers. Restricted Bash uses macOS Seatbelt or Linux bubblewrap; Linux installations must have a working `bwrap` backend. Landlock-only, Windows ACL and custom-runner restriction dialects currently refuse restricted Bash rather than discard the record policy. Hardlinked or symlinked record entries also refuse that call; on bwrap, the Coordinator must recreate a missing record before restricted Bash runs. Other files and Coordinator/ordinary sessions keep their native permissions. These requirements apply to Worker record ownership even in full-access mode.
 
 ## Desktop Next and Windows scope
 
@@ -80,14 +80,7 @@ still refuse protected Windows use. Ordinary Coordinator execution retains its
 native behavior. This is a profile-specific native extension; the rc.3 profile
 does not implement it and retains the platform requirements above.
 
-When shell execution is optional, an independent Verifier can remove a tool that
-reports the native unsupported-protection error for the current review and
-continue through available filesystem tools or `moa_read_delivery`. Passing still
-requires the rubric, actual inspection, and a valid independent verdict. Genuine
-deliverable gaps remain ordinary review findings. A required command, failed
-helper, or explicitly reported runtime block does not become a pass: it reports
-the failure and joins native cleanup. Stop and incoming human direction keep
-priority. This is not a claim that every Windows build or test workflow works.
+If a Worker cannot run a required command under the current policy, report the failed command and the missing check. An independent file review can help diagnose a failure. Only an actual test run can establish its exit status.
 
 ### Running Node tests in a Windows Worker
 

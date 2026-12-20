@@ -1,5 +1,7 @@
 # Native MOA execution contract
 
+> This document records the reviewed rc.3 design from November 2026. For the current model tool list, see the [Tool API](tool-api.md). The current plugin sends background results to their owner automatically. DSH provides native job controls. The old background query and cancellation helpers and the independent review gate described below are historical.
+
 Status: independently reviewed native contract, implemented against pinned rc.3 artifacts on 2026-11-08. The exact production patches and declaration counterparts are listed in `compat/rc3/manifest.json`. Focused scripted native-loop and real Bash/PTC tests cover the behavior below; full application and real-model acceptance are recorded separately in the [whitepaper plan](superpowers/plans/2026-11-08-moa-whitepaper.md).
 
 ## Baseline and ownership

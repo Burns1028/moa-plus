@@ -26,7 +26,7 @@ const call = () => [
   { type: 'finish', reason: { kind: 'tool-calls' } },
 ];
 
-async function fixture({ memory = false } = {}) {
+async function fixture({ moa = false } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'moa-context-policy-'));
   const [{ Context }, kit, { default: Loop }, { LlmAdapter, createUserMessage },
     { default: Meter }, { default: Compactor }, { default: Pruner }] = await Promise.all([
@@ -36,12 +36,12 @@ async function fixture({ memory = false } = {}) {
   const ctx = new Context();
   try {
     await kit.mountAgentLoopTestDependencies(ctx);
-    if (memory) {
+    if (moa) {
       // Match rc2-completion's native profile routing, including peer identities.
       const profile = join(directory, 'home/profiles/fixture');
       const plugin = join(profile, 'node_modules/dsh-plugin-project-mode');
-      await mkdir(plugin, { recursive: true });
-      await cp(join(repository, 'packages/project-mode/lib'), join(plugin, 'lib'), { recursive: true });
+      await mkdir(join(plugin, 'lib'), { recursive: true });
+      await cp(join(repository, 'packages/project-mode/lib/index.js'), join(plugin, 'lib/index.js'));
       await cp(join(repository, 'packages/project-mode/package.json'), join(plugin, 'package.json'));
       const boot = await load('dsh-app-boot');
       const installAnchor = join(dirname(resolve(modules)), 'package.json');
@@ -60,7 +60,7 @@ async function fixture({ memory = false } = {}) {
         await ctx.plugin(module.default ?? module, config);
       }
       const { default: ProjectMode } = await import(pathToFileURL(join(plugin, 'lib/index.js')).href);
-      await ctx.plugin(ProjectMode, { completionVerification: false });
+      await ctx.plugin(ProjectMode);
     }
     await ctx.plugin(Loop, { agents: [] });
     await ctx.plugin(Meter);
@@ -86,7 +86,7 @@ async function fixture({ memory = false } = {}) {
     const { agent } = await ctx.agents.create({ sessionId: 'native-context-policy', meta: { cwd: directory },
       agentOptions: { provider: 'scripted', model: 'test', reasoningEffort: 'high' } });
     let paths;
-    if (memory) paths = (await ctx.projectMode.setEnabled(agent.id, true, 0, 'enable')).paths;
+    if (moa) paths = (await ctx.projectMode.setEnabled(agent.id, true, 0, 'enable')).paths;
     const user = body => createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: body }] });
     return { ctx, agent, adapter, errors, paths, user,
       events: type => agent.session.snapshotEvents().filter(event => event.type === type),
@@ -155,24 +155,31 @@ nativeTest('native 64k policy summarizes real pressure, preserves audit and late
   } finally { await f.dispose(); }
 });
 
-nativeTest('native compaction refreshes the complete current MoA notes without accumulating snapshots', async () => {
-  const f = await fixture({ memory: true });
+nativeTest('native compaction preserves the latest request without injecting legacy MoA notes', async () => {
+  const f = await fixture({ moa: true });
   try {
-    await writeFile(f.paths.notes, 'NOTES BEFORE COMPACTION');
+    const notes = join(dirname(f.paths.reports), "notes.md");
+    await mkdir(dirname(notes), { recursive: true });
+    await writeFile(notes, 'NOTES BEFORE COMPACTION');
     await f.seed();
-    const originalNotes = f.events('user/message').find(event => event.data.source.kind === 'moa-notes');
-    await writeFile(f.paths.notes, 'NOTES AFTER COMPACTION');
-    f.agent.steer(f.user('LATEST WITH NOTES'));
+    const priorRequests = f.normalRequests().length;
+    await writeFile(notes, 'NOTES AFTER COMPACTION');
+    f.agent.steer(f.user('LATEST REQUEST WITH MOA'));
     await f.agent.whenIdle();
     assert.deepEqual(f.errors, []);
     assert.equal(f.events('compaction/summary').length, 1);
-    assert.ok(f.events('compaction/summary')[0].data.shadowedSeqs.includes(originalNotes.seq));
+    assert.equal(f.normalRequests().length, priorRequests + 1);
+    assert.ok(f.normalRequests().every(request => request.sessionId === f.agent.id));
+    assert.ok(!f.events('user/message').some(event => event.data.source.kind === 'moa-notes'));
+    for (const request of f.adapter.requests) {
+      assert.ok(!request.messages.some(message => message.source?.kind === 'moa-notes'));
+      assert.doesNotMatch(request.messages.map(text).join('\n'), /NOTES (?:BEFORE|AFTER) COMPACTION/);
+    }
     const request = f.normalRequests().at(-1);
-    const notes = request.messages.filter(message => message.source?.kind === 'moa-notes');
-    assert.equal(notes.length, 1);
-    assert.match(text(notes[0]), /NOTES AFTER COMPACTION/);
-    assert.doesNotMatch(text(notes[0]), /NOTES BEFORE COMPACTION/);
-    assert.match(text(f.agent.session.eventAt(originalNotes.seq).data), /NOTES BEFORE COMPACTION/);
+    const checkpoint = request.messages.findIndex(message => message.source?.kind === 'compact-checkpoint');
+    const latest = request.messages.findIndex(message => text(message) === 'LATEST REQUEST WITH MOA');
+    assert.ok(checkpoint >= 0 && latest > checkpoint);
+    assert.equal(text(f.events('assistant/message').at(-1).data.message), 'done');
     assert.equal(f.events('turn/end').at(-1).data.reason.kind, 'completed');
   } finally { await f.dispose(); }
 });

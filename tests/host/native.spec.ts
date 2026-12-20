@@ -54,7 +54,7 @@ it("installs role context before the first coordinator request", async () => {
     );
     await agent.whenIdle();
     expect(JSON.stringify(f.adapter.requests[0])).toContain("coordinator");
-    expect(JSON.stringify(f.adapter.requests[0])).toContain("notes.md");
+    expect(JSON.stringify(f.adapter.requests[0])).not.toContain("notes.md");
   } finally {
     await f.dispose();
   }
@@ -839,13 +839,12 @@ it("deduplicates concurrent completion ingestion before coordinator admission", 
   }
 });
 
-it("initializes context through the coordinator scoped sandbox filesystem and preserves existing files", async () => {
+it("enables coordination in a read-only workspace and leaves legacy files untouched", async () => {
   const f = await fixture(undefined, { sandboxMode: "read-only" });
   try {
-    const { default: Policy, setSandboxMode } = await import(
+    const { setSandboxMode } = await import(
       "@deepseek-ai/dsh-sandbox-policy"
     );
-    const { SandboxedFileSystem } = await import("@deepseek-ai/dsh-fs-sandbox");
     const { readFile, writeFile } = await import("node:fs/promises");
     const { default: Loader } = await import(
       "@deepseek-ai/cordis-plugin-loader"
@@ -882,19 +881,18 @@ it("initializes context through the coordinator scoped sandbox filesystem and pr
         await f.ctx.agentPresets.mount(ctx);
       },
     });
-    await expect(
-      f.ctx.projectMode.setEnabled(agent.id, true, 0, "denied"),
-    ).rejects.toThrow(/sandbox|denied/i);
-    expect(f.ctx.projectMode.mode(agent.id).enabled).toBe(false);
-    setSandboxMode(agent.session, "workspace-write");
     const mode = await f.ctx.projectMode.setEnabled(
       agent.id,
       true,
       0,
       "allowed",
     );
-    expect(await readFile(mode.paths!.notes, "utf8")).toContain("Active tasks");
-    await writeFile(mode.paths!.notes, "keep my notes");
+    const { dirname, join } = await import("node:path");
+    const { mkdir, access } = await import("node:fs/promises");
+    const notes = join(f.root, "notes.md");
+    await expect(access(notes)).rejects.toMatchObject({ code: "ENOENT" });
+    await mkdir(dirname(notes), { recursive: true });
+    await writeFile(notes, "keep my notes");
     await f.ctx.projectMode.setEnabled(agent.id, false, mode.revision, "off");
     await f.ctx.projectMode.setEnabled(
       agent.id,
@@ -902,12 +900,9 @@ it("initializes context through the coordinator scoped sandbox filesystem and pr
       f.ctx.projectMode.mode(agent.id).revision,
       "again",
     );
-    expect(await readFile(mode.paths!.notes, "utf8")).toBe("keep my notes");
-    const { join } = await import("node:path");
-    const { rm, access } = await import("node:fs/promises");
-    const index = join(mode.paths!.context, "index.md");
-    await rm(index, { force: true });
-    setSandboxMode(agent.session, "read-only");
+    expect(await readFile(notes, "utf8")).toBe("keep my notes");
+    const index = join(f.root, "context", "index.md");
+    await expect(access(index)).rejects.toMatchObject({ code: "ENOENT" });
     agent.followup(
       createUserMessage({
         source: { kind: "user" },
@@ -925,8 +920,8 @@ it("initializes context through the coordinator scoped sandbox filesystem and pr
       }),
     );
     await agent.whenIdle();
-    expect(await readFile(index, "utf8")).toContain("# Project context");
-    expect(await readFile(mode.paths!.notes, "utf8")).toBe("keep my notes");
+    await expect(access(index)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await readFile(notes, "utf8")).toBe("keep my notes");
   } finally {
     await f.dispose();
   }

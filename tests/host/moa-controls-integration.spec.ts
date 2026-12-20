@@ -187,7 +187,7 @@ it("derives Idle and Zombie from native turn history and preserves Worker contro
     const worker = f.ctx.agents.get(SessionId(receipt.workerId))!;
     expect(controls.lifecycle(worker)).toBe("Running");
     expect(f.ctx.tools.get("moa_message", worker)).toBeDefined();
-    expect(f.ctx.tools.get("moa_context", worker)).toBeDefined();
+    expect(f.ctx.tools.get("moa_context", worker)).toBeUndefined();
     expect(f.ctx.tools.get("moa_dispatch", worker)).toBeUndefined();
     expect(f.ctx.tools.get("moa_branch", worker)).toBeUndefined();
     expect(f.ctx.tools.get("subagent", worker)).toBeUndefined();

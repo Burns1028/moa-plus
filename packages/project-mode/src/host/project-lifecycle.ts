@@ -7,12 +7,6 @@ import type { SessionModeView } from "../shared/index.ts";
 import type { HostAccess } from "./host-access.ts";
 import { recordSchema, type RecordState } from "./state.ts";
 import { ordinarySessionResolver, resolveOrdinaryAgent } from "./native.ts";
-import {
-  ensureContextIndex,
-  memoryPaths,
-  sessionMemoryPaths,
-} from "./project-memory.ts";
-
 export function hasOwnTurn(
   events: readonly SessionEvent[],
   inheritedEventCount: number,
@@ -169,47 +163,11 @@ export class ProjectLifecycle {
       base = this.host.config.dataDirectory;
     if (isAbsolute(base) || relative(".", base).split(/[\\/]/).includes(".."))
       throw new Error("project-mode/invalid-directory");
-    // Isolate per-session notes.md / archived.md when sessionScopedMemory is enabled
-    // so separate sessions in the same workspace never pollute each other, while
-    // workspace/context/ stays shared for verified cross-task knowledge.
-    const paths =
-      base !== "."
-        ? memoryPaths(resolve(cwd, base, id))
-        : this.host.config.sessionScopedMemory
-          ? sessionMemoryPaths(cwd, id)
-          : memoryPaths(cwd);
-    const presets = this.host.ctx.get("agentPresets");
-    const fs = presets?.serviceFor(agent, "fs") ?? agent.ctx.get("fs");
-    if (!fs) throw new Error("project-mode/filesystem-unavailable");
-    const cwdTarget = await fs.resolve(cwd);
-    const policy = (
-      presets?.serviceFor(agent, "sandboxPolicy") ??
-      agent.ctx.get("sandboxPolicy")
-    )?.resolve({ session: agent.session });
-    if (fs.sandboxMode && !policy)
-      throw new Error("project-mode/missing-filesystem-policy");
-    for (const [path, content] of [
-      [paths.notes, "# Active tasks\n"],
-      [paths.archived, "# Archived tasks\n"],
-    ] as const) {
-      const target = await fs.resolve(path, { cwd, signal });
-      if (!fs.contains(cwdTarget, target))
-        throw new Error("project-mode/path-escape");
-      if ((await fs.stat(target, signal)) === undefined)
-        await fs.writeText(
-          target,
-          content,
-          { kind: "createIfAbsent" },
-          signal,
-          policy,
-        );
-    }
-    await ensureContextIndex(
-      this.host.ctx,
-      agent,
-      { workspacePath: cwd, paths },
-      signal,
-    );
+    const root = base === "." ? cwd : resolve(cwd, base, id);
+    const dir = base === "." && this.host.config.sessionScopedMemory
+      ? resolve(root, ".moa", "sessions", id)
+      : root;
+    const paths = { root, reports: resolve(dir, "reports") };
     const now = Date.now();
     return {
       project: {

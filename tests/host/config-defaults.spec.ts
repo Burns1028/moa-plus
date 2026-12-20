@@ -1,42 +1,28 @@
 import { expect, it } from "vitest";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { SessionId } from "@deepseek-ai/dsh-session";
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
-import ProjectMode from "../../packages/project-mode/src/host/index.ts";
 import { Config } from "../../packages/project-mode/src/host/config.ts";
 import { fixture, response } from "./fixture.ts";
 
-it("defaults to delegation and risk-triggered verification while completing 123 with zero overhead", async () => {
+it.each([
+  { question: "123", answer: "收到。" },
+  { question: "仅扣款一次。用八字以内概括。", answer: "无重复扣款。" },
+])("delivers a brief answer in one native step for $question", async ({ question, answer }) => {
   const defaults = Config({});
-  expect(defaults.completionVerification).toBe("risk-triggered");
   expect(defaults.thinCoordinator).toBe(true);
   expect(defaults.coordinatorHeavyTools).toEqual(expect.arrayContaining(["read", "grep", "pwsh", "bash", "edit", "write"]));
   expect(defaults.coordinatorHeavyTools).not.toContain("glob");
   expect(Config({ thinCoordinator: false }).thinCoordinator).toBe(false);
   expect(defaults.sessionScopedMemory).toBe(true);
   expect(defaults.slowToolBackgroundAfterSeconds).toBe(180);
-  expect(Config({ completionVerification: "on-demand" }).completionVerification).toBe(
-    "on-demand",
-  );
-  expect(Config({ completionVerification: true }).completionVerification).toBe(
-    true,
-  );
-  expect(Config({ completionVerification: false }).completionVerification).toBe(
-    false,
-  );
   const f = await fixture();
   try {
-    // The shared fixture explicitly disables verification. Remount with empty
-    // input so Cordis applies the production Config schema's actual defaults.
-    await f.plugin.dispose();
-    await f.ctx.plugin(ProjectMode, {});
     const created: SessionId[] = [];
     f.ctx.on("agent/created", ({ agent }) => {
       created.push(agent.id);
     });
     const { agent } = await f.ctx.agents.create({
-      sessionId: SessionId("default-config-123"),
+      sessionId: SessionId("default-config"),
       meta: { cwd: f.root },
       agentOptions: { provider: "test", model: "test" },
     });
@@ -44,12 +30,12 @@ it("defaults to delegation and risk-triggered verification while completing 123 
     f.adapter.handler = (request) => {
       expect(request.sessionId).toBe(agent.id);
       expect(f.adapter.requests).toHaveLength(1);
-      return response("收到。");
+      return response(answer);
     };
     agent.followup(
       createUserMessage({
         source: { kind: "user" },
-        content: [{ type: "text", text: "123" }],
+        content: [{ type: "text", text: question }],
       }),
     );
     await agent.whenIdle();
@@ -57,18 +43,16 @@ it("defaults to delegation and risk-triggered verification while completing 123 
     expect(created).toEqual([agent.id]);
     expect(f.adapter.requests).toHaveLength(1);
     const request = f.adapter.requests[0];
-    expect(request.tools?.map((tool) => tool.name)).not.toContain("moa_review");
+    expect(request.tools?.map(t => t.name).filter(name => name.startsWith("moa_")).sort()).toEqual([
+      "moa_branch", "moa_dispatch", "moa_message", "moa_observe", "moa_send_user_message", "moa_stop",
+    ]);
     const facts = request.messages
       .filter((message) => message.source.kind === "runtime-context")
       .flatMap((message) => message.content)
       .filter((block) => block.type === "text")
       .map((block) => block.text)
       .join("\n");
-    expect(facts).toMatch(/risk-triggered/i);
-    expect(facts).not.toContain("moa_review");
-    expect(facts).not.toContain(
-      "Automatic outcome verification is not enabled",
-    );
+    expect(facts).not.toMatch(/moa_review|moa_fit_text|rubrics\.md|risk-triggered|Outcome Verifier/i);
     const events = agent.session.snapshotEvents();
     expect(
       events.filter(
@@ -79,21 +63,15 @@ it("defaults to delegation and risk-triggered verification while completing 123 
       {
         data: {
           source: { kind: "user" },
-          content: [{ type: "text", text: "123" }],
+          content: [{ type: "text", text: question }],
         },
       },
     ]);
-    expect(
-      events.some(
-        (event) =>
-          event.type === "user/message" &&
-          event.data.source.kind === "moa-completion",
-      ),
-    ).toBe(false);
+    expect(events.filter(event => event.type === "tool/call")).toHaveLength(0);
     expect(
       events.filter((event) => event.type === "assistant/message"),
     ).toMatchObject([
-      { data: { message: { content: [{ type: "text", text: "收到。" }] } } },
+      { data: { message: { content: [{ type: "text", text: answer }] } } },
     ]);
     expect(events.filter((event) => event.type === "step/start")).toHaveLength(
       1,
@@ -101,9 +79,6 @@ it("defaults to delegation and risk-triggered verification while completing 123 
     expect(events.filter((event) => event.type === "turn/end")).toMatchObject([
       { data: { reason: { kind: "completed" } } },
     ]);
-    await expect(
-      readFile(join(f.root, "rubrics.md"), "utf8"),
-    ).rejects.toMatchObject({ code: "ENOENT" });
   } finally {
     await f.dispose();
   }

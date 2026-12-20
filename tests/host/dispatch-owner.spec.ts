@@ -1,5 +1,6 @@
 import { expect, it, onTestFinished } from "vitest";
-import { writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
 import { AttachmentId } from "@deepseek-ai/dsh-attachment";
 import { createUserMessage, type StreamChunk } from "@deepseek-ai/dsh-llm";
 import { SessionId } from "@deepseek-ai/dsh-session";
@@ -27,7 +28,7 @@ async function start() {
     agentOptions: { provider: "test", model: "test" },
   });
   const mode = await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
-  return { ...f, agent, notes: mode.paths!.notes };
+  return { ...f, agent, notes: join(f.root, ".moa", "sessions", mode.projectId!, "notes.md") };
 }
 
 it("offers parallel assignments for one answer and consumes both specialists' reports", async () => {
@@ -84,6 +85,7 @@ it("forwards only this turn's human text to one Executor and returns one native 
   const { ctx, agent, adapter, notes } = await start();
   agent.followup(user("旧指令：导出历史记录"));
   await agent.whenIdle();
+  await mkdir(dirname(notes), { recursive: true });
   await writeFile(notes, "私有笔记标记");
   const task = "核对 inputs/报表.csv 的金额。\n保留原始数据，写入 outputs/结果.json。";
   let invoked = false;
@@ -109,7 +111,7 @@ it("forwards only this turn's human text to one Executor and returns one native 
   const assignment = worker.messages.flatMap(m => m.content).find(b => b.type === "text" && b.text.startsWith("Agent ID:"));
   expect(assignment?.type === "text" && assignment.text).toContain("Role: Executor\n");
   expect(assignment?.type === "text" && assignment.text.slice(assignment.text.indexOf("\n\n") + 2)).toBe(task);
-  expect(JSON.stringify(adapter.requests.filter(r => r.sessionId === agent.id))).toContain("私有笔记标记");
+  expect(JSON.stringify(adapter.requests.filter(r => r.sessionId === agent.id))).not.toContain("私有笔记标记");
   expect(JSON.stringify(worker.messages)).not.toMatch(/旧指令|私有笔记标记/);
 });
 

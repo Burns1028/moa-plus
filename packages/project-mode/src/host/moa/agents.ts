@@ -1,15 +1,7 @@
 import type {} from "@deepseek-ai/dsh-user-approval";
 import { withManagedAgent } from "./residency.ts";
-import { needsTaskContext } from "./completion.ts";
 import { randomUUID } from "node:crypto";
 import { observeForTurn } from "../native.ts";
-import {
-  accessProjectContext,
-  accessProjectNotes,
-  type ProjectContextInput,
-  type ProjectNotesInput,
-} from "../project-memory.ts";
-import { READ_ONLY_ROLES } from "./roles.ts";
 import { identityMessage } from "../prompts/identity.ts";
 import {
   inspectLingeringBackground,
@@ -197,16 +189,17 @@ export class MoAAgents {
   /** Forward one self-contained human request, never runtime context, previous
    * turns, attachment placeholders or an arbitrary subset of corrections. */
   currentAssignment(agent: Agent, name: string): WorkAssignment {
-    const record = this.host.requireCoordinator(agent);
+    this.host.requireCoordinator(agent);
     const events = agent.session.snapshotEvents();
-    const start = events.findLastIndex((e) => e.type === "turn/start" || e.type === "turn/end");
-    const boundary = events[start];
-    const input = boundary?.type === "turn/start" && !needsTaskContext(record, agent, boundary.data.turn)
-      ? events.slice(start + 1).filter((e): e is SessionEvent<"user/message"> =>
-          e.type === "user/message" && e.surfaceOp === "append" && e.data.source.kind === "user")
-      : [];
+    const start = events.findLastIndex(e => e.type === "turn/start" || e.type === "turn/end");
+    const turn = events.slice(start + 1);
+    const input = turn.filter((e): e is SessionEvent<"user/message"> =>
+      e.type === "user/message" && e.surfaceOp === "append" && e.data.source.kind === "user");
+    const previous = events.findLast(e => e.type === "turn/end");
+    const needsContext = previous && previous.data.reason.kind !== "completed" ||
+      turn.some(e => e.type === "tool/call" && ["ask_user_question", "ask_user"].includes(e.data.name));
     const request = input[0];
-    if (input.length !== 1 || !request || !agent.session.surface.nodes.includes(request.seq) ||
+    if (events[start]?.type !== "turn/start" || needsContext || input.length !== 1 || !request || !agent.session.surface.nodes.includes(request.seq) ||
         !request.data.content.every((block) => block.type === "text"))
       throw new Error("moa/explicit-task-required: use tasks with the applicable instructions and file references");
     const task = request.data.content.map((block) => block.text).join("\n");
@@ -288,29 +281,6 @@ export class MoAAgents {
     if (ids.length !== tasks.length)
       throw new Error("moa/task-replay-mismatch");
     const manager = this.workspaceManager(agent);
-    // Smart auto-isolation: isolate write workers in Git worktrees only when
-    // concurrent writers could collide (>= 2 write workers in this batch or an
-    // existing running write worker). A single writer operates cleanly in the
-    // shared workspace with zero merge friction; explicit "isolated" stays strict.
-    const writersInBatch = tasks.filter(
-      (t) => !READ_ONLY_ROLES.has(t.role),
-    ).length;
-    const latestRecord = this.host.record(rootId);
-    const hasRunningWriter = (latestRecord?.workers ?? []).some((w) => {
-      if (w.lifecycle !== "active" && w.lifecycle !== "provisioning")
-        return false;
-      const desc = latestRecord?.operations[`moa:agent:${w.id}`] as
-        | AgentDescriptor
-        | undefined;
-      if (!desc || READ_ONLY_ROLES.has(desc.role)) return false;
-      const live = this.host.ctx.agents.get(SessionId(w.id));
-      return (
-        live?.status === "running" ||
-        Boolean(live?.moaHasPendingBackground) ||
-        w.lifecycle === "provisioning"
-      );
-    });
-    const concurrentWriters = writersInBatch > 1 || hasRunningWriter;
     const results = [];
     for (let i = 0; i < tasks.length; i++) {
       const item = tasks[i],
@@ -320,14 +290,6 @@ export class MoAAgents {
         | AgentDescriptor
         | undefined;
       if (!descriptor) {
-        const requestedWorkspace =
-          item.workspace === "isolated" || item.workspace === "shared"
-            ? item.workspace
-            : READ_ONLY_ROLES.has(item.role)
-              ? "shared"
-              : concurrentWriters
-                ? "auto"
-                : "shared";
         descriptor = {
           id: childId,
           creatorId: agent.id,
@@ -335,7 +297,7 @@ export class MoAAgents {
           role: item.role,
           nested: item.nested ?? false,
           sourceDirectory: this.host.ctx.workingDirectory.get(agent.session),
-          workspaceMode: requestedWorkspace,
+          workspaceMode: item.workspace === "isolated" ? "isolated" : "shared",
           ...(item.effort ? { effort: item.effort } : {}),
           ...(item.model ? { model: item.model } : {}),
           workspaceIncomplete: true,
@@ -656,13 +618,6 @@ export class MoAAgents {
       await this.clearWorkspace(rootId, `moa:agent:${descriptor.id}`);
     }
   }
-  async sharedContext(
-    agent: Agent,
-    input: ProjectContextInput,
-    signal: AbortSignal,
-  ) {
-    return accessProjectContext(this.host, agent, input, signal);
-  }
   async stopWork(
     agent: Agent,
     childId: SessionId,
@@ -951,28 +906,5 @@ export class MoAAgents {
     } finally {
       if (input.wait) this.waiting.delete(agent.id);
     }
-  }
-  notes(agent: Agent, input: ProjectNotesInput, signal: AbortSignal) {
-    return accessProjectNotes(this.host, agent, input, signal);
-  }
-  async inspectWorkspace(
-    agent: Agent,
-    workerId: SessionId,
-    action: "diff" | "land",
-    signal: AbortSignal,
-  ) {
-    const record = this.host.requireCoordinator(agent);
-    const worker = this.host.worker(record, workerId);
-    if (worker.lifecycle === "deleted")
-      throw new Error("moa/worker-not-active");
-    const desc = record.operations[`moa:agent:${workerId}`] as unknown as
-      | AgentDescriptor
-      | undefined;
-    if (!desc?.workspace)
-      throw new Error("moa/workspace-unavailable");
-    const manager = this.workspaceManager(agent);
-    return action === "diff"
-      ? manager.diff(desc.workspace, signal)
-      : manager.land(desc.workspace, signal);
   }
 }

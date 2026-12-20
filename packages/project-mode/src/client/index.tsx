@@ -24,7 +24,6 @@ import {
   segmentHistoryTarget,
 } from "./tail.ts";
 import {
-  VerificationStrip,
   WorkerCapsuleList,
   type SharedProps,
 } from "./components.tsx";
@@ -203,20 +202,12 @@ function applyProjectClient(ctx: Context) {
           <>
             {workerSession && p.node.data.incoming && <AgentMessage {...p} message={p.node.data.incoming} settled={settled} opening={p.node.data.openingInput} />}
             {selected && (
-              <>
-                <WorkerCapsuleList
-                  {...p}
-                  turn={p.node.data.turn}
-                  segmentStartSeq={p.node.data.segmentStartSeq}
-                  closed={closed}
-                />
-                <VerificationStrip
-                  client={p.client}
-                  sessionId={p.sessionId}
-                  turn={p.node.data.turn}
-                  t={p.t}
-                />
-              </>
+              <WorkerCapsuleList
+                {...p}
+                turn={p.node.data.turn}
+                segmentStartSeq={p.node.data.segmentStartSeq}
+                closed={closed}
+              />
             )}
           </>
         );

@@ -241,7 +241,7 @@
       {
         "file": "lib/index.js",
         "before": "cf57e3ecd487ac5c2553455aaa5cef2c6fb41e6bd61be5aa455675d1d7193033",
-        "after": "b10bac6bb6a98d3bd873ae595adcb2e3c76a6da0f904ddaf5ced24fe71ec67c1"
+        "after": "17ea97c9260518bde458177192aad4443897fbad00481ad79cba4f43626592b1"
       },
       {
         "file": "lib/types/agent.d.ts",
@@ -251,6 +251,32 @@
       {
         "file": "lib/types/tool-calls.d.ts",
         "before": "b0e76195f04a2163f6c201cf6ea3afa7ccaf3e9da0b227c4072b7311cd01884a",
+        "after": "9c6cc1191f6c7fdf8aa6a52cf8af858e39fdd64e525ffbe226a9a19a93758d62"
+      }
+    ],
+    "runtimeFingerprint": {
+      "package": "46c976d782f778e3d44abe8b538d93af96f966ab26ab56225d980202e4062bd7",
+      "files": []
+    }
+  },
+  {
+    "package": "@deepseek-ai/dsh-agent-loop",
+    "version": "0.2.1-rc.3",
+    "variant": "moa-installed",
+    "files": [
+      {
+        "file": "lib/index.js",
+        "before": "b10bac6bb6a98d3bd873ae595adcb2e3c76a6da0f904ddaf5ced24fe71ec67c1",
+        "after": "b10bac6bb6a98d3bd873ae595adcb2e3c76a6da0f904ddaf5ced24fe71ec67c1"
+      },
+      {
+        "file": "lib/types/agent.d.ts",
+        "before": "a4734b7d718487bc798a4aa090b11a81c7d7671e9073c28370713eb95716aa19",
+        "after": "a4734b7d718487bc798a4aa090b11a81c7d7671e9073c28370713eb95716aa19"
+      },
+      {
+        "file": "lib/types/tool-calls.d.ts",
+        "before": "9c6cc1191f6c7fdf8aa6a52cf8af858e39fdd64e525ffbe226a9a19a93758d62",
         "after": "9c6cc1191f6c7fdf8aa6a52cf8af858e39fdd64e525ffbe226a9a19a93758d62"
       }
     ],

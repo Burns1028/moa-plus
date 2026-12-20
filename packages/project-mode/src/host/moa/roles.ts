@@ -2,20 +2,6 @@ import type { Context } from "@deepseek-ai/cordis";
 import type { Agent } from "@deepseek-ai/dsh-agent";
 import type { WorkAssignment } from "./agents.ts";
 
-export const READ_ONLY_ROLES = new Set<WorkAssignment["role"]>([
-  "Investigator",
-  "Critic",
-  "Researcher",
-  "Explorer",
-  "Planner",
-  "Deep Research",
-]);
-
-export const EXECUTION_ROLES = new Set<WorkAssignment["role"]>([
-  "Executor",
-  "General-purpose",
-]);
-
 /** Restrict inherited execution tools by cognitive role; own MoA communication tools remain available. */
 export function applyRoleRestrictions(
   ctx: Context,
