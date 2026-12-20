@@ -45,10 +45,10 @@ Object.assign(workspace, {
   peerDependenciesMeta: bundle.peerDependenciesMeta,
   files: [
     "packages/project-mode/package.json",
-    // Both packages ship the same documentation. Keep one copy at the root.
+    // Anchor docs at the root. Bare filenames also match nested package copies.
     ...bundle.files.map((file) =>
       file === "docs" || file === "LICENSE" || file.endsWith(".md")
-        ? file
+        ? "/" + file
         : "packages/project-mode/" + file,
     ),
   ],
