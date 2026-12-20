@@ -2751,7 +2751,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1058,
+						"line": 1061,
 						"column": 9
 					}
 				},
@@ -3029,7 +3029,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1074,
+						"line": 1077,
 						"column": 9
 					}
 				},
@@ -3879,7 +3879,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1021,
+						"line": 1024,
 						"column": 10
 					}
 				},
@@ -3935,7 +3935,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1048,
+						"line": 1051,
 						"column": 10
 					}
 				},
@@ -4180,7 +4180,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1086,
+						"line": 1089,
 						"column": 9
 					}
 				},
@@ -4272,7 +4272,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1140,
+						"line": 1143,
 						"column": 3
 					}
 				},
@@ -4414,7 +4414,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1145,
+						"line": 1148,
 						"column": 9
 					}
 				},
@@ -5254,7 +5254,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 995,
+						"line": 998,
 						"column": 9
 					}
 				},
@@ -5681,7 +5681,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1109,
+						"line": 1112,
 						"column": 10
 					}
 				}
@@ -8045,6 +8045,7 @@ body[data-ds-dark-theme] .pm-mode-button[aria-describedby]:enabled{outline-color
 			message: "moa_message",
 			sendUserMessage: "moa_send_user_message",
 			observe: "moa_observe",
+			fitText: "moa_fit_text",
 			stop: "moa_stop",
 			context: "moa_context",
 			notes: "moa_notes",

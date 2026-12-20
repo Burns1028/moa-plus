@@ -135,6 +135,12 @@ The Coordinator can post a short update in its current conversation and continue
 
 Use an update when a finding changes what the user should expect. The native tool result records the message. Use the native question control when progress needs a decision, and deliver the outcome in the final answer. Workers report to their recipient through `moa_message`.
 
+## moa_fit_text
+
+The Coordinator can prepare a length-limited draft locally. Supply a self-contained `core`, a positive character `limit` and optional `additions` in priority order. Each addition includes its own punctuation and spacing. The tool stops at the first addition that would exceed the limit. It counts Unicode code points, including spaces and line breaks.
+
+For example, `{"limit":8,"core":"All OK.","additions":[" More details."]}` returns `{"fits":true,"text":"All OK.","length":7}`. If the core exceeds the limit, the tool returns `fits: false`, its length and `shortenCoreBy` for revision. The Coordinator decides what to send. The Verifier receives the frozen answer's length with its checklist and reads the original text with `moa_read_delivery`.
+
 ## moa_observe
 
 Inspect direct managed children without running a model:

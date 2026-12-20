@@ -14,6 +14,34 @@ const output = {
     { type: "text" as const, text: value },
   ],
 };
+export const fitText = defineTool({
+  name: moaToolNames.fitText,
+  description: "Compose a complete draft under a character limit in one pass. The core must stand alone. Optional additions are appended verbatim in order while they fit. Returns text and Unicode code point count.",
+  parameters: {
+    limit: { type: "integer", required: true },
+    core: { type: "string", required: true, description: "All essential facts in a short answer. Aim for half the limit." },
+    additions: { type: "array", items: { type: "string" }, description: "Optional complete sentences with separators, most useful first." },
+  },
+  output,
+  async execute(args) {
+    const { limit, core, additions } = z.object({
+      limit: z.number().int().positive(),
+      core: z.string().min(1),
+      additions: z.array(z.string()).default([]),
+    }).parse(args);
+    let text = core;
+    let length = Array.from(text).length;
+    if (length > limit)
+      return JSON.stringify({ fits: false, length, shortenCoreBy: length - limit });
+    for (const addition of additions) {
+      const size = Array.from(addition).length;
+      if (length + size > limit) break;
+      text += addition;
+      length += size;
+    }
+    return JSON.stringify({ fits: true, text, length });
+  },
+});
 const observationSchema = z
   .object({
     ids: z.array(z.string().min(1)).optional(),
@@ -89,7 +117,7 @@ export function createWorkStopper(agents: MoAAgents) {
   return defineTool({
     name: moaToolNames.stop,
     description:
-      "Stop and join a direct child when its premise is invalidated, a route stalls, or its work is obsolete. Retain history/workspace by default; set destroy=true to discard polluted branches cleanly and remove owned isolated worktrees; use continue_with to redirect after exit.",
+      "Stop a direct child and await exit. Keep history and workspace by default. Use continue_with to redirect.",
     parameters: {
       id: { type: "string", required: true, description: "Direct child ID" },
       destroy: {
@@ -158,18 +186,18 @@ const assignmentSchema = z.object({
     .max(20),
 });
 const roleDescription =
-  "Investigator: read-only diagnosis with read/inspect/web/shell. Executor: full native tools for running commands, editing files, builds and tests. Critic: independently test a specific disputed claim with read-only evidence. Researcher: web_search, web_fetch, read, glob and grep.";
+  "Investigator diagnoses with read-only tools and shell. Executor has full tools for running commands, edits and tests. Critic independently checks a disputed claim read-only. Researcher searches web and files.";
 export function createWorkDispatcher(agents: MoAAgents, verification: CompletionVerificationMode) {
   const review = verification === true || verification === "risk-triggered"
     ? " The Host independently verifies Executor deliverables before final delivery. Assign extra reviewers only a distinct unresolved question."
     : "";
   return defineTool({
     name: moaToolNames.dispatch,
-    description: "Start specialists in parallel with tasks. Use owner only for a single self-contained assignment. Choose exactly one form." + review,
+    description: "Start specialists in parallel with tasks. Pair Investigator and Critic for independent diagnosis and validation. Use owner only for a single self-contained assignment. Choose exactly one form." + review,
     parameters: {
       tasks: {
         type: "array",
-        description: "Group independent assignments in one call. Give each worker its own question, role and any needed prior context or attachment references.",
+        description: "One focused question per worker with relevant context and attachment references.",
         items: {
           type: "object",
           properties: {
@@ -185,33 +213,33 @@ export function createWorkDispatcher(agents: MoAAgents, verification: Completion
               type: "string",
               enum: ["auto", "shared", "isolated"],
               description:
-                "auto (default): shared for read-only roles, non-Git dirs, or a single writer; isolated Git worktrees when >=2 write workers run concurrently. Pass isolated explicitly to force a worktree.",
+                "Auto shares by default and isolates concurrent Git writers in worktrees.",
             },
             evidence_required: {
               type: "string",
               description:
-                "Concrete proof the worker must bring back (file paths, commands/exit codes, exact records).",
+                "Key evidence to cite, such as records, paths or exit codes.",
             },
             constraints: {
               type: "string",
               description:
-                "Explicit prohibitions and scope boundaries (e.g., do not kill running user GUI apps or modify files).",
+                "Scope and restrictions.",
             },
             effort: {
               type: "string",
               enum: ["low", "medium", "high"],
               description:
-                "Optional reasoning effort routing: low/medium for fast parallel lookups, high for deep debugging, coding, or blind critique.",
+                "Use medium for bounded evidence checks, low for lookups, high for complex reasoning.",
             },
             model: {
               type: "string",
               description:
-                "Optional model ID override when heterogeneous models are configured.",
+                "Optional configured model ID.",
             },
             reportTo: {
               type: "string",
               description:
-                "Omit to report to the creating Agent. To change recipient, use an actual existing session ID, never a role label or null.",
+                "Existing recipient session ID. Defaults to the creator.",
             },
             nested: { type: "boolean" },
           },
@@ -247,7 +275,7 @@ export function createContextBrancher(agents: MoAAgents) {
   return defineTool({
     name: moaToolNames.branch,
     description:
-      "Fork a new specialist from a selected project member's committed conversation history with a fresh identity — ideal for testing competing counterfactual approaches from shared findings.",
+      "Fork a specialist with a new identity from a project member's committed history.",
     parameters: {
       source: {
         type: "string",
@@ -270,7 +298,7 @@ export function createContextBrancher(agents: MoAAgents) {
       reportTo: {
         type: "string",
         description:
-          "Omit to report to the creating Agent. To change recipient, use an actual existing session ID, never a role label or null.",
+          "Existing recipient session ID. Defaults to the creator.",
       },
       nested: { type: "boolean" },
     },

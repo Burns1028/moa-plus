@@ -5,6 +5,7 @@ export declare const moaToolNames: {
     readonly message: "moa_message";
     readonly sendUserMessage: "moa_send_user_message";
     readonly observe: "moa_observe";
+    readonly fitText: "moa_fit_text";
     readonly stop: "moa_stop";
     readonly context: "moa_context";
     readonly notes: "moa_notes";

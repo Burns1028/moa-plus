@@ -2,6 +2,8 @@ import { expect, it, vi } from "vitest";
 import { SessionId } from "@deepseek-ai/dsh-session";
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
 import { fixture, response } from "./fixture.ts";
+import { workerInputContext } from "../../packages/project-mode/src/host/worker-activity.ts";
+import type { WorkerView } from "../../packages/project-mode/src/shared/index.ts";
 
 const human = (text: string) =>
   createUserMessage({
@@ -40,6 +42,54 @@ async function list(f: Fixture, id: ReturnType<typeof SessionId>) {
     new AbortController().signal,
   )) as any[];
 }
+
+it("omits delivered reports from the roster without losing worker state or direct input", () => {
+  const input = {
+    actor: "user",
+    messageId: "direct",
+    text: "corrected target",
+    truncated: false,
+    seq: 2,
+    time: 10,
+    state: "committed",
+  } as const;
+  const worker: WorkerView = {
+    workerId: SessionId("prior"),
+    name: "source",
+    role: "Investigator",
+    lifecycle: "active",
+    availability: "cold",
+    phase: "idle",
+    status: "idle",
+    queueLength: 0,
+    pendingSteerCount: 0,
+    updatedAt: 30,
+    progressText: "delivered report",
+    activity: {
+      observedThroughSeq: 4,
+      latestInput: input,
+      lastUserInput: input,
+      pendingUserInputs: [],
+      pendingUserInputCount: 0,
+    },
+  };
+  const context = workerInputContext(worker);
+  expect(context).toMatchObject({
+    workerId: worker.workerId,
+    role: worker.role,
+    availability: "cold",
+    inputs: [input],
+  });
+  expect(context.progressText).toBeUndefined();
+  expect(workerInputContext({ ...worker, activity: null }).inputs).toBeNull();
+  expect(
+    workerInputContext({
+      ...worker,
+      phase: "failed",
+      progressText: "missing file",
+    }).progressText,
+  ).toBe("missing file");
+});
 
 it("lists human changes before completion, distinguishes queue/steer, and never wakes the coordinator", async () => {
   const f = await fixture();
@@ -151,12 +201,21 @@ it("refreshes required worker context for every human input, including steer in 
     const requests = () =>
       f.adapter.requests.filter((r) => r.sessionId === parent.id);
     await vi.waitFor(() => expect(requests().length).toBe(1));
-    const runtime = (r: any) =>
-      JSON.stringify(
-        r.messages.filter((m: any) => m.source.kind === "runtime-context"),
-      );
-    expect(runtime(requests()[0])).toContain(
-      "user now wants a different output",
+    // Native source.sections also keeps a copy for reconstruction.
+    const runtime = (r: (typeof f.adapter.requests)[number]) =>
+      r.messages
+        .filter((m) => m.source.kind === "runtime-context")
+        .flatMap((m) => m.content)
+        .filter((block) => block.type === "text")
+        .map((block) => block.text)
+        .join("\n");
+    expect(
+      runtime(requests()[0]).match(/user now wants a different output/g),
+    ).toHaveLength(1);
+    expect(runtime(requests()[0])).toContain(child.id);
+    expect(runtime(requests()[0])).not.toContain("original assignment");
+    expect((await list(f, parent.id))[0].activity.latestInput.text).toContain(
+      "original assignment",
     );
     expect(runtime(requests()[0])).toContain("pending-steer");
     child.steer(human("newer user instruction while still busy"));

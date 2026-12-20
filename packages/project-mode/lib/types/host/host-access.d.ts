@@ -23,6 +23,7 @@ export interface HostAccess {
     getVerification?(sessionId: SessionId): VerificationStatusView | undefined;
     setVerification?(sessionId: SessionId, status: VerificationStatusView | undefined): void;
     ingest(id: SessionId): Promise<void>;
+    latestWorkerEnd(id: SessionId): number | undefined;
     settledJobs(parentId: SessionId): Promise<void>;
     pendingOperations(id: SessionId): number;
     admitWorkerMessage(agent: Agent, request: ControlWorkersRequest, operationId: string, signal: AbortSignal, admit: (signal: AbortSignal) => Promise<string>): Promise<ControlResult>;

@@ -12,6 +12,7 @@ import {
   createCoordinatorNotesAccess,
   createWorkspaceTool,
   createUserMessenger,
+  fitText,
   createPeerMessenger,
 } from "./moa/tools.ts";
 import { applyRoleRestrictions } from "./moa/roles.ts";
@@ -58,7 +59,7 @@ import { Config } from "./config.ts";
 import { coordinatorPrompt, teamGuidance } from "./prompts/coordinator.ts";
 import { workerPrompt } from "./prompts/worker.ts";
 import { contextIndexPath } from "./project-memory.ts";
-import { readWorkerActivity } from "./worker-activity.ts";
+import { readWorkerActivity, workerInputContext } from "./worker-activity.ts";
 import {
   domainSpec,
   recordSchema,
@@ -182,6 +183,7 @@ export default class ProjectMode extends TypertRemoteService {
         this.notify();
       },
       ingest: (id) => this.ingest(id),
+      latestWorkerEnd: (id) => this.outbox.workerCuts.get(id)?.finished.at(-1)?.seq,
       settledJobs: (id) => this.projectJobs.get(id) ?? Promise.resolve(),
       admitWorkerMessage: (agent, request, operationId, signal, admit) =>
         this.workers.controlForAgent(agent, request, operationId, signal, admit),
@@ -669,6 +671,7 @@ export default class ProjectMode extends TypertRemoteService {
               tools.push(agent.ctx.tools.register(tool));
           if (enabled) {
             tools.push(agent.ctx.tools.register(this.userMessageTool));
+            tools.push(agent.ctx.tools.register(fitText));
             tools.push(agent.ctx.tools.register(this.notesTool));
             tools.push(agent.ctx.tools.register(this.workspaceTool));
           }
@@ -707,7 +710,7 @@ export default class ProjectMode extends TypertRemoteService {
       const completion = this.config.completionVerification === true
         ? "MoA+ prepares the project's host-managed rubrics.md from human requirements and explicitly referenced specification snapshots. Before normal completion of your human-assigned task, MoA+ automatically runs an independent tool-backed Outcome Verifier that inspects the actual candidate answer and artifacts and runs required checks. Review gaps return to you for continued work before final delivery."
         : this.config.completionVerification === "risk-triggered"
-          ? `Independent verification is risk-triggered. Commands, file changes and Executor assignments include independent review of the answer and artifacts against the original requirements. Multiple assignments, failed workers and explicit ${moaToolNames.review} requests also trigger review. Chat and single read-only lookups need no extra review.`
+          ? `Independent verification is risk-triggered. The Host checks the final answer and artifacts against original sources after multiple assignments, failed workers, commands, file changes, Executor assignments or explicit ${moaToolNames.review} requests. As coordinator, resolve specific gaps and leave the independent source check to the Host.`
           : this.config.completionVerification === "on-demand"
             ? `Independent acceptance is available on demand through ${moaToolNames.review}. Request it when a separate check adds value for this task. Until then, no Builder or Verifier is created. The original human requirements and source snapshots remain authoritative. Once requested, meet the criteria and include the short natural completion promise; concrete review gaps return for rework. Completion clears the binding for the next task.`
             : "Automatic outcome verification is not enabled in this runtime.";
@@ -825,7 +828,7 @@ export default class ProjectMode extends TypertRemoteService {
       signal.throwIfAborted();
       this.workerInputSnapshots.set(
         agent.id,
-        `${teamGuidance}\nWorker state sampled for this user input (null means unavailable).\n${JSON.stringify({ sampledAt: Date.now(), inputMessageIds, workers })}`,
+        `${teamGuidance}\nWorker state sampled for this user input (null means unavailable).\n${JSON.stringify({ sampledAt: Date.now(), inputMessageIds, workers: workers?.map(workerInputContext) ?? null })}`,
       );
     } finally {
       this.listeners.delete(wake);

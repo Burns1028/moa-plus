@@ -89,6 +89,7 @@ export declare class MoAAgents {
         accepted: boolean;
         lifecycle: "deleted" | "Idle" | "Waiting" | "Running" | "Aborting" | "Zombie";
     }>;
+    private awaitingReport;
     observe(agent: Agent, input: TeamObservation, signal: AbortSignal): Promise<{
         history?: import("../index.ts").WorkerHistoryPage[] | undefined;
         children: {

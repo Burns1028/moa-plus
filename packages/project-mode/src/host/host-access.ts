@@ -47,6 +47,7 @@ export interface HostAccess {
     status: VerificationStatusView | undefined,
   ): void;
   ingest(id: SessionId): Promise<void>;
+  latestWorkerEnd(id: SessionId): number | undefined;
   settledJobs(parentId: SessionId): Promise<void>;
   pendingOperations(id: SessionId): number;
   admitWorkerMessage(

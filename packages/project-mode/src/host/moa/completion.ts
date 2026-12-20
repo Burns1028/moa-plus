@@ -512,7 +512,8 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
             parameters: {}, output,
             async execute(_args, exec) {
               const current = await read(exec.signal);
-              return `${current}\n\nOriginal human requirements (quoted, 1-based order):\n${JSON.stringify(input.requirements)}${candidate?.receipts ?? ""}`;
+              const size = candidate ? `\nFrozen answer length in Unicode code points (including whitespace): ${Array.from(candidate.answer).length}` : "";
+              return `${current}${size}\n\nOriginal human requirements (quoted, 1-based order):\n${JSON.stringify(input.requirements)}${candidate?.receipts ?? ""}`;
             },
           }));
           ctx.tools.register(defineTool({ name: tools.readDelivery, description: "Read this review attempt's complete frozen final answer, including an empty answer. Inspect file or test claims through native artifact or execution tools.", parameters: {}, output, execute: async () => {
@@ -578,7 +579,7 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
         (host.config.completionVerification === "on-demand" ||
           host.config.completionVerification === "risk-triggered")
         ? `Request independent blind acceptance for the current task (also triggered automatically in risk-triggered mode for direct commands, file edits or execution assignments). Bind concrete criteria and an exact, natural completion statement, then present your final candidate. The Host runs hidden blind acceptance before closing; ${tools.observe} is for managed Worker children. The Builder derives its rubric from original human requirements.`
-        : "Bind this task's completion criteria and exact completion promise to include in the final answer.",
+        : "Optional. Bind an exact completion statement when the task requires one. Ordinary evidence reports return automatically.",
       parameters: { criteria: { type: "string", required: true, description: "Task completion criteria" }, promise: { type: "string", required: true, description: "Exact complete promise" } }, output,
       async execute(args, exec) {
         if (exec.agent !== agent || !participant(agent)) throw new Error("moa/not-participant");

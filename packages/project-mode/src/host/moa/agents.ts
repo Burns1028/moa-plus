@@ -793,6 +793,27 @@ export class MoAAgents {
       this.host.notify();
     }
   }
+  // An idle child can still have its turn/end queued for ingestion. Once
+  // recorded, the next native step can consume the report from the outbox.
+  private awaitingReport(
+    rootId: SessionId,
+    recipient: SessionId,
+    children: readonly { workerId: SessionId }[],
+  ) {
+    if (!this.host.pendingOperations(rootId)) return false;
+    const current = this.host.record(rootId);
+    if (!current) return false;
+    return children.some(({ workerId }) => {
+      const seq = this.host.latestWorkerEnd(workerId);
+      return (
+        seq !== undefined &&
+        (this.descriptor(workerId)?.reportTo ?? rootId) === recipient &&
+        !current.completions.some(
+          (c) => c.workerId === workerId && c.turnEndSeq === seq,
+        )
+      );
+    });
+  }
   async observe(agent: Agent, input: TeamObservation, signal: AbortSignal) {
     const record = this.host.record(agent.id) ?? this.host.owner(agent.id);
     if (
@@ -812,6 +833,7 @@ export class MoAAgents {
     )
       throw new Error("moa/invalid-history-window");
     if (input.wait) this.waiting.add(agent.id);
+    const rootId = SessionId(record.project.coordinatorSessionId);
     const deadline = Date.now() + (input.timeoutMs ?? 30000);
     try {
       for (;;) {
@@ -827,9 +849,7 @@ export class MoAAgents {
             signal,
           );
           const ids = new Set(direct.map((child) => child.id));
-          const current =
-            this.host.record(SessionId(record.project.coordinatorSessionId)) ??
-            record;
+          const current = this.host.record(rootId) ?? record;
           const selected = current.workers.filter(
             (worker) =>
               ids.has(SessionId(worker.id)) &&
@@ -875,7 +895,7 @@ export class MoAAgents {
             ? await Promise.all(
                 selected.map((worker) =>
                   this.host.readHistory(
-                    SessionId(record.project.coordinatorSessionId),
+                    rootId,
                     SessionId(worker.id),
                     input.history!.offset,
                     input.history!.limit,
@@ -892,6 +912,7 @@ export class MoAAgents {
             ...(history ? { history } : {}),
           };
           if (!input.wait) return snapshot;
+          signal.throwIfAborted();
           if (agent.inbox.nextStep.length)
             return { ...snapshot, reason: "interrupted" as const };
           if (
@@ -899,7 +920,8 @@ export class MoAAgents {
               (child) =>
                 child.status === "idle" ||
                 (input.wait === "all" && child.acknowledgedLingering),
-            )
+            ) &&
+            !this.awaitingReport(rootId, agent.id, children)
           )
             return { ...snapshot, reason: "done" as const };
           const remaining = deadline - Date.now();

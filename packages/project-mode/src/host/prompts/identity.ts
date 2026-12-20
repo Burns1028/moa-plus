@@ -20,5 +20,5 @@ export function workerReportingInstructions(
   notes: string,
   archived: string,
 ): string {
-  return `Shared context index: ${contextIndex}. Notes: ${notes}; archive: ${archived} (Coordinator-owned, read-only).`;
+  return `Report the finding and its evidence. Optional memory for prior work only: ${contextIndex}, ${notes}, ${archived} (notes and archive are Coordinator-owned, read-only).`;
 }

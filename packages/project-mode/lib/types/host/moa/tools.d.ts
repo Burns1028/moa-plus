@@ -2,6 +2,7 @@ import type { MoAAgents } from "./agents.ts";
 import type { HostAccess } from "../host-access.ts";
 import type { CompletionVerificationMode } from "../config.ts";
 import { type MoAMessageBroker } from "./messages.ts";
+export declare const fitText: import("@deepseek-ai/dsh-tools").ToolDefinition;
 export declare function createTeamObserver(agents: MoAAgents): import("@deepseek-ai/dsh-tools").ToolDefinition;
 export declare function createWorkStopper(agents: MoAAgents): import("@deepseek-ai/dsh-tools").ToolDefinition;
 export declare function createWorkDispatcher(agents: MoAAgents, verification: CompletionVerificationMode): import("@deepseek-ai/dsh-tools").ToolDefinition;

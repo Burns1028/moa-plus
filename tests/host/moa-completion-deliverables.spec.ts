@@ -19,6 +19,29 @@ function call(name: string, args: object = {}): StreamChunk[] {
 }
 const rubric = () => call("moa_publish_checklist", { rubric: "- Deliver the report in the final answer [human requirement]", tests_required: false });
 
+it.each([
+  { core: "中文 🧪！", additions: ["\na", " too long", "!"], expected: { fits: true, text: "中文 🧪！\na", length: 7 } },
+  { core: "123456789", additions: [], expected: { fits: false, length: 9, shortenCoreBy: 1 } },
+  { core: "12345678", additions: undefined, expected: { fits: true, text: "12345678", length: 8 } },
+])("fits complete additions to a draft without trimming essential text ($core)", async ({ core, additions, expected }) => {
+  const f = await fixture(undefined, { completionVerification: "risk-triggered" });
+  try {
+    const { agent } = await f.ctx.agents.create({ sessionId: SessionId("fit-text"), meta: { cwd: f.root }, agentOptions: { provider: "test", model: "test" } });
+    expect(f.ctx.tools.get("moa_fit_text", agent)).toBeUndefined();
+    await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
+    let calls = 0;
+    f.adapter.handler = () => ++calls === 1
+      ? call("moa_fit_text", { limit: 8, core, additions })
+      : response("done");
+    agent.followup(user("Check the lengths"));
+    await agent.whenIdle();
+    expect(calls).toBe(2);
+    const result = f.adapter.requests[1]?.messages.findLast(m => m.role === "tool");
+    expect(result?.content).toMatchObject([{ type: "text", text: JSON.stringify(expected) }]);
+    expect(f.adapter.requests.every(r => r.sessionId === agent.id)).toBe(true);
+  } finally { await f.dispose(); }
+});
+
 it.each(["DELIVERABLE-ONLY-SECRET: the complete requested report", ""])("lets the Verifier inspect a frozen final-answer deliverable without Bash (%j)", async candidate => {
   const f = await fixture(undefined, { completionVerification: true });
   try {
@@ -28,12 +51,16 @@ it.each(["DELIVERABLE-ONLY-SECRET: the complete requested report", ""])("lets th
     let inspected = false;
     let builderInput = "";
     let candidateResult: string | undefined;
+    let checklist = "";
     f.adapter.handler = options => {
       const id = String(options.sessionId);
       if (id.startsWith("moa-builder-")) { builderInput = JSON.stringify(options.messages); return rubric(); }
       if (id.startsWith("moa-verifier-")) {
         if (++verifier === 1) return call("moa_read_checklist");
-        if (verifier === 2) return call("moa_read_delivery");
+        if (verifier === 2) {
+          checklist = JSON.stringify(options.messages.findLast(m => m.role === "tool")?.content);
+          return call("moa_read_delivery");
+        }
         const result = options.messages.findLast(message => message.role === "tool");
         inspected = result?.role === "tool" && !result.isError;
         candidateResult = result?.content.filter(block => block.type === "text").map(block => block.text).join("\n");
@@ -46,6 +73,7 @@ it.each(["DELIVERABLE-ONLY-SECRET: the complete requested report", ""])("lets th
     await agent.whenIdle();
     expect(inspected).toBe(true);
     expect(candidateResult).toBe(candidate);
+    expect(checklist).toContain(`Frozen answer length in Unicode code points (including whitespace): ${Array.from(candidate).length}`);
     expect(main).toBe(1);
     expect(builderInput).not.toContain("DELIVERABLE-ONLY-SECRET");
     expect(agent.session.snapshotEvents().filter(event => event.type === "turn/end")).toMatchObject([{ data: { reason: { kind: "completed" } } }]);
