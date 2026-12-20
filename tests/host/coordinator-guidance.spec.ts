@@ -6,7 +6,7 @@ import { createUserMessage, type GenerateOptions, type StreamChunk } from "@deep
 import Loader from "@deepseek-ai/cordis-plugin-loader";
 import Presets from "@deepseek-ai/dsh-agent-preset-registry";
 import { fixture, response } from "./fixture.ts";
-import { coordinatorPrompt } from "../../packages/project-mode/src/host/prompts/coordinator.ts";
+import { coordinatorPrompt, teamGuidance } from "../../packages/project-mode/src/host/prompts/coordinator.ts";
 import { workerPrompt } from "../../packages/project-mode/src/host/prompts/worker.ts";
 import type { MoAAgents } from "../../packages/project-mode/src/host/moa/agents.ts";
 
@@ -169,6 +169,7 @@ it("assembles role policy once with assignment constraints and actual Worker ide
     expect(instructions).toContain("without modifying any file");
     const workerPolicy = `${systemText(worker)}\n${runtimeText(worker)}`;
     expect(workerPolicy.split(workerPrompt)).toHaveLength(2);
+    expect(workerPolicy).not.toContain(teamGuidance);
     const identity = worker.messages
       .flatMap((message) => message.content)
       .find((block) => block.type === "text" && block.text.startsWith("Agent ID:"));
@@ -287,12 +288,16 @@ it("puts coordinator policy in the actual system message and removes it on plugi
     expect(runtimeText(first)).toContain("Paths:");
     expect(runtimeText(first)).toContain(JSON.stringify(join(f.root, "context", "index.md")));
     expect(runtimeText(first)).toContain("Worker state sampled for this user input");
+    expect(runtimeText(first).split(teamGuidance)).toHaveLength(2);
+    expect(runtimeText(first)).toContain("at least two distinct tasks");
+    expect(runtimeText(first)).toContain("single lookups directly");
 
     agent.followup(prompt("Continue with the latest team state"));
     await agent.whenIdle();
     const continued = f.adapter.requests.at(-1)!;
     expect(policyCopies(continued)).toBe(1);
     expect(runtimeText(continued)).not.toContain(coordinatorPrompt);
+    expect(runtimeText(continued).split(teamGuidance)).toHaveLength(2);
     expect(runtimeText(continued)).toContain(JSON.stringify(join(f.root, "context", "index.md")));
     expect(runtimeText(continued)).not.toBe(runtimeText(first));
 
@@ -311,6 +316,7 @@ it("puts coordinator policy in the actual system message and removes it on plugi
     expect(systemText(f.adapter.requests.at(-1)!)).not.toContain(
       "MoA+ coordinator",
     );
+    expect(runtimeText(f.adapter.requests.at(-1)!)).not.toContain(teamGuidance);
   } finally {
     await f.dispose();
   }
@@ -365,6 +371,7 @@ it("keeps one coordinator policy in required context when the native preset owns
     expect(runtimeText(request)).toContain("Automatic outcome verification is not enabled in this runtime");
     expect(runtimeText(request)).toContain(JSON.stringify(join(f.root, "context", "index.md")));
     expect(runtimeText(request)).toContain("Worker state sampled for this user input");
+    expect(runtimeText(request).split(teamGuidance)).toHaveLength(2);
 
     // Native history retains previous runtime snapshots. Check the current
     // system and latest runtime contributions as ownership changes live.

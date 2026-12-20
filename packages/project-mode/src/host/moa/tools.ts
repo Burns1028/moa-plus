@@ -165,15 +165,11 @@ export function createWorkDispatcher(agents: MoAAgents, verification: Completion
     : "";
   return defineTool({
     name: moaToolNames.dispatch,
-    description: "Delegate a self-contained request with owner, or give specialists explicit tasks. Choose exactly one form." + review,
+    description: "Start specialists in parallel with tasks. Use owner only for a single self-contained assignment. Choose exactly one form." + review,
     parameters: {
-      owner: {
-        type: "string",
-        description: "Coordinator only. Use alone to name one Executor receiving this turn's single human text verbatim for discovery, execution and checks.",
-      },
       tasks: {
         type: "array",
-        description: "Alternative to owner. Explicit assignments for independent workstreams, attachments, prior context or a specific role.",
+        description: "Group independent assignments in one call. Give each worker its own question, role and any needed prior context or attachment references.",
         items: {
           type: "object",
           properties: {
@@ -221,6 +217,10 @@ export function createWorkDispatcher(agents: MoAAgents, verification: Completion
           },
           additionalProperties: false,
         },
+      },
+      owner: {
+        type: "string",
+        description: "Coordinator only. Name one Executor to receive this turn's single human text verbatim. Use tasks for prior context or attachments.",
       },
     },
     output,

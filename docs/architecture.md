@@ -25,7 +25,7 @@ flowchart TB
 
 Patterns are decisions made through these tools and role prompts: create a clean specialist, branch useful history, ask a peer, compare results, or continue an existing Worker. The Coordinator retains ordinary execution tools and decides task ownership. Native DSH owns execution ordering, inbox admission, resource cleanup, and permissions; the plugin composes the collaboration around those guarantees.
 
-The default Coordinator guidance prefers suitable retained context through moa_message, useful committed history through moa_branch, and clean moa_dispatch contexts when independence matters. Ready independent work can start in parallel; incoming results unlock dependent work. moa_observe supplies the native interruptible wait. Simple work can remain with the Coordinator. The five optional [orchestration prompts](orchestration.md) add task-specific collaboration instructions as editable user text, while the native runtime continues to own execution.
+The Coordinator reuses suitable context through moa_message, forks useful committed history through moa_branch, and starts fresh specialists through moa_dispatch. Its default instructions group ready, independent questions into one parallel batch, even when they share inputs or contribute to a single answer. Each change has one writer. The Coordinator can handle simple or tightly coupled work directly. moa_observe supplies the native interruptible wait. The five optional [orchestration prompts](orchestration.md) add task-specific collaboration instructions as editable user text, while the native runtime continues to own execution.
 
 ## Reading order
 

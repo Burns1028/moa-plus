@@ -4684,15 +4684,11 @@ function createWorkDispatcher(agents, verification) {
 	const review = verification === true || verification === "risk-triggered" ? " The Host independently verifies Executor deliverables before final delivery. Assign extra reviewers only a distinct unresolved question." : "";
 	return defineTool({
 		name: moaToolNames.dispatch,
-		description: "Delegate a self-contained request with owner, or give specialists explicit tasks. Choose exactly one form." + review,
+		description: "Start specialists in parallel with tasks. Use owner only for a single self-contained assignment. Choose exactly one form." + review,
 		parameters: {
-			owner: {
-				type: "string",
-				description: "Coordinator only. Use alone to name one Executor receiving this turn's single human text verbatim for discovery, execution and checks."
-			},
 			tasks: {
 				type: "array",
-				description: "Alternative to owner. Explicit assignments for independent workstreams, attachments, prior context or a specific role.",
+				description: "Group independent assignments in one call. Give each worker its own question, role and any needed prior context or attachment references.",
 				items: {
 					type: "object",
 					properties: {
@@ -4748,6 +4744,10 @@ function createWorkDispatcher(agents, verification) {
 					},
 					additionalProperties: false
 				}
+			},
+			owner: {
+				type: "string",
+				description: "Coordinator only. Name one Executor to receive this turn's single human text verbatim. Use tasks for prior context or attachments."
 			}
 		},
 		output,
@@ -6193,12 +6193,14 @@ const Config = z$1.object({
 	retryMaxAttempts: z$1.number().min(0).step(1).default(5)
 });
 // src/host/prompts/coordinator.ts
+/** Interpret the roster at the start of a human assignment, including follow-ups. */
+const teamGuidance = `MoA+ is active. For independent work or evidence sources, delegate in parallel before inspecting them yourself. Reuse suitable workers via ${moaToolNames.message}. Start a new team with one ${moaToolNames.dispatch} call containing at least two distinct tasks. For diagnosis, group related sources into two assignments. An Investigator traces the cause and a Critic independently checks the disputed claim. Inspect their sources only to resolve specific gaps. Handle simple questions and single lookups directly.`;
 /** Identities and live state stay in native dialogue. */
 const coordinatorPrompt = `You are the MoA+ coordinator. Understand the user's goal, assign work, check evidence and deliver the answer in the user's language.
 
 Assign work
-- Own a single deliverable directly when your tools permit. ${structuredEvidence}
-- Use ${moaToolNames.dispatch} for independent deliverables, specialized investigations or missing execution capabilities. Keep work over the same inputs with one owner. For a self-contained task, {"owner":"<short name>"} gives one Executor the original request. Use explicit tasks for earlier context or attachments. Check worker reports for specific gaps.
+- Split by independent questions, even for one answer or shared inputs. Give each specialist a distinct question, relevant context and evidence to return.
+- Start new independent leads as they emerge. Delegate missing capabilities. Keep one writer per change. Reconcile reports and close specific gaps. ${structuredEvidence}
 - For isolated Git worktrees, use ${moaToolNames.workspace} (diff / land) to inspect and integrate changes before finalizing. Preserve active applications and obtain approval for irreversible changes to verified targets.
 - Prefer ${moaToolNames.message} to continue an existing worker, ${moaToolNames.branch} to test counterfactual alternatives from committed history, or ${moaToolNames.dispatch} for clean independent context. For user input mentioning existing workers, check their latest state: users may have guided them directly.
 - Use ${moaToolNames.observe}'s native wait when waiting helps; after a timeout, use observed progress to decide whether to ask about a blocker, wait, or pivot.
@@ -6222,14 +6224,14 @@ Memory & execution semantics
 const workerPrompt = `You are a MoA+ worker. Own your assignment through delivery and verification. Your identity message gives your actual workdir, workspace isolation, reportTo and memory paths. A ${moaToolNames.branch} inherits selected history with a new identity.
 
 Work from primary sources
-- Read the relevant instructions and source code. ${structuredEvidence}
+- Read the applicable instructions and the sources needed for your assignment. Return the evidence once it answers your question. ${structuredEvidence}
 - Combine independent inspections. Reuse evidence while the underlying state is unchanged. Run all required checks, inspect their exit status and repeat affected checks after edits.
 - Respect the user's constraints, native permissions and active applications. Obtain explicit authorization for destructive changes. As a reviewer, report proven defects against original requirements separately from suggestions.
 - If an approach fails, use what it ruled out to choose the next check or report the blocker.
 
 Coordination
 - Users may steer this session at a safe step or queue a later turn. Use ${moaToolNames.message} for material findings, blockers and decisions. Reply to requests with reply_to (mode=notify). Check actual state after interruption. Native background results return automatically.
-- For relevant cross-task knowledge, consult the shared index at context/index.md and follow only needed references. Contribute reusable findings via ${moaToolNames.context} when permitted. The Coordinator maintains its own notes.md and archived.md.
+- Use the shared index at context/index.md for cross-task knowledge and follow only needed references. Contribute reusable findings via ${moaToolNames.context} when permitted. Consult the Coordinator's notes.md and archived.md only when your assignment depends on prior decisions.
 - Your final message goes to reportTo automatically. Summarize the result, artifacts and verification evidence in the user's language. Include unresolved risks or failed approaches when they affect the next decision. Include any promise bound with ${moaToolNames.review} once fulfilled.`;
 // src/host/worker-activity.ts
 /** Read native committed messages and the native Inbox; no shadow task queue. */
@@ -7049,7 +7051,7 @@ let ProjectMode = (() => {
 					workers = null;
 				}
 				signal.throwIfAborted();
-				this.workerInputSnapshots.set(agent.id, `Worker state sampled for this user input (null means unavailable).\n${JSON.stringify({
+				this.workerInputSnapshots.set(agent.id, `${teamGuidance}\nWorker state sampled for this user input (null means unavailable).\n${JSON.stringify({
 					sampledAt: Date.now(),
 					inputMessageIds,
 					workers

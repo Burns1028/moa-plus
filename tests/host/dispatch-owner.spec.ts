@@ -1,4 +1,4 @@
-import { expect, it, onTestFinished, vi } from "vitest";
+import { expect, it, onTestFinished } from "vitest";
 import { writeFile } from "node:fs/promises";
 import { AttachmentId } from "@deepseek-ai/dsh-attachment";
 import { createUserMessage, type StreamChunk } from "@deepseek-ai/dsh-llm";
@@ -30,6 +30,44 @@ async function start() {
   return { ...f, agent, notes: mode.paths!.notes };
 }
 
+it("offers parallel assignments for one answer and consumes both specialists' reports", async () => {
+  const { ctx, agent, adapter } = await start();
+  const tasks = [
+    { name: "trace", role: "Investigator", task: "Trace the payment status in the ledger." },
+    { name: "check", role: "Critic", task: "Check the duplicate charge claim against the ledger." },
+  ];
+  let dispatched = false;
+  adapter.handler = request => {
+    if (request.sessionId !== agent.id) {
+      const input = JSON.stringify(request.messages);
+      return response(input.includes(tasks[0]!.task) ? "settled once" : "same transaction ID");
+    }
+    if (dispatched) return response("One payment was settled.");
+    dispatched = true;
+    return call({ tasks });
+  };
+  agent.followup(user("Explain the disputed payment in one answer."));
+  await agent.whenIdle();
+  const events = agent.session.snapshotEvents();
+  expect(events.filter(e => e.type === "turn/start")).toHaveLength(1);
+  expect(events.filter(e => e.type === "user/message" && e.data.source.kind === "project-mode-result")).toHaveLength(2);
+
+  const parent = adapter.requests.filter(r => r.sessionId === agent.id);
+  const dispatch = parent[0]!.tools!.find(t => t.name === "moa_dispatch")!;
+  expect(dispatch.description).toContain("in parallel with tasks");
+  expect(JSON.stringify(parent[0]!.messages)).toContain("independent questions, even for one answer");
+  const roster = await ctx.projectMode.controlForAgent(agent, { action: "list" }, "list", new AbortController().signal);
+  expect(roster).toHaveLength(2);
+  for (const { name, role, task } of tasks) {
+    const worker = adapter.requests.find(r => r.sessionId !== agent.id && JSON.stringify(r.messages).includes(task));
+    expect(worker).toBeDefined();
+    expect(roster).toContainEqual(expect.objectContaining({ name, role, workerId: worker!.sessionId }));
+  }
+  const received = JSON.stringify(parent.slice(1).map(r => r.messages));
+  expect(received).toContain("settled once");
+  expect(received).toContain("same transaction ID");
+});
+
 it("forwards only this turn's human text to one Executor and returns one native result", async () => {
   const { ctx, agent, adapter, notes } = await start();
   agent.followup(user("旧指令：导出历史记录"));
@@ -46,8 +84,8 @@ it("forwards only this turn's human text to one Executor and returns one native 
   agent.followup(user(task));
   const results = () => agent.session.snapshotEvents().filter(e =>
     e.type === "user/message" && e.data.source.kind === "project-mode-result");
-  await vi.waitFor(() => expect(results()).toHaveLength(1));
   await agent.whenIdle();
+  expect(results()).toHaveLength(1);
   expect(results()).toMatchObject([{ data: { source: { senderName: owner.owner } } }]);
   expect(JSON.stringify(results())).toContain("报表核对完成");
   expect(await ctx.subagents.listChildren(agent.id)).toHaveLength(1);

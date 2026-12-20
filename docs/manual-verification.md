@@ -4,6 +4,15 @@ Use the final checked-out build, matching compatibility manifest/lockfile, a **f
 
 Record the branch/commit, native runtime and Node versions, model/route, configuration, task, actual artifacts, independent command results, visible outcome, and limitations. Distinguish scripted native fixtures, real tool processes, real model decisions, and rendered UI evidence.
 
+## Natural delegation
+
+Use the default configuration and a fresh conversation for each check. Leave role names, tool names and instructions to delegate out of the user request.
+
+- Ask for a short acknowledgment. Check that only the Coordinator answered and that no Worker or verification helper started.
+- Give the Coordinator three independent sources for one disputed result. For example, supply a gateway log, a callback handler and a settlement ledger. Ask why the order status differs from the ledger and whether a second charge occurred. Include a failed retry after a successful charge and an unrelated order. Check both the explanation and the resulting amount.
+- Inspect the native events. Record the first dispatch, each Worker's role, actual tool calls, overlapping execution, returned evidence and final answer. Confirm the Coordinator received the reports before closing. Count Builder and Verifier separately. A passed review alone says nothing about delegation.
+- Ask a short follow-up about the same finding. Check that an answer already supported by the reports does not require a fresh team.
+
 ## Composition, lifecycle, and workspace
 
 1. Select MoA+ before the first message. Starting locks it to a static MoA+ identity; it cannot become an ordinary conversation. Check an ordinary conversation retains its original tools, input, and layout.

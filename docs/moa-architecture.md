@@ -18,13 +18,13 @@ MoA+ 以 DeepSeek Harness 插件的形式，复用原生运行体、会话、工
 
 Coordinator 与 Worker 使用同一套原生 Agent Loop。区别在于身份、工具和继承权限。身份写入对话历史：moa_dispatch 放在初始任务之前，moa_branch 放在继承历史之后，说明实际 ID、目录与隔离方式、`reportTo` 和汇报要求，不为每个 Worker 改写 System Prompt。
 
-Coordinator 在 DSH 原生权限范围内负责答复、分工和交付。默认允许主助手直接处理单项交付，让共享同一批输入的工作由一个人负责。可独立处理的任务仍可并行派发。设置 `thinCoordinator: true` 后，命令执行、文件修改和大范围检索由 Worker 负责。
+Coordinator 根据哪些问题能独立推进来分工。即使用户只要一份结论，多个子助手也可以同时查阅同一批材料，分别追踪故障和检验另一种解释。主助手汇总证据，核对分歧。简单请求和步骤紧密相依的工作可直接处理，每处修改由一人负责。设置 `thinCoordinator: true` 后，命令执行、文件修改和大范围检索由 Worker 负责。
 
 Worker 在独立上下文中承担具体职责，采用四个正交专家角色：`Investigator`（读/查/搜/诊断取证，禁止改文件）、`Executor`（全量原生执行、修改、构建与测试）、`Critic`（独立盲审与可复现核查，禁止改产物）、`Researcher`（联网与文档检索）；同时在运行时保持对旧角色名（`Explorer`/`Planner`/`Deep Research`/`General-purpose`）的兼容。每条工作线只有一名负责人；`workspace` 默认为 `auto`（只读角色、单个写入者和非 Git 目录使用 `shared`，Git 仓库中有多个并发写入者时自动使用独立 worktree）；支持按 Worker 传入 `evidence_required`、`constraints`、`effort`（通过原生 `agent.model.select()` 路由）与可选 `model`。独立审阅与盲审只接收原始需求与一手产物引用，不传递作者内部推理。默认不开放下级派生；需要多层团队时明确启用 `nested`。创建者、`moa_branch` 的历史来源和最终汇报对象是三个不同的事实。
 
 ## Coordinator 的操作流
 
-当本轮只有一条纯文字请求，而且单凭这条请求就能完成任务时，主助手可用 `moa_dispatch({"owner":"实现"})` 将原文交给一位执行者。执行者负责读取材料、完成工作和自检。若任务依赖前文、附件或补充指令，主助手通过 `tasks` 明确传递适用的要求和文件引用。两个入口沿用相同的工作区、权限和验收机制。
+有多条可同时推进的工作时，主助手用一次 `moa_dispatch` 的 `tasks` 分别指定角色、问题、所需上下文和证据。若只有一条独立的纯文字请求需要交给一位执行者，可用 `moa_dispatch({"owner":"实现"})` 转交原文。依赖前文、附件或补充指令的任务使用 `tasks`。两个入口沿用相同的工作区、权限和验收机制。
 
 1. 判断用户目标和当前工作。若新消息涉及已有 Workers，用 `moa_observe` 核对其最新状态；用户可能直接修改过子会话。只读取有用的人类／AI 历史窗口。
 2. 可以直接执行，也可以延续已有 Worker、用 `moa_dispatch` 冷启动，或用 `moa_branch` 继承有效记忆。委派时提供已有发现和文件引用，避免先完整调查再要求 Worker 重做。

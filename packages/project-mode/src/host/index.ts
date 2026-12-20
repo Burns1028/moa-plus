@@ -55,7 +55,7 @@ import { defineTool } from "@deepseek-ai/dsh-tools";
 import { moaToolNames } from "../shared/tool-names.ts";
 import { randomUUID } from "node:crypto";
 import { Config } from "./config.ts";
-import { coordinatorPrompt } from "./prompts/coordinator.ts";
+import { coordinatorPrompt, teamGuidance } from "./prompts/coordinator.ts";
 import { workerPrompt } from "./prompts/worker.ts";
 import { contextIndexPath } from "./project-memory.ts";
 import { readWorkerActivity } from "./worker-activity.ts";
@@ -825,7 +825,7 @@ export default class ProjectMode extends TypertRemoteService {
       signal.throwIfAborted();
       this.workerInputSnapshots.set(
         agent.id,
-        `Worker state sampled for this user input (null means unavailable).\n${JSON.stringify({ sampledAt: Date.now(), inputMessageIds, workers })}`,
+        `${teamGuidance}\nWorker state sampled for this user input (null means unavailable).\n${JSON.stringify({ sampledAt: Date.now(), inputMessageIds, workers })}`,
       );
     } finally {
       this.listeners.delete(wake);
