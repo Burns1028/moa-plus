@@ -84,6 +84,8 @@ it.each([true, false, "on-demand", "risk-triggered"] as const)("aligns dispatch 
     expect(dispatcher).toBeDefined();
     expect(dispatcher!.description).not.toContain("independently verifies");
     expect(request.tools?.map(tool => tool.name)).not.toContain("moa_submit_review");
+    const exposesReview = completionVerification === "on-demand" || completionVerification === true;
+    expect(request.tools?.some(tool => tool.name === "moa_review")).toBe(exposesReview);
     if (completionVerification === true) {
       expect(facts).toContain("MoA+ prepares the project's host-managed rubrics.md from human requirements and explicitly referenced specification snapshots");
       expect(facts).toContain("automatically runs an independent tool-backed Outcome Verifier");
@@ -102,14 +104,12 @@ it.each([true, false, "on-demand", "risk-triggered"] as const)("aligns dispatch 
     } else if (completionVerification === false) {
       expect(facts).toContain("Automatic outcome verification is not enabled in this runtime");
       expect(facts).not.toContain("automatically runs an independent tool-backed Outcome Verifier");
-      expect(request.tools?.map(tool => tool.name)).not.toContain("moa_review");
       expect(f.adapter.requests.some((entry) => String(entry.sessionId).startsWith("moa-"))).toBe(false);
     } else {
       expect(facts).toMatch(/on[- ]demand/i);
       expect(facts).toContain("moa_review");
       expect(facts).not.toContain("Automatic outcome verification is not enabled");
       expect(facts).not.toContain("automatically runs an independent tool-backed Outcome Verifier");
-      expect(request.tools?.map(tool => tool.name)).toContain("moa_review");
       expect(verifierStep).toBe(0);
       expect(f.adapter.requests.some((entry) => String(entry.sessionId).startsWith("moa-"))).toBe(false);
     }
@@ -124,6 +124,7 @@ it.each([true, false, "on-demand", "risk-triggered"] as const)("aligns dispatch 
     await agent.whenIdle();
     const worker = f.adapter.requests.find((entry) => entry.sessionId === receipt.workerId)!;
     expect(worker).toBeDefined();
+    expect(worker.tools?.some(tool => tool.name === "moa_review")).toBe(exposesReview);
     expect(worker.tools?.map(tool => tool.name)).not.toContain("moa_submit_review");
     const workerFacts = `${systemText(worker)}\n${runtimeText(worker)}`;
     expect(workerFacts).not.toContain("automatically runs an independent tool-backed Outcome Verifier");

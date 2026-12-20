@@ -267,7 +267,7 @@ it("retains the initial human specification when the Coordinator enables verific
   }
 });
 
-it("preserves an activated task and original sources across Stop and native restart", async () => {
+it.each(["on-demand", "risk-triggered"] as const)("preserves an activated task and original sources across Stop and native restart into %s", async (mode) => {
   let f = await fixture(undefined, {
     completionVerification: "on-demand",
     keepFiles: true,
@@ -311,7 +311,7 @@ it("preserves an activated task and original sources across Stop and native rest
       join(root, "original spec.md"),
       "REPLACEMENT MUST NOT BECOME ORIGINAL REQUIREMENT",
     );
-    f = await fixture(undefined, { root, completionVerification: "on-demand" });
+    f = await fixture(undefined, { root, completionVerification: mode });
     ({ agent } = await f.ctx.agents.resume({
       resumeSessionId: id,
       agentOptions: { provider: "test", model: "test" },
@@ -333,6 +333,7 @@ it("preserves an activated task and original sources across Stop and native rest
         if (verified === 2) return call("moa_read_delivery");
         return call("moa_submit_review", { status: "Pass", issues: [] });
       }
+      expect(options.tools?.some(tool => tool.name === "moa_review")).toBe(mode === "on-demand");
       if (++resumed === 1) return response("Candidate missing its promise");
       expect(JSON.stringify(options.messages)).toContain("PERSISTED PROMISE");
       return response("PERSISTED PROMISE");

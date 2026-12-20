@@ -161,7 +161,7 @@ it("bounds repeated blind-verifier protocol-repair loops instead of burning toke
 });
 
 it("shares one task's rework limit across missing promises, failed rubrics and malformed verdicts", async () => {
-  const f = await fixture(undefined, { completionVerification: "risk-triggered" });
+  const f = await fixture(undefined, { completionVerification: "on-demand" });
   try {
     const { agent } = await f.ctx.agents.create({
       sessionId: SessionId("mixed-review-failures"),

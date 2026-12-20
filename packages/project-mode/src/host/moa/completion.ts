@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import type { HostAccess } from "../host-access.ts";
-import type { RecordState } from "../state.ts";
+import { isExecutionEvent, type RecordState } from "../state.ts";
 import type { AgentDescriptor } from "./agents.ts";
 import { waitForTurn, presentNativeTools } from "../native.ts";
 import { buildDeliveryReviewInstructions, buildChecklistInstructions } from "../prompts/completion.ts";
@@ -30,8 +30,6 @@ const inputSchema = z.object({ taskId: z.string(), turn: z.number(), startTurn: 
 const boundSchema = criteriaSchema.extend({ taskId: z.string(), turn: z.number() });
 type Input = z.infer<typeof inputSchema>;
 const shellTools = ["pwsh", "bash"];
-const EXECUTION_TOOLS = new Set([...shellTools, "edit", "write"]);
-const EXECUTION_WORKER_ROLES = new Set<string>(["Executor", "General-purpose"]);
 
 /** Prove participation without exposing private transcripts or influencing the verdict. */
 function assignmentReceipts(record: RecordState, startTurn: number): string {
@@ -64,21 +62,15 @@ function hasTaskRiskActivity(
   );
   if (startIdx >= 0) {
     for (let i = startIdx; i < events.length; i++) {
-      const event = events[i]!;
-      if (String(event.type) === "workspace/changes") return true;
-      // A shell can change the workspace without emitting a native file diff.
-      if (event.type === "tool/call" && EXECUTION_TOOLS.has(event.data.name)) return true;
+      if (isExecutionEvent(events[i]!)) return true;
     }
   }
   if (!record) return false;
   return record.assignments.some((assignment) => {
     if (assignment.coordinatorTurn < startTurn) return false;
-    const desc = record.operations[`moa:agent:${assignment.workerId}`] as
-      | { role?: string }
-      | undefined;
-    if (desc?.role && EXECUTION_WORKER_ROLES.has(desc.role)) return true;
+    // Older completions lack execution evidence. Review them conservatively.
     return record.completions.some(
-      (c) => c.workerId === assignment.workerId && c.outcome !== "completed" &&
+      (c) => c.workerId === assignment.workerId && (c.executed !== false || c.outcome !== "completed") &&
         c.assignmentIds.includes(assignment.id),
     );
   });
@@ -253,7 +245,7 @@ function hasNativeModelSelection(agent: Agent): agent is Agent & { model: {
 }
 
 /** Bind to native pre-step and candidate-end events after the existing turn guard. */
-export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
+export function bindDeliveryReview(host: HostAccess): ((agent: Agent) => void) | undefined {
   host.ctx.systemPrompt.context({
     name: "project-mode:task", order: 655, required: true, interpolate: false,
     text: ({ agent }) => {
@@ -562,7 +554,9 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
       throw error;
     }
   };
-  const mount = (agent: Agent) => {
+  const mode = host.config.completionVerification;
+  const mount = mode === "on-demand" || mode === true ? mountReview : undefined;
+  function mountReview(agent: Agent) {
     if (!participant(agent)) {
       const off = mounted.get(agent); mounted.delete(agent); off?.();
       return;
@@ -570,10 +564,8 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
     if (mounted.has(agent)) return;
     mounted.set(agent, () => {});
     const off = agent.ctx.tools.register(defineTool({
-      name: tools.review, description: host.record(agent.id) &&
-        (host.config.completionVerification === "on-demand" ||
-          host.config.completionVerification === "risk-triggered")
-        ? `Request independent blind acceptance for the current task (also triggered automatically in risk-triggered mode for direct commands, file edits or execution assignments). Bind concrete criteria and an exact, natural completion statement, then present your final candidate. The Host runs hidden blind acceptance before closing; ${tools.observe} is for managed Worker children. The Builder derives its rubric from original human requirements.`
+      name: tools.review, description: host.record(agent.id) && mode === "on-demand"
+        ? "Request independent blind acceptance for the current task. Bind concrete criteria and an exact, natural completion statement, then present your final candidate."
         : "Optional. Bind an exact completion statement when the task requires one. Ordinary evidence reports return automatically.",
       parameters: { criteria: { type: "string", required: true, description: "Task completion criteria" }, promise: { type: "string", required: true, description: "Exact complete promise" } }, output,
       async execute(args, exec) {
@@ -594,11 +586,11 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
       },
     }));
     mounted.set(agent, off);
-  };
+  }
   host.ctx.on("agent/pre-step", async ({ agent, signal }, next) => {
     const decision = await next();
     if (host.record(agent.id)?.project.mode !== "enabled") return decision;
-    mount(agent);
+    mount?.(agent);
     if (decision.kind !== "enter") return decision;
     const human = decision.messages.filter((m) => m.source.kind === "user");
     const prior = inputSchema.safeParse(host.record(agent.id)?.operations[sourceKey]);

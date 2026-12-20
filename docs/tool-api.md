@@ -8,7 +8,7 @@ Fresh model schemas use only the `moa_*` names. Existing Session call names rema
 
 ## moa_dispatch
 
-With the default `thinCoordinator: true`, the Coordinator can list paths with `glob` to scope assignments. Workers inspect contents and execute commands. `coordinatorHeavyTools` reserves `pwsh`, `bash`, `edit`, `write`, `read`, `grep`, `read_image`, `web_search` and `web_fetch` for Workers. Assigning more Workers or receiving reports leaves the Coordinator’s tool list unchanged. Use `moa_observe` to retrieve full reports and `moa_fit_text` for local character counts.
+With the default `thinCoordinator: true`, the Coordinator can list paths with `glob` to scope assignments. Workers inspect contents and execute commands. `coordinatorHeavyTools` reserves `pwsh`, `bash`, `edit`, `write`, `read`, `grep`, `read_image`, `web_search` and `web_fetch` for Workers. Assigning more Workers or receiving reports leaves the Coordinator’s tool list unchanged. Use `moa_observe` to retrieve full reports.
 
 Start one to twenty native Workers with independent histories. The result contains admission receipts. Each Worker reports when it finishes.
 
@@ -135,12 +135,6 @@ The Coordinator can post a short update in its current conversation and continue
 
 Use an update when a finding changes what the user should expect. The native tool result records the message. Use the native question control when progress needs a decision, and deliver the outcome in the final answer. Workers report to their recipient through `moa_message`.
 
-## moa_fit_text
-
-The Coordinator can prepare a length-limited draft locally. Supply a self-contained `core`, a positive character `limit` and optional `additions` in priority order. Each addition includes its own punctuation and spacing. The tool stops at the first addition that would exceed the limit. It counts Unicode code points, including spaces and line breaks.
-
-For example, `{"limit":8,"core":"All OK.","additions":[" More details."]}` returns `{"fits":true,"text":"All OK.","length":7}`. If the core exceeds the limit, the tool returns `fits: false`, its length and `shortenCoreBy` for revision. The Coordinator decides what to send. The Verifier receives the frozen answer's length with its checklist and reads the original text with `moa_read_delivery`.
-
 ## moa_observe
 
 Inspect direct managed children without running a model:
@@ -225,11 +219,11 @@ Cancel requests cancellation of that owned native job. `stopping` remains visibl
 
 ## Completion criteria
 
-`completionVerification` defaults to `risk-triggered`. Direct calls to `pwsh`, `bash`, `edit` and `write` trigger independent acceptance even without a workspace change event. Execution assignments, workspace changes, Worker failures and explicit review requests also trigger acceptance. Successful read-only assignments can finish without automatic review, including parallel work. In `on-demand` mode, the Coordinator requests it with `moa_review`. The tool applies to the unfinished human task. Original requirements and explicitly referenced source versions are captured before implementation. Set `true` to check every human task or `false` to disable the capability.
+The default `risk-triggered` mode checks commands, edits, writes, workspace changes and Worker failures. Successful read-only checks can finish directly. This mode omits `moa_review` from the tool list. In `on-demand` mode the Coordinator chooses when to request independent review. Set `true` to check every human task or `false` to disable verification. Previously requested review stays bound to its unfinished task when switching between enabled modes.
 
 For tasks with accepted assignments, `moa_read_checklist` includes anonymous receipts captured with the candidate. These identify the Worker number, role, dispatch batch, completion and delivery status where known. They establish participation only. The verifier still checks the actual answer, sources, files and required tests.
 
-With verification available, participants have:
+In `on-demand` and `true` modes, `moa_review` accepts the following arguments.
 
 ```json
 {"criteria":"All required tests pass and the documented CLI works.","promise":"The requested CLI change is implemented and verified."}

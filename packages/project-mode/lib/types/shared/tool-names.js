@@ -5,7 +5,6 @@ export const moaToolNames = {
     message: "moa_message",
     sendUserMessage: "moa_send_user_message",
     observe: "moa_observe",
-    fitText: "moa_fit_text",
     stop: "moa_stop",
     context: "moa_context",
     notes: "moa_notes",

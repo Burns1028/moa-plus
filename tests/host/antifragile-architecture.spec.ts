@@ -73,7 +73,7 @@ describe("First-principles antifragile MoA+ architecture", () => {
 
   it.each(["inline", "offload", "required tests"])("keeps role tools stable from the first native request through review (%s)", async scenario => {
     const testsRequired = scenario === "required tests";
-    const f = await fixture(undefined, { completionVerification: "risk-triggered", workerReportInlineMaxChars: 1200 });
+    const f = await fixture(undefined, { completionVerification: "on-demand", workerReportInlineMaxChars: 1200 });
     try {
       registerStubTools(f, testsRequired);
       const { agent } = await f.ctx.agents.create({
@@ -109,8 +109,7 @@ describe("First-principles antifragile MoA+ architecture", () => {
         if (root.length === 2) return call("moa_observe", { wait: "all", timeout_ms: 5000 });
         if (root.length === 3 && scenario === "offload")
           return call("moa_observe", { history_offset: 0, history_limit: 1, wait: "all", timeout_ms: 5000 }, "full-report");
-        if (root.length === (scenario === "offload" ? 4 : 3)) return call("moa_fit_text", { core: answer, limit: 6 });
-        if (root.length === (scenario === "offload" ? 5 : 4))
+        if (root.length === (scenario === "offload" ? 4 : 3))
           return call("moa_review", { criteria: "Verify the diagnosis", promise: answer });
         return response(answer);
       };
@@ -142,7 +141,7 @@ describe("First-principles antifragile MoA+ architecture", () => {
       agent.followup(user("New task"));
       await agent.whenIdle();
       expect(root.length).toBeGreaterThan(beforeFollowup);
-      expect(root[0]).toEqual(expect.arrayContaining(["glob", "moa_dispatch", "moa_observe", "moa_message", "moa_fit_text"]));
+      expect(root[0]).toEqual(expect.arrayContaining(["glob", "moa_dispatch", "moa_observe", "moa_message", "moa_review"]));
       for (const tool of ["bash", "pwsh", "read", "grep", "web_fetch", "web_search", "read_image", "edit", "write"])
         expect(root[0]).not.toContain(tool);
       for (const names of root) expect(names).toEqual(root[0]);
@@ -643,11 +642,12 @@ describe("First-principles antifragile MoA+ architecture", () => {
     },
   );
 
-  it.each([1, 2])("skips automatic review for %i successful read-only assignments and checks a later Executor", async count => {
+  it.each([1, 2])("skips review for %i read-only assignments including an Executor and checks a later write", async count => {
     const f = await fixture(undefined, {
       completionVerification: "risk-triggered",
     });
     try {
+      registerStubTools(f);
       const { agent } = await f.ctx.agents.create({
         sessionId: SessionId("risk-triggered-gate"),
         meta: { cwd: f.root },
@@ -660,6 +660,7 @@ describe("First-principles antifragile MoA+ architecture", () => {
       let coordStep = 0;
       let verifierStep = 0;
       let reviewInput = "";
+      const workerResults: string[] = [];
 
       f.adapter.handler = (req) => {
         const id = String(req.sessionId);
@@ -680,13 +681,23 @@ describe("First-principles antifragile MoA+ architecture", () => {
           return call("moa_submit_review", { status: "Pass", issues: [] });
         }
         if (id !== agent.id) {
+          const result = req.messages.findLast(m => m.role === "tool");
+          if (!result) {
+            const write = coordStep >= 5 && req.tools?.some(t => t.name === "write");
+            return call(write ? "write" : "read");
+          }
+          if (!result.isError && result.content[0]?.type === "text")
+            workerResults.push(result.content[0].text);
           return response("Verified finding from worker: file X has line Y.");
         }
         coordStep++;
         if (coordStep === 1) return response("收到。");
         if (coordStep === 2) {
           return call("moa_dispatch", {
-            tasks: investigations.slice(0, count),
+            tasks: [
+              { name: "read-input", task: "Read line Y in file X", role: "Executor" },
+              ...investigations.slice(0, count - 1),
+            ],
           });
         }
         if (coordStep === 3) {
@@ -722,13 +733,15 @@ describe("First-principles antifragile MoA+ architecture", () => {
       // Successful read-only work can close without helpers.
       agent.followup(user("帮我看一下文件 X 的第 Y 行"));
       await agent.whenIdle();
+      expect(workerResults).toEqual(Array(count).fill("ok:read"));
       expect(builders).toBe(0);
       expect(verifiers).toBe(0);
       expect((await f.ctx.projectMode.snapshot(agent.id))?.verification).toBeUndefined();
 
-      // Turn 3: dispatches an Executor -> automatic Blind Verification triggers!
+      // The Executor's write triggers review for this task.
       agent.followup(user("帮我修改文件 X 并验证"));
       await agent.whenIdle();
+      expect(workerResults.slice(count).sort()).toEqual(["ok:read", "ok:write"]);
       expect(builders).toBe(1);
       expect(verifiers).toBeGreaterThanOrEqual(3);
       expect(reviewInput).toContain("Host assignment receipts");

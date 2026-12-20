@@ -19,26 +19,23 @@ function call(name: string, args: object = {}): StreamChunk[] {
 }
 const rubric = () => call("moa_publish_checklist", { rubric: "- Deliver the report in the final answer [human requirement]", tests_required: false });
 
-it.each([
-  { core: "中文 🧪！", additions: ["\na", " too long", "!"], expected: { fits: true, text: "中文 🧪！\na", length: 7 } },
-  { core: "123456789", additions: [], expected: { fits: false, length: 9, shortenCoreBy: 1 } },
-  { core: "12345678", additions: undefined, expected: { fits: true, text: "12345678", length: 8 } },
-])("fits complete additions to a draft without trimming essential text ($core)", async ({ core, additions, expected }) => {
+it("delivers a short answer in one native step without extra tools or review", async () => {
   const f = await fixture(undefined, { completionVerification: "risk-triggered" });
   try {
-    const { agent } = await f.ctx.agents.create({ sessionId: SessionId("fit-text"), meta: { cwd: f.root }, agentOptions: { provider: "test", model: "test" } });
-    expect(f.ctx.tools.get("moa_fit_text", agent)).toBeUndefined();
+    const { agent } = await f.ctx.agents.create({ sessionId: SessionId("short-answer"), meta: { cwd: f.root }, agentOptions: { provider: "test", model: "test" } });
     await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
-    let calls = 0;
-    f.adapter.handler = () => ++calls === 1
-      ? call("moa_fit_text", { limit: 8, core, additions })
-      : response("done");
-    agent.followup(user("Check the lengths"));
+    f.adapter.handler = () => response("无重复扣款。");
+    agent.followup(user("仅扣款一次。用八字以内概括。"));
     await agent.whenIdle();
-    expect(calls).toBe(2);
-    const result = f.adapter.requests[1]?.messages.findLast(m => m.role === "tool");
-    expect(result?.content).toMatchObject([{ type: "text", text: JSON.stringify(expected) }]);
-    expect(f.adapter.requests.every(r => r.sessionId === agent.id)).toBe(true);
+    expect(f.adapter.requests).toHaveLength(1);
+    const names = f.adapter.requests[0].tools?.map(t => t.name);
+    expect(names).not.toContain("moa_review");
+    expect(names).not.toContain("moa_fit_text");
+    const events = agent.session.snapshotEvents();
+    expect(events.filter(e => e.type === "tool/call")).toHaveLength(0);
+    expect(events.findLast(e => e.type === "turn/end")?.data).toMatchObject({ reason: { kind: "completed" } });
+    expect(events.findLast(e => e.type === "assistant/message")?.data.message.content)
+      .toMatchObject([{ type: "text", text: "无重复扣款。" }]);
   } finally { await f.dispose(); }
 });
 

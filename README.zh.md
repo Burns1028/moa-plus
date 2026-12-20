@@ -25,7 +25,7 @@
 - **自适应工作区与算力路由**：`workspace` 默认 `auto`——只读角色、非 Git 目录和单写者任务直接在 `shared` 共享工作区运行，并发启动 ≥ 2 个写任务时自动使用独立 Git worktree 隔离并行写入（显式 `isolated` 保持严格校验），并通过 `moa_workspace`（`diff` / `land`）免 shell 检视差异与安全合流。每次派发可独立配置 `effort`（`low` / `medium` / `high`，通过原生 `agent.model.select()` 路由）、可选 `model`、`evidence_required` 与 `constraints`。
 - **直接通信与干净止损**：支持同伴点对点通信（`moa_message` 提供 `steer`/`queue` 异步通知与带死锁检测的同步 `request`/`reply_to`）、状态观察（`moa_observe`）与干净销毁重派（`moa_stop(destroy=true)`）；长耗时命令自动转入原生后台任务并在完成后回流。
 - **会话隔离记忆与指针回传**：每个会话的 `notes.md`、`archived.md`、`rubrics.md` 与落盘报告独立保存在 `<workspace>/.moa/sessions/<projectId>/`，通过主协调器专属 `moa_notes` 维护，消除跨会话污染；跨任务可复用的已证实事实沉淀在共享的 `context/index.md`（`moa_context`）。超过内联阈值（默认 6,000 字符）的子报告自动落盘并以有界预览 + 文件指针回传（**Pointer over Payload**）。
-- **独立验收**会在执行命令、修改文件、委派执行、工作区变更、子助手失败或显式调用 `moa_review` 后启动。验收助手对照原始需求核查最终答复和实际产物。普通聊天和成功的只读查询可直接结束，包括多人并行查证。
+- **独立验收**默认由命令执行、文件修改、工作区变更或子助手失败触发。只读查证成功后，主助手可以直接交付。需要由主助手自行决定是否启动独立验收时，将 `completionVerification` 设为 `on-demand`。
 
 在已启用 MoA+ 的主会话中输入 `@`，还可使用五个内置中文编排模板（**并行攻坚**、**多方会审**、**协同探索**、**迭代精修**、**统筹推进**），展开后可直接编辑发送。详见[编排指南](docs/orchestration.md)。
 

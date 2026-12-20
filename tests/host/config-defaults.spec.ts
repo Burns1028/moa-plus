@@ -57,9 +57,7 @@ it("defaults to delegation and risk-triggered verification while completing 123 
     expect(created).toEqual([agent.id]);
     expect(f.adapter.requests).toHaveLength(1);
     const request = f.adapter.requests[0];
-    expect(request.tools?.map((tool) => tool.name)).toContain(
-      "moa_review",
-    );
+    expect(request.tools?.map((tool) => tool.name)).not.toContain("moa_review");
     const facts = request.messages
       .filter((message) => message.source.kind === "runtime-context")
       .flatMap((message) => message.content)
@@ -67,7 +65,7 @@ it("defaults to delegation and risk-triggered verification while completing 123 
       .map((block) => block.text)
       .join("\n");
     expect(facts).toMatch(/risk-triggered/i);
-    expect(facts).toContain("moa_review");
+    expect(facts).not.toContain("moa_review");
     expect(facts).not.toContain(
       "Automatic outcome verification is not enabled",
     );

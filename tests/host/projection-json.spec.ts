@@ -47,6 +47,35 @@ it("removes the previous reply at the next turn while preserving its finished re
   expect(Object.hasOwn(f.state.finished[1], "lastAssistant")).toBe(false);
 });
 
+it.each([
+  ["pwsh", {}, true],
+  ["bash", {}, true],
+  ["edit", {}, true],
+  ["write", {}, true],
+  ["moa_workspace", { action: "land" }, true],
+  ["moa_workspace", { action: "diff" }, false],
+  ["read", {}, false],
+  ["glob", {}, false],
+] as const)("records %s %j activity through a handoff and resets at completion", (name, args, executed) => {
+  const f = fold();
+  f.apply("turn/start", { turn: 1 });
+  f.apply("tool/call", { name, arguments: JSON.stringify(args) });
+  f.apply("turn/end", { turn: 1, reason: { kind: "handoff" } });
+  f.apply("turn/start", { turn: 2 });
+  f.apply("turn/end", { turn: 2, reason: { kind: "completed" } });
+  f.apply("turn/start", { turn: 3 });
+  f.apply("turn/end", { turn: 3, reason: { kind: "completed" } });
+  expect(f.state.finished.map(turn => turn.executed)).toEqual([executed, false]);
+});
+
+it("records workspace changes even without a shell or edit call", () => {
+  const f = fold();
+  f.apply("turn/start", { turn: 1 });
+  f.apply("workspace/changes", {});
+  f.apply("turn/end", { turn: 1, reason: { kind: "completed" } });
+  expect(f.state.finished[0].executed).toBe(true);
+});
+
 it("preserves handoff assignment ids and records an empty new final instead of an earlier reply", () => {
   const f = fold();
   f.apply("turn/start", { turn: 1 });

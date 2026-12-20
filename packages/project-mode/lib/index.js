@@ -15,7 +15,43 @@ import { Service } from "@deepseek-ai/cordis";
 import { Remote, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
 import { assembleContextFor } from "@deepseek-ai/dsh-agent";
 import z$1 from "@deepseek-ai/schemastery";
+// src/shared/tool-names.ts
+/** Current model-facing MoA names. Stored native history keeps its original names. */
+const moaToolNames = {
+	dispatch: "moa_dispatch",
+	branch: "moa_branch",
+	message: "moa_message",
+	sendUserMessage: "moa_send_user_message",
+	observe: "moa_observe",
+	stop: "moa_stop",
+	context: "moa_context",
+	notes: "moa_notes",
+	workspace: "moa_workspace",
+	review: "moa_review",
+	jobStatus: "moa_job_status",
+	jobStop: "moa_job_stop",
+	publishChecklist: "moa_publish_checklist",
+	readChecklist: "moa_read_checklist",
+	readDelivery: "moa_read_delivery",
+	submitReview: "moa_submit_review"
+};
 // src/host/state.ts
+const executionTools = /* @__PURE__ */ new Set([
+	"pwsh",
+	"bash",
+	"edit",
+	"write"
+]);
+function isExecutionEvent(event) {
+	if (String(event.type) === "workspace/changes") return true;
+	if (event.type !== "tool/call") return false;
+	if (event.data.name !== moaToolNames.workspace) return executionTools.has(event.data.name);
+	try {
+		return JSON.parse(event.data.arguments)?.action === "land";
+	} catch {
+		return false;
+	}
+}
 const id = z.string().min(1);
 const pathsSchema = z.object({
 	root: id,
@@ -120,6 +156,7 @@ const completionSchema = z.object({
 	workerTurn: z.number().int(),
 	turnEndSeq: z.number().int(),
 	assignmentIds: z.array(id),
+	executed: z.boolean().optional(),
 	outcome: z.enum([
 		"completed",
 		"aborted",
@@ -204,6 +241,7 @@ const domainSpec = defineDomain({
 });
 const finishedSchema = z.object({
 	turn: z.number().int(),
+	executed: z.boolean(),
 	seq: z.number().int(),
 	reason: z.enum([
 		"completed",
@@ -218,9 +256,10 @@ const finishedSchema = z.object({
 });
 const projection = {
 	key: "project-mode-results",
-	stateVersion: 5,
+	stateVersion: 6,
 	stateSchema: z.object({
 		turn: z.number().int(),
+		executed: z.boolean(),
 		inheritedEventCount: z.number().int().nonnegative().default(0),
 		segmentStartSeq: z.number().int().nonnegative().default(0),
 		lastSeq: z.number().int().nonnegative().default(0),
@@ -237,6 +276,7 @@ const projection = {
 	}),
 	init: (_header, inheritedEventCount) => ({
 		turn: 0,
+		executed: false,
 		inheritedEventCount,
 		segmentStartSeq: 0,
 		lastSeq: 0,
@@ -248,6 +288,11 @@ const projection = {
 	}),
 	apply(state, event) {
 		if (event.seq < state.inheritedEventCount) return state;
+		if (isExecutionEvent(event)) return {
+			...state,
+			executed: true,
+			lastSeq: event.seq
+		};
 		switch (event.type) {
 			case "turn/start": {
 				const { lastAssistant: _previousAssistant, ...current } = state;
@@ -293,8 +338,10 @@ const projection = {
 					...state,
 					lastSeq: event.seq,
 					handoffMessageIds: [],
+					executed: false,
 					finished: [...state.finished, {
 						turn: event.data.turn,
+						executed: state.executed,
 						seq: event.seq,
 						time: event.time,
 						reason: normalizeReason(event.data.reason.kind),
@@ -993,27 +1040,6 @@ async function judgeInterrupt(ctx, agent, messages, context, signal) {
 		return true;
 	}
 }
-// src/shared/tool-names.ts
-/** Current model-facing MoA names. Stored native history keeps its original names. */
-const moaToolNames = {
-	dispatch: "moa_dispatch",
-	branch: "moa_branch",
-	message: "moa_message",
-	sendUserMessage: "moa_send_user_message",
-	observe: "moa_observe",
-	fitText: "moa_fit_text",
-	stop: "moa_stop",
-	context: "moa_context",
-	notes: "moa_notes",
-	workspace: "moa_workspace",
-	review: "moa_review",
-	jobStatus: "moa_job_status",
-	jobStop: "moa_job_stop",
-	publishChecklist: "moa_publish_checklist",
-	readChecklist: "moa_read_checklist",
-	readDelivery: "moa_read_delivery",
-	submitReview: "moa_submit_review"
-};
 // src/host/moa/background.ts
 const backgroundHandle = (receipt) => JSON.stringify([receipt.owner, receipt.callSeq]);
 const backgroundRecordType = "plugin:moa/background-result";
@@ -1525,12 +1551,6 @@ const boundSchema = criteriaSchema.extend({
 	turn: z.number()
 });
 const shellTools = ["pwsh", "bash"];
-const EXECUTION_TOOLS = /* @__PURE__ */ new Set([
-	...shellTools,
-	"edit",
-	"write"
-]);
-const EXECUTION_WORKER_ROLES = /* @__PURE__ */ new Set(["Executor", "General-purpose"]);
 /** Prove participation without exposing private transcripts or influencing the verdict. */
 function assignmentReceipts(record, startTurn) {
 	const accepted = record.assignments.filter((a) => a.coordinatorTurn >= startTurn && a.admission === "accepted");
@@ -1554,17 +1574,13 @@ function assignmentReceipts(record, startTurn) {
 function hasTaskRiskActivity(agent, record, startTurn) {
 	const events = agent.session.snapshotEvents();
 	const startIdx = events.findIndex((event) => event.type === "turn/start" && event.data.turn >= startTurn);
-	if (startIdx >= 0) for (let i = startIdx; i < events.length; i++) {
-		const event = events[i];
-		if (String(event.type) === "workspace/changes") return true;
-		if (event.type === "tool/call" && EXECUTION_TOOLS.has(event.data.name)) return true;
+	if (startIdx >= 0) {
+		for (let i = startIdx; i < events.length; i++) if (isExecutionEvent(events[i])) return true;
 	}
 	if (!record) return false;
 	return record.assignments.some((assignment) => {
 		if (assignment.coordinatorTurn < startTurn) return false;
-		const desc = record.operations[`moa:agent:${assignment.workerId}`];
-		if (desc?.role && EXECUTION_WORKER_ROLES.has(desc.role)) return true;
-		return record.completions.some((c) => c.workerId === assignment.workerId && c.outcome !== "completed" && c.assignmentIds.includes(assignment.id));
+		return record.completions.some((c) => c.workerId === assignment.workerId && (c.executed !== false || c.outcome !== "completed") && c.assignmentIds.includes(assignment.id));
 	});
 }
 /** Explicit file references; a declared delivery path is not an input specification. */
@@ -2099,7 +2115,9 @@ function bindDeliveryReview(host) {
 			throw error;
 		}
 	};
-	const mount = (agent) => {
+	const mode = host.config.completionVerification;
+	const mount = mode === "on-demand" || mode === true ? mountReview : void 0;
+	function mountReview(agent) {
 		if (!participant(agent)) {
 			const off = mounted.get(agent);
 			mounted.delete(agent);
@@ -2110,7 +2128,7 @@ function bindDeliveryReview(host) {
 		mounted.set(agent, () => {});
 		const off = agent.ctx.tools.register(defineTool({
 			name: moaToolNames.review,
-			description: host.record(agent.id) && (host.config.completionVerification === "on-demand" || host.config.completionVerification === "risk-triggered") ? `Request independent blind acceptance for the current task (also triggered automatically in risk-triggered mode for direct commands, file edits or execution assignments). Bind concrete criteria and an exact, natural completion statement, then present your final candidate. The Host runs hidden blind acceptance before closing; ${moaToolNames.observe} is for managed Worker children. The Builder derives its rubric from original human requirements.` : "Optional. Bind an exact completion statement when the task requires one. Ordinary evidence reports return automatically.",
+			description: host.record(agent.id) && mode === "on-demand" ? "Request independent blind acceptance for the current task. Bind concrete criteria and an exact, natural completion statement, then present your final candidate." : "Optional. Bind an exact completion statement when the task requires one. Ordinary evidence reports return automatically.",
 			parameters: {
 				criteria: {
 					type: "string",
@@ -2149,11 +2167,11 @@ function bindDeliveryReview(host) {
 			}
 		}));
 		mounted.set(agent, off);
-	};
+	}
 	host.ctx.on("agent/pre-step", async ({ agent, signal }, next) => {
 		const decision = await next();
 		if (host.record(agent.id)?.project.mode !== "enabled") return decision;
-		mount(agent);
+		mount?.(agent);
 		if (decision.kind !== "enter") return decision;
 		const human = decision.messages.filter((m) => m.source.kind === "user");
 		const prior = inputSchema.safeParse(host.record(agent.id)?.operations[sourceKey]);
@@ -4561,52 +4579,6 @@ const output = {
 		text: value
 	}]
 };
-const fitText = defineTool({
-	name: moaToolNames.fitText,
-	description: "Compose a complete draft under a character limit in one pass. The core must stand alone. Optional additions are appended verbatim in order while they fit. Returns text and Unicode code point count.",
-	parameters: {
-		limit: {
-			type: "integer",
-			required: true
-		},
-		core: {
-			type: "string",
-			required: true,
-			description: "All essential facts in a short answer. Aim for half the limit."
-		},
-		additions: {
-			type: "array",
-			items: { type: "string" },
-			description: "Optional complete sentences with separators, most useful first."
-		}
-	},
-	output,
-	async execute(args) {
-		const { limit, core, additions } = z.object({
-			limit: z.number().int().positive(),
-			core: z.string().min(1),
-			additions: z.array(z.string()).default([])
-		}).parse(args);
-		let text = core;
-		let length = Array.from(text).length;
-		if (length > limit) return JSON.stringify({
-			fits: false,
-			length,
-			shortenCoreBy: length - limit
-		});
-		for (const addition of additions) {
-			const size = Array.from(addition).length;
-			if (length + size > limit) break;
-			text += addition;
-			length += size;
-		}
-		return JSON.stringify({
-			fits: true,
-			text,
-			length
-		});
-	}
-});
 const observationSchema = z.object({
 	ids: z.array(z.string().min(1)).optional(),
 	wait: z.enum(["all", "selected"]).optional(),
@@ -5373,6 +5345,7 @@ var CompletionOutbox = class {
 				turnEndSeq: finished.seq,
 				assignmentIds: r.assignments.filter((a) => a.messageId && finished.messageIds.includes(a.messageId)).map((a) => a.id),
 				outcome: finished.reason,
+				executed: finished.executed,
 				...finished.lastAssistant ? { lastAssistant: finished.lastAssistant } : {},
 				settledAt: finished.time
 			};
@@ -6258,7 +6231,7 @@ For outside work, assign each independent question to a specialist in one ${moaT
 
 Reports arrive automatically. Use ${moaToolNames.observe} to wait or read a longer report. Synthesize the findings. Follow up on a specific gap with the existing worker through ${moaToolNames.message}, taking account of any direct user guidance. Messages steer at a safe step or queue for later. Reply to requests with reply_to. Use ${moaToolNames.workspace} to inspect and land isolated changes.
 
-Share material updates through ${moaToolNames.sendUserMessage}. Ask the user for decisions through the native question flow. Deliver the result, evidence and remaining uncertainty in their language. For a character limit, ${moaToolNames.fitText} measures the draft locally.
+Share material updates through ${moaToolNames.sendUserMessage}. Ask the user for decisions through the native question flow. Deliver the result, evidence and remaining uncertainty in their language.
 
 Keep ongoing work in ${moaToolNames.notes} (notes.md and archived.md). Consult the shared index at context/index.md for prior workspace knowledge and save reusable findings through ${moaToolNames.context}.`;
 // src/host/prompts/worker.ts
@@ -6981,7 +6954,6 @@ let ProjectMode = (() => {
 						if (controls) for (const tool of this.moaTools) tools.push(agent.ctx.tools.register(tool));
 						if (enabled) {
 							tools.push(agent.ctx.tools.register(this.userMessageTool));
-							tools.push(agent.ctx.tools.register(fitText));
 							tools.push(agent.ctx.tools.register(this.notesTool));
 							tools.push(agent.ctx.tools.register(this.workspaceTool));
 						}
@@ -7012,7 +6984,7 @@ let ProjectMode = (() => {
 		roleText(agent) {
 			const own = this.record(agent.id);
 			if (own?.project.mode === "enabled") {
-				const completion = this.config.completionVerification === true ? "MoA+ prepares the project's host-managed rubrics.md from human requirements and explicitly referenced specification snapshots. Before normal completion of your human-assigned task, MoA+ automatically runs an independent tool-backed Outcome Verifier that inspects the actual candidate answer and artifacts and runs required checks. Review gaps return to you for continued work before final delivery." : this.config.completionVerification === "risk-triggered" ? `Independent verification is risk-triggered by failed workers, commands, file changes, Executor assignments or explicit ${moaToolNames.review} requests.` : this.config.completionVerification === "on-demand" ? `Independent acceptance is available on demand through ${moaToolNames.review}. Request it when a separate check adds value for this task. Until then, no Builder or Verifier is created. The original human requirements and source snapshots remain authoritative. Once requested, meet the criteria and include the short natural completion promise; concrete review gaps return for rework. Completion clears the binding for the next task.` : "Automatic outcome verification is not enabled in this runtime.";
+				const completion = this.config.completionVerification === true ? "MoA+ prepares the project's host-managed rubrics.md from human requirements and explicitly referenced specification snapshots. Before normal completion of your human-assigned task, MoA+ automatically runs an independent tool-backed Outcome Verifier that inspects the actual candidate answer and artifacts and runs required checks. Review gaps return to you for continued work before final delivery." : this.config.completionVerification === "risk-triggered" ? "Independent verification is risk-triggered by failed workers, commands or file changes." : this.config.completionVerification === "on-demand" ? `Independent acceptance is available on demand through ${moaToolNames.review}. Request it when a separate check adds value for this task. Until then, no Builder or Verifier is created. The original human requirements and source snapshots remain authoritative. Once requested, meet the criteria and include the short natural completion promise; concrete review gaps return for rework. Completion clears the binding for the next task.` : "Automatic outcome verification is not enabled in this runtime.";
 				return `${this.coordinatorContextPolicy.has(agent) ? `${coordinatorPrompt}\n` : ""}Paths: ${JSON.stringify({
 					...own.project.paths,
 					contextIndex: contextIndexPath(own.project.paths)

@@ -12,7 +12,6 @@ import {
   createCoordinatorNotesAccess,
   createWorkspaceTool,
   createUserMessenger,
-  fitText,
   createPeerMessenger,
 } from "./moa/tools.ts";
 import { applyRoleRestrictions } from "./moa/roles.ts";
@@ -671,7 +670,6 @@ export default class ProjectMode extends TypertRemoteService {
               tools.push(agent.ctx.tools.register(tool));
           if (enabled) {
             tools.push(agent.ctx.tools.register(this.userMessageTool));
-            tools.push(agent.ctx.tools.register(fitText));
             tools.push(agent.ctx.tools.register(this.notesTool));
             tools.push(agent.ctx.tools.register(this.workspaceTool));
           }
@@ -710,7 +708,7 @@ export default class ProjectMode extends TypertRemoteService {
       const completion = this.config.completionVerification === true
         ? "MoA+ prepares the project's host-managed rubrics.md from human requirements and explicitly referenced specification snapshots. Before normal completion of your human-assigned task, MoA+ automatically runs an independent tool-backed Outcome Verifier that inspects the actual candidate answer and artifacts and runs required checks. Review gaps return to you for continued work before final delivery."
         : this.config.completionVerification === "risk-triggered"
-          ? `Independent verification is risk-triggered by failed workers, commands, file changes, Executor assignments or explicit ${moaToolNames.review} requests.`
+          ? "Independent verification is risk-triggered by failed workers, commands or file changes."
           : this.config.completionVerification === "on-demand"
             ? `Independent acceptance is available on demand through ${moaToolNames.review}. Request it when a separate check adds value for this task. Until then, no Builder or Verifier is created. The original human requirements and source snapshots remain authoritative. Once requested, meet the criteria and include the short natural completion promise; concrete review gaps return for rework. Completion clears the binding for the next task.`
             : "Automatic outcome verification is not enabled in this runtime.";

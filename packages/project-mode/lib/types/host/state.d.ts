@@ -1,6 +1,8 @@
 import { z } from "zod";
+import { type SessionEvent } from "@deepseek-ai/dsh-session";
 import { type ContentBlock, type UserMessage } from "@deepseek-ai/dsh-llm";
 import type { ProjectionDefinition } from "@deepseek-ai/dsh-session-projection";
+export declare function isExecutionEvent(event: SessionEvent): boolean;
 export declare const pathsSchema: z.ZodObject<{
     root: z.ZodString;
     context: z.ZodString;
@@ -88,6 +90,7 @@ export declare const completionSchema: z.ZodObject<{
     workerTurn: z.ZodNumber;
     turnEndSeq: z.ZodNumber;
     assignmentIds: z.ZodArray<z.ZodString>;
+    executed: z.ZodOptional<z.ZodBoolean>;
     outcome: z.ZodEnum<{
         error: "error";
         completed: "completed";
@@ -115,9 +118,9 @@ export declare const deliverySchema: z.ZodObject<{
     targetId: z.ZodOptional<z.ZodString>;
     message: z.ZodPipe<z.ZodUnknown, z.ZodTransform<UserMessage, unknown>>;
     state: z.ZodEnum<{
-        consumed: "consumed";
         pending: "pending";
         admitted: "admitted";
+        consumed: "consumed";
         suppressed: "suppressed";
     }>;
     attempts: z.ZodNumber;
@@ -152,8 +155,8 @@ export declare const outcomeSchema: z.ZodObject<{
     segmentStartSeq: z.ZodOptional<z.ZodNumber>;
     workerId: z.ZodString;
     status: z.ZodEnum<{
-        completed: "completed";
         deleted: "deleted";
+        completed: "completed";
         failed: "failed";
         stopped: "stopped";
         continued: "continued";
@@ -237,6 +240,7 @@ export declare const recordSchema: z.ZodObject<{
         workerTurn: z.ZodNumber;
         turnEndSeq: z.ZodNumber;
         assignmentIds: z.ZodArray<z.ZodString>;
+        executed: z.ZodOptional<z.ZodBoolean>;
         outcome: z.ZodEnum<{
             error: "error";
             completed: "completed";
@@ -257,9 +261,9 @@ export declare const recordSchema: z.ZodObject<{
         targetId: z.ZodOptional<z.ZodString>;
         message: z.ZodPipe<z.ZodUnknown, z.ZodTransform<UserMessage, unknown>>;
         state: z.ZodEnum<{
-            consumed: "consumed";
             pending: "pending";
             admitted: "admitted";
+            consumed: "consumed";
             suppressed: "suppressed";
         }>;
         attempts: z.ZodNumber;
@@ -294,8 +298,8 @@ export declare const recordSchema: z.ZodObject<{
         segmentStartSeq: z.ZodOptional<z.ZodNumber>;
         workerId: z.ZodString;
         status: z.ZodEnum<{
-            completed: "completed";
             deleted: "deleted";
+            completed: "completed";
             failed: "failed";
             stopped: "stopped";
             continued: "continued";
@@ -375,6 +379,7 @@ export declare const domainSpec: {
                 assignmentIds: string[];
                 outcome: "error" | "completed" | "aborted" | "max-tokens" | "refusal";
                 settledAt: number;
+                executed?: boolean | undefined;
                 lastAssistant?: {
                     messageId: string;
                     seq: number;
@@ -385,7 +390,7 @@ export declare const domainSpec: {
             deliveries: {
                 completionId: string;
                 message: UserMessage;
-                state: "consumed" | "pending" | "admitted" | "suppressed";
+                state: "pending" | "admitted" | "consumed" | "suppressed";
                 attempts: number;
                 targetId?: string | undefined;
                 lastError?: string | undefined;
@@ -413,7 +418,7 @@ export declare const domainSpec: {
                 coordinatorSessionId: string;
                 coordinatorTurn: number;
                 workerId: string;
-                status: "completed" | "deleted" | "failed" | "stopped" | "continued";
+                status: "deleted" | "completed" | "failed" | "stopped" | "continued";
                 completionIds: string[];
                 segmentStartSeq?: number | undefined;
                 lastResultMessageId?: string | undefined;
@@ -428,6 +433,7 @@ export declare const domainSpec: {
 };
 export declare const projectionSchema: z.ZodObject<{
     turn: z.ZodNumber;
+    executed: z.ZodBoolean;
     inheritedEventCount: z.ZodDefault<z.ZodNumber>;
     segmentStartSeq: z.ZodDefault<z.ZodNumber>;
     lastSeq: z.ZodDefault<z.ZodNumber>;
@@ -445,6 +451,7 @@ export declare const projectionSchema: z.ZodObject<{
     }, z.core.$strip>>;
     finished: z.ZodArray<z.ZodObject<{
         turn: z.ZodNumber;
+        executed: z.ZodBoolean;
         seq: z.ZodNumber;
         reason: z.ZodEnum<{
             error: "error";

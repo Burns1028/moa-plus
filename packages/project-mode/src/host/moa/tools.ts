@@ -13,34 +13,6 @@ const output = {
     { type: "text" as const, text: value },
   ],
 };
-export const fitText = defineTool({
-  name: moaToolNames.fitText,
-  description: "Compose a complete draft under a character limit in one pass. The core must stand alone. Optional additions are appended verbatim in order while they fit. Returns text and Unicode code point count.",
-  parameters: {
-    limit: { type: "integer", required: true },
-    core: { type: "string", required: true, description: "All essential facts in a short answer. Aim for half the limit." },
-    additions: { type: "array", items: { type: "string" }, description: "Optional complete sentences with separators, most useful first." },
-  },
-  output,
-  async execute(args) {
-    const { limit, core, additions } = z.object({
-      limit: z.number().int().positive(),
-      core: z.string().min(1),
-      additions: z.array(z.string()).default([]),
-    }).parse(args);
-    let text = core;
-    let length = Array.from(text).length;
-    if (length > limit)
-      return JSON.stringify({ fits: false, length, shortenCoreBy: length - limit });
-    for (const addition of additions) {
-      const size = Array.from(addition).length;
-      if (length + size > limit) break;
-      text += addition;
-      length += size;
-    }
-    return JSON.stringify({ fits: true, text, length });
-  },
-});
 const observationSchema = z
   .object({
     ids: z.array(z.string().min(1)).optional(),
