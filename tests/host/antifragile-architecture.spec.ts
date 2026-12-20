@@ -31,6 +31,7 @@ function call(name: string, args: object = {}, id = "call"): StreamChunk[] {
 }
 
 function registerStubTools(f: Awaited<ReturnType<typeof fixture>>, withExit = false) {
+  // Bash requires the native managed shell. Its preset runs in moa-completion.spec.ts.
   const names = [
     "pwsh",
     "edit",
@@ -70,7 +71,7 @@ describe("First-principles antifragile MoA+ architecture", () => {
     { name: "check", role: "Critic", task: "Check the outage claim." },
   ];
 
-  it.each(["inline", "offload", "required tests"])("hands evidence collection to the team and scopes independent review (%s)", async scenario => {
+  it.each(["inline", "offload", "required tests"])("keeps role tools stable from the first native request through review (%s)", async scenario => {
     const testsRequired = scenario === "required tests";
     const f = await fixture(undefined, { completionVerification: "risk-triggered", workerReportInlineMaxChars: 1200 });
     try {
@@ -104,19 +105,18 @@ describe("First-principles antifragile MoA+ architecture", () => {
         root.push(names);
         canRun.push(!!f.ctx.tools.get("pwsh", agent));
         if (nextTask) return response("OK");
-        // A command before dispatch triggers review, but does not require the
-        // reviewer to run commands when the checklist only calls for inspection.
-        if (root.length === 1) return call("pwsh");
-        if (root.length === 2) return call("moa_dispatch", { tasks: investigations });
-        if (root.length === 3) return call("moa_observe", { wait: "all", timeout_ms: 5000 });
-        if (root.length === 4 && scenario === "offload")
+        if (root.length === 1) return call("moa_dispatch", { tasks: investigations });
+        if (root.length === 2) return call("moa_observe", { wait: "all", timeout_ms: 5000 });
+        if (root.length === 3 && scenario === "offload")
           return call("moa_observe", { history_offset: 0, history_limit: 1, wait: "all", timeout_ms: 5000 }, "full-report");
-        if (root.length === (scenario === "offload" ? 5 : 4)) return call("moa_fit_text", { core: answer, limit: 6 });
+        if (root.length === (scenario === "offload" ? 4 : 3)) return call("moa_fit_text", { core: answer, limit: 6 });
+        if (root.length === (scenario === "offload" ? 5 : 4))
+          return call("moa_review", { criteria: "Verify the diagnosis", promise: answer });
         return response(answer);
       };
       agent.followup(user("Investigate and check the outage, then summarize."));
       await agent.whenIdle();
-      expect(root.length).toBeGreaterThanOrEqual(5);
+      expect(root.length).toBeGreaterThanOrEqual(4);
       if (scenario === "offload") {
         const events = agent.session.snapshotEvents();
         const previews = events.filter(e => e.type === "user/message" && e.data.source.kind === "project-mode-result");
@@ -125,14 +125,6 @@ describe("First-principles antifragile MoA+ architecture", () => {
         const full = events.find(e => e.type === "tool/result" && e.data.message.toolCallId === "full-report");
         expect(JSON.stringify(full)).toContain(report);
       }
-      expect(root[0]).toEqual(expect.arrayContaining(["read", "pwsh"]));
-      for (const names of root.slice(2)) {
-        expect(names).toEqual(expect.arrayContaining(["moa_dispatch", "moa_observe", "moa_message", "moa_fit_text"]));
-        expect(names).not.toContain("moa_take_over");
-        for (const tool of ["bash", "pwsh", "read", "glob", "grep", "web_fetch", "web_search", "read_image", "edit", "write"])
-          expect(names).not.toContain(tool);
-      }
-      expect(canRun.slice(2)).not.toContain(true);
       expect(workers).toHaveLength(2);
       for (const names of workers) {
         expect(names).toEqual(expect.arrayContaining(["read", "glob", "grep"]));
@@ -140,62 +132,54 @@ describe("First-principles antifragile MoA+ architecture", () => {
         expect(names).not.toContain("bash");
       }
       expect(review).toHaveLength(testsRequired ? 5 : 4);
-      for (const names of review) {
-        expect(names).toEqual(expect.arrayContaining(["moa_read_delivery", "read", "grep"]));
-        expect(names.includes("pwsh")).toBe(testsRequired);
-        expect(names).not.toContain("bash");
-      }
+      expect(review[0]).toEqual(expect.arrayContaining(["moa_read_delivery", "read", "grep"]));
+      expect(review[0]!.includes("pwsh")).toBe(testsRequired);
+      for (const names of review) expect(names).toEqual(review[0]);
       expect((await f.ctx.projectMode.snapshot(agent.id))?.verification?.phase).toBe("passed");
-      expect(f.ctx.tools.get("pwsh", agent)).toBeDefined();
+      expect(f.ctx.tools.get("pwsh", agent)).toBeUndefined();
+      const beforeFollowup = root.length;
       nextTask = true;
       agent.followup(user("New task"));
       await agent.whenIdle();
-      expect(root.at(-1)).toEqual(expect.arrayContaining(["read", "pwsh"]));
+      expect(root.length).toBeGreaterThan(beforeFollowup);
+      expect(root[0]).toEqual(expect.arrayContaining(["glob", "moa_dispatch", "moa_observe", "moa_message", "moa_fit_text"]));
+      for (const tool of ["bash", "pwsh", "read", "grep", "web_fetch", "web_search", "read_image", "edit", "write"])
+        expect(root[0]).not.toContain(tool);
+      for (const names of root) expect(names).toEqual(root[0]);
+      expect(canRun).not.toContain(true);
     } finally { await f.dispose(); }
   });
 
-  it.each(["steer", "executor", "single", "empty", "implementation", "ongoing edit"])("keeps native tools available for %s", async scenario => {
-    const f = await fixture();
+  it("retains direct execution across delegation and steering when explicitly enabled", async () => {
+    const f = await fixture(undefined, { thinCoordinator: false });
     try {
       registerStubTools(f);
       const { agent } = await f.ctx.agents.create({
-        sessionId: SessionId("scope-" + scenario), meta: { cwd: f.root },
+        sessionId: SessionId("direct-execution"), meta: { cwd: f.root },
         agentOptions: { provider: "test", model: "test" },
       });
       await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
       const root: string[][] = [];
       f.adapter.handler = req => {
-        if (req.sessionId !== agent.id) {
-          if (scenario === "empty") return response("");
-          return response("done");
-        }
+        if (req.sessionId !== agent.id) return response("Checked.");
         root.push((req.tools ?? []).map(t => t.name));
-        if (scenario === "ongoing edit" && root.length === 1) return call("edit");
-        const step = root.length - Number(scenario === "ongoing edit");
-        if (step === 1) {
-          const tasks = scenario === "single" ? investigations.slice(0, 1)
-            : scenario === "executor" ? [investigations[0], { name: "write", role: "Executor", task: "Apply the fix." }]
-            : investigations;
-          return call("moa_dispatch", { tasks });
-        }
-        if (step === 2) {
-          if (scenario === "steer") agent.steer(user("Now run the tests."));
-          if (scenario === "implementation")
-            return call("moa_dispatch", { tasks: [{ name: "fix", role: "Executor", task: "Apply the change." }] }, "execute");
+        if (root.length === 1) return call("moa_dispatch", { tasks: investigations });
+        if (root.length === 2) {
+          agent.steer(user("Now run the tests."));
           return call("moa_observe", { wait: "all", timeout_ms: 5000 });
         }
-        if (step === 3 && scenario === "implementation") return call("read");
+        if (root.length === 3) return call("pwsh", {}, "run-tests");
         return response("Done.");
       };
       agent.followup(user("Check this."));
       await agent.whenIdle();
-      expect(root.length).toBeGreaterThanOrEqual(3);
-      if (scenario === "steer" || scenario === "implementation") {
-        expect(root[1]).not.toContain("pwsh");
-        expect(root[2]).toContain("pwsh");
-        expect(agent.session.snapshotEvents().filter(e => e.type === "turn/start")).toHaveLength(1);
-      }
-      expect(root.at(-1)).toEqual(expect.arrayContaining(["read", "pwsh", "edit"]));
+      expect(root.length).toBeGreaterThanOrEqual(4);
+      expect(root[0]).toEqual(expect.arrayContaining(["moa_dispatch", "read", "pwsh", "edit"]));
+      for (const names of root) expect(names).toEqual(root[0]);
+      const events = agent.session.snapshotEvents();
+      expect(events.filter(e => e.type === "turn/start")).toHaveLength(1);
+      expect(events.find(e => e.type === "tool/result" && e.data.message.toolCallId === "run-tests"))
+        .toMatchObject({ data: { message: { isError: false, content: [{ type: "text", text: "ok:pwsh" }] } } });
     } finally { await f.dispose(); }
   });
 
@@ -232,24 +216,23 @@ describe("First-principles antifragile MoA+ architecture", () => {
       agent.followup(user("Hello"));
       await agent.whenIdle();
 
-      // Coordinator MUST NOT hold heavy execution / high-entropy tools
       for (const forbidden of [
         "pwsh",
         "bash",
         "edit",
         "write",
+        "read",
+        "grep",
         "read_image",
         "web_search",
         "web_fetch",
       ]) {
         expect(coordTools).not.toContain(forbidden);
       }
-      // Coordinator MUST retain lightweight read/glob + MoA orchestration + moa_notes + ask_user_question
       expect(coordTools).toEqual(
         expect.arrayContaining([
-          "read",
-          "glob",
           "ask_user_question",
+          "glob",
           "moa_dispatch",
           "moa_branch",
           "moa_message",
@@ -269,7 +252,6 @@ describe("First-principles antifragile MoA+ architecture", () => {
             name: "inv",
             task: "Investigate root cause",
             role: "Investigator",
-            diagnostic_shell: true,
             evidence_required: "Exact file paths",
             constraints: "Do not mutate files",
           },
@@ -283,7 +265,6 @@ describe("First-principles antifragile MoA+ architecture", () => {
             name: "cri",
             task: "Blind verify deliverable",
             role: "Critic",
-            diagnostic_shell: true,
           },
         ],
         "role-capability-check",
@@ -299,20 +280,12 @@ describe("First-principles antifragile MoA+ architecture", () => {
       executorTools = seenWorkers.get(receipts[1]!.workerId) ?? [];
       criticTools = seenWorkers.get(receipts[2]!.workerId) ?? [];
 
-      // Investigator & Critic get diagnostic shell/read/inspect tools, NEVER write/edit/moa_notes
-      expect(investigatorTools).toEqual(
-        expect.arrayContaining(["read", "grep", "glob", "pwsh", "web_search", "read_image"]),
-      );
-      expect(investigatorTools).not.toContain("write");
-      expect(investigatorTools).not.toContain("edit");
-      expect(investigatorTools).not.toContain("moa_notes");
-
-      expect(criticTools).toEqual(
-        expect.arrayContaining(["read", "grep", "glob", "pwsh", "read_image"]),
-      );
-      expect(criticTools).not.toContain("write");
-      expect(criticTools).not.toContain("edit");
-      expect(criticTools).not.toContain("moa_notes");
+      expect(investigatorTools).toContain("web_search");
+      for (const tools of [investigatorTools, criticTools]) {
+        expect(tools).toEqual(expect.arrayContaining(["read", "grep", "glob", "read_image"]));
+        for (const tool of ["pwsh", "bash", "write", "edit", "moa_notes"])
+          expect(tools).not.toContain(tool);
+      }
 
       // Executor retains full native execution tools, never moa_notes
       expect(executorTools).toEqual(
@@ -624,7 +597,7 @@ describe("First-principles antifragile MoA+ architecture", () => {
   it.each(["read", "glob", "write", "edit", "pwsh"])(
     "accounts for direct %s without relying on workspace change events",
     async (name) => {
-      const f = await fixture(undefined, { completionVerification: "risk-triggered" });
+      const f = await fixture(undefined, { completionVerification: "risk-triggered", thinCoordinator: false });
       try {
         registerStubTools(f);
         const { agent } = await f.ctx.agents.create({
@@ -670,7 +643,7 @@ describe("First-principles antifragile MoA+ architecture", () => {
     },
   );
 
-  it("triggers blind verification on Executor/multi-worker risk while staying 0-overhead for direct chat and single clean read-only lookups", async () => {
+  it.each([1, 2])("skips automatic review for %i successful read-only assignments and checks a later Executor", async count => {
     const f = await fixture(undefined, {
       completionVerification: "risk-triggered",
     });
@@ -713,24 +686,19 @@ describe("First-principles antifragile MoA+ architecture", () => {
         if (coordStep === 1) return response("收到。");
         if (coordStep === 2) {
           return call("moa_dispatch", {
-            tasks: [
-              {
-                name: "single-scout",
-                task: "Quick read-only check",
-                role: "Investigator",
-              },
-            ],
+            tasks: investigations.slice(0, count),
           });
         }
         if (coordStep === 3) {
           return call("moa_observe", { wait: "all", timeout_ms: 5000 });
         }
         if (coordStep === 4) {
-          return response("Single read-only lookup result: file X has line Y.");
+          return response("Read-only result: file X has line Y.");
         }
         if (coordStep === 5) {
           return call("moa_dispatch", {
             tasks: [
+              { name: "check-input", task: "Confirm the input", role: "Critic" },
               {
                 name: "builder-exec",
                 task: "Implement real change",
@@ -751,7 +719,7 @@ describe("First-principles antifragile MoA+ architecture", () => {
       expect(builders).toBe(0);
       expect(verifiers).toBe(0);
 
-      // Turn 2: single clean read-only Investigator lookup -> ZERO helpers (fast path!)
+      // Successful read-only work can close without helpers.
       agent.followup(user("帮我看一下文件 X 的第 Y 行"));
       await agent.whenIdle();
       expect(builders).toBe(0);

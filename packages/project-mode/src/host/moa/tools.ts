@@ -4,7 +4,6 @@ import { SessionId } from "@deepseek-ai/dsh-session";
 import { z } from "zod";
 import type { MoAAgents } from "./agents.ts";
 import type { HostAccess } from "../host-access.ts";
-import type { CompletionVerificationMode } from "../config.ts";
 import { toolOperationId } from "../native.ts";
 import { peerMessageSchema, type MoAMessageBroker } from "./messages.ts";
 
@@ -173,7 +172,6 @@ const assignmentSchema = z.object({
         name: z.string().min(1),
         task: z.string().min(1),
         role: z.enum(acceptedRoleEnum),
-        diagnostic_shell: z.boolean().optional(),
         workspace: z.enum(["auto", "shared", "isolated"]).optional(),
         reportTo: z.string().min(1).optional(),
         nested: z.boolean().optional(),
@@ -187,18 +185,11 @@ const assignmentSchema = z.object({
     .max(20),
 });
 const roleDescription =
-  "Investigator diagnoses. Critic checks disputed claims. Researcher searches web and files. Executor runs commands, edits and tests.";
-const diagnosticShell = {
-  type: "boolean" as const,
-  description: "Enable shell for an Investigator or Critic when diagnosis requires a command.",
-};
-export function createWorkDispatcher(agents: MoAAgents, verification: CompletionVerificationMode) {
-  const review = verification === true || verification === "risk-triggered"
-    ? " The Host independently verifies Executor deliverables before final delivery. Assign extra reviewers only a distinct unresolved question."
-    : "";
+  "Investigator traces causes in source material. Critic checks a specific claim against evidence. Researcher searches web and files. Executor runs commands, edits and tests.";
+export function createWorkDispatcher(agents: MoAAgents) {
   return defineTool({
     name: moaToolNames.dispatch,
-    description: "Start specialists in parallel with tasks. Pair Investigator and Critic for independent diagnosis and validation. Use owner only for a single self-contained assignment. Choose exactly one form." + review,
+    description: "Start specialists in parallel with tasks, or forward a standalone request to one Executor with owner.",
     parameters: {
       tasks: {
         type: "array",
@@ -214,7 +205,6 @@ export function createWorkDispatcher(agents: MoAAgents, verification: Completion
               enum: [...publicRoleEnum],
               description: roleDescription,
             },
-            diagnostic_shell: diagnosticShell,
             workspace: {
               type: "string",
               enum: ["auto", "shared", "isolated"],
@@ -296,7 +286,6 @@ export function createContextBrancher(agents: MoAAgents) {
         enum: [...publicRoleEnum],
         description: roleDescription,
       },
-      diagnostic_shell: diagnosticShell,
       workspace: { type: "string", enum: ["auto", "shared", "isolated"] },
       evidence_required: { type: "string" },
       constraints: { type: "string" },

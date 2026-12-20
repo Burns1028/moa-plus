@@ -2,7 +2,6 @@ import { bindAgentEvents } from "./agent-events.ts";
 import { judgeInterrupt } from "./moa/judge.ts";
 import { bindBackground } from "./moa/background.ts";
 import { bindDeliveryReview } from "./moa/completion.ts";
-import { bindSynthesis } from "./moa/synthesis.ts";
 import { MoAAgents, type AgentDescriptor } from "./moa/agents.ts";
 import {
   createWorkDispatcher,
@@ -16,7 +15,7 @@ import {
   fitText,
   createPeerMessenger,
 } from "./moa/tools.ts";
-import { applyRoleRestrictions, shellTools } from "./moa/roles.ts";
+import { applyRoleRestrictions } from "./moa/roles.ts";
 import { bindWorkerMemoryPolicy, type WorkerMemoryPolicyBinding } from "./moa/worker-memory-policy.ts";
 import { withManagedAgent } from "./moa/residency.ts";
 import { followWorkerParent } from "./worker-parent-retention.ts";
@@ -57,7 +56,7 @@ import { defineTool } from "@deepseek-ai/dsh-tools";
 import { moaToolNames } from "../shared/tool-names.ts";
 import { randomUUID } from "node:crypto";
 import { Config } from "./config.ts";
-import { coordinatorPrompt, teamGuidance } from "./prompts/coordinator.ts";
+import { coordinatorPrompt } from "./prompts/coordinator.ts";
 import { workerPrompt } from "./prompts/worker.ts";
 import { contextIndexPath } from "./project-memory.ts";
 import { readWorkerActivity, workerInputContext } from "./worker-activity.ts";
@@ -235,7 +234,7 @@ export default class ProjectMode extends TypertRemoteService {
     this.workers = new WorkerOperations(this.access);
     this.moa = new MoAAgents(this.access, this.workers);
     this.moaTools = [
-      createWorkDispatcher(this.moa, this.config.completionVerification),
+      createWorkDispatcher(this.moa),
       createContextBrancher(this.moa),
       createTeamObserver(this.moa),
       createWorkStopper(this.moa),
@@ -263,7 +262,6 @@ export default class ProjectMode extends TypertRemoteService {
       recover: (id) => this.recover(id),
     });
     await registerProjection(this.ctx);
-    const synthesis = bindSynthesis(this.access);
     // Tool guidance uses named sections. Preserve other providers' text and
     // native complete-prompt ownership; never rewrite arbitrary prompt strings.
     const hiddenToolSections = new Set(
@@ -272,7 +270,6 @@ export default class ProjectMode extends TypertRemoteService {
     const heavyToolSections = new Set(
       this.config.coordinatorHeavyTools.map((name) => `tool:${name}`),
     );
-    const shellSections = new Set(shellTools.map(name => `tool:${name}`));
     this.ctx.on(
       "system-prompt/assemble",
       async (_assembly, { agent }, next) => {
@@ -282,14 +279,11 @@ export default class ProjectMode extends TypertRemoteService {
         const hideHeavy =
           this.config.thinCoordinator &&
           this.record(agent.id)?.project.mode === "enabled";
-        const hideShell = this.moa.descriptor(agent.id)?.diagnosticShell === false;
         return {
           ...prompt,
           sections: prompt.sections.filter(
             (s) =>
               !hiddenToolSections.has(s.name) &&
-              !synthesis.hides(agent, s.name) &&
-              !(hideShell && shellSections.has(s.name)) &&
               !(hideHeavy && heavyToolSections.has(s.name)),
           ),
         };
@@ -418,7 +412,7 @@ export default class ProjectMode extends TypertRemoteService {
       this.memoryBindings.delete(agent);
       return undefined;
     });
-    if (this.config.completionVerification !== false) this.completionAttach = bindDeliveryReview(this.access, synthesis.active);
+    if (this.config.completionVerification !== false) this.completionAttach = bindDeliveryReview(this.access);
     this.ctx.effect(
       () => async () => {
         this.available = false;
@@ -643,7 +637,6 @@ export default class ProjectMode extends TypertRemoteService {
       ? [
           ...new Set([
             ...this.config.coordinatorHiddenTools,
-            ...(descriptor?.diagnosticShell === false ? shellTools : []),
             ...(enabled && this.config.thinCoordinator
               ? this.config.coordinatorHeavyTools
               : []),
@@ -717,7 +710,7 @@ export default class ProjectMode extends TypertRemoteService {
       const completion = this.config.completionVerification === true
         ? "MoA+ prepares the project's host-managed rubrics.md from human requirements and explicitly referenced specification snapshots. Before normal completion of your human-assigned task, MoA+ automatically runs an independent tool-backed Outcome Verifier that inspects the actual candidate answer and artifacts and runs required checks. Review gaps return to you for continued work before final delivery."
         : this.config.completionVerification === "risk-triggered"
-          ? `Independent verification is risk-triggered. The Host checks the final answer and artifacts against original sources after multiple assignments, failed workers, commands, file changes, Executor assignments or explicit ${moaToolNames.review} requests. As coordinator, resolve specific gaps and leave the independent source check to the Host.`
+          ? `Independent verification is risk-triggered by failed workers, commands, file changes, Executor assignments or explicit ${moaToolNames.review} requests.`
           : this.config.completionVerification === "on-demand"
             ? `Independent acceptance is available on demand through ${moaToolNames.review}. Request it when a separate check adds value for this task. Until then, no Builder or Verifier is created. The original human requirements and source snapshots remain authoritative. Once requested, meet the criteria and include the short natural completion promise; concrete review gaps return for rework. Completion clears the binding for the next task.`
             : "Automatic outcome verification is not enabled in this runtime.";
@@ -835,7 +828,7 @@ export default class ProjectMode extends TypertRemoteService {
       signal.throwIfAborted();
       this.workerInputSnapshots.set(
         agent.id,
-        `${teamGuidance}\nWorker state sampled for this user input (null means unavailable).\n${JSON.stringify({ sampledAt: Date.now(), inputMessageIds, workers: workers?.map(workerInputContext) ?? null })}`,
+        `Worker state sampled for this user input (null means unavailable).\n${JSON.stringify({ sampledAt: Date.now(), inputMessageIds, workers: workers?.map(workerInputContext) ?? null })}`,
       );
     } finally {
       this.listeners.delete(wake);

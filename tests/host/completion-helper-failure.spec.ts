@@ -103,7 +103,7 @@ it("ends review and releases native helper resources when required execution can
 });
 
 it("continues optional shell failures with native file evidence, scopes each unavailable tool and restores it after review", async () => {
-  const f = await fixture(undefined, { completionVerification: true });
+  const f = await fixture(undefined, { completionVerification: true, thinCoordinator: false });
   try {
     await f.ctx.plugin(await import("@deepseek-ai/dsh-tool-fs"), { write: false, edit: false });
     await writeFile(join(f.root, "artifact.txt"), "ACTUAL FILE EVIDENCE");
@@ -161,7 +161,7 @@ it("continues optional shell failures with native file evidence, scopes each una
 });
 
 it.each(["runtime blocked", "malformed verdict", "uninspected Pass", "Partial", "Block"])("distinguishes optional-shell runtime failure from deliverable rework: %s", async outcome => {
-  const f = await fixture(undefined, { completionVerification: true });
+  const f = await fixture(undefined, { completionVerification: true, thinCoordinator: false });
   try {
     f.ctx.tools.register(defineTool({
       name: "pwsh", description: "Native shell capability boundary", parameters: {},
@@ -305,7 +305,7 @@ it.each(["stop", "new human input"])("preserves %s at an unsupported-tool helper
 });
 
 it.each(["stop", "new human input"])("preserves %s at an optional-shell capability result boundary", async action => {
-  const f = await fixture(undefined, { completionVerification: true });
+  const f = await fixture(undefined, { completionVerification: true, thinCoordinator: false });
   try {
     let failedVerifier: Agent | undefined, acted = false;
     f.ctx.tools.register(defineTool({

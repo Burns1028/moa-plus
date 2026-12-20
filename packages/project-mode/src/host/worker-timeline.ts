@@ -12,7 +12,7 @@ import { messageContent } from "./message-content.ts";
 import { contextIndexPath } from "./project-memory.ts";
 import {
   identityMessage,
-  workerReportingInstructions,
+  legacyReportingInstructions,
 } from "./prompts/identity.ts";
 import type { RecordState, Worker } from "./state.ts";
 
@@ -47,20 +47,21 @@ function birthIdentity(record: RecordState, worker: Worker) {
   )
     return undefined;
   const paths = record.project.paths;
-  return {
-    messageId: assignment.messageId,
-    prefix: `${identityMessage({
-      id: worker.id,
-      workdir: workspace.directory,
-      isolated: workspace.mode === "isolated",
-      reportTo: descriptor.reportTo,
-      reportingInstructions: workerReportingInstructions(
-        contextIndexPath(paths),
-        paths.notes,
-        paths.archived,
-      ),
-    })}\n\n`,
+  const identity = {
+    id: worker.id,
+    workdir: workspace.directory,
+    isolated: workspace.mode === "isolated",
+    reportTo: descriptor.reportTo,
   };
+  const reportingInstructions = legacyReportingInstructions(
+    contextIndexPath(paths),
+    paths.notes,
+    paths.archived,
+  );
+  const prefixes = [`${identityMessage({ ...identity, reportingInstructions })}\n\n`];
+  if (typeof descriptor.role === "string")
+    prefixes.push(`${identityMessage({ ...identity, role: descriptor.role })}\n\n`);
+  return { messageId: assignment.messageId, prefixes };
 }
 
 /** Project only exactly verified wrappers; durable dialogue text stays intact. */
@@ -78,9 +79,9 @@ function displayText(
     (source.kind === "user" || source.kind === "project-mode-assignment") &&
     birth?.messageId === message.id
   )
-    prefix = birth.prefix;
+    prefix = birth.prefixes.find((value) => first.text.startsWith(value)) ?? "";
   else return undefined;
-  if (!first.text.startsWith(prefix)) return undefined;
+  if (!prefix || !first.text.startsWith(prefix)) return undefined;
   return [
     first.text.slice(prefix.length),
     ...message.content

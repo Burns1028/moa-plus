@@ -2,20 +2,24 @@ import { isAbsolute } from "node:path";
 
 export interface MoAIdentity {
   id: string;
+  /** Older assignment messages predate the role field. */
+  role?: string;
   workdir: string;
   isolated: boolean;
   reportTo: string;
-  reportingInstructions: string;
+  reportingInstructions?: string;
 }
 
 /** Identity is dialogue content; it never personalizes the system prompt. */
 export function identityMessage(identity: MoAIdentity): string {
   if (!isAbsolute(identity.workdir))
     throw new Error("project-mode/workdir-not-absolute");
-  return `Agent ID: ${identity.id}\nWorkdir: ${identity.workdir} (${identity.isolated ? "Isolated" : "Shared"})\nReport to: ${identity.reportTo}\nReporting instructions: ${identity.reportingInstructions}`;
+  const role = identity.role ? `Role: ${identity.role}\n` : "";
+  return `Agent ID: ${identity.id}\n${role}Workdir: ${identity.workdir} (${identity.isolated ? "Isolated" : "Shared"})\nReport to: ${identity.reportTo}\nReporting instructions: ${identity.reportingInstructions ?? "Report the finding and its evidence."}`;
 }
 
-export function workerReportingInstructions(
+/** Match the exact prefix of assignments saved before role-aware identities. */
+export function legacyReportingInstructions(
   contextIndex: string,
   notes: string,
   archived: string,

@@ -80,7 +80,7 @@ it.skipIf(!hasBash).each([
   { mode: "native", thin: true },
   { mode: "ptc", thin: true },
 ])("inherits preset execution tools for the Verifier while limiting the Builder to rubric submission (parent=$mode, thin=$thin)", async ({ mode, thin }) => {
-  const f = await fixture(undefined, { completionVerification: true, ...(thin ? { thinCoordinator: true } : {}) });
+  const f = await fixture(undefined, { completionVerification: true, thinCoordinator: thin });
   try {
     await f.ctx.plugin((await import("@deepseek-ai/dsh-subprocess-local")).default);
     await f.ctx.plugin((await import("@deepseek-ai/dsh-sandbox-local")).default);

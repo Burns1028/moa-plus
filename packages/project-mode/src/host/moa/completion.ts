@@ -12,7 +12,6 @@ import type { AgentDescriptor } from "./agents.ts";
 import { waitForTurn, presentNativeTools } from "../native.ts";
 import { buildDeliveryReviewInstructions, buildChecklistInstructions } from "../prompts/completion.ts";
 import { bindWorkerMemoryPolicy, type WorkerMemoryPolicyBinding } from "./worker-memory-policy.ts";
-import { shellTools } from "./roles.ts";
 
 declare module "@deepseek-ai/dsh-llm" {
   interface MessageSourceMap {
@@ -30,6 +29,7 @@ const sourceVersionSchema = z.object({ path: z.string(), requirement: z.number()
 const inputSchema = z.object({ taskId: z.string(), turn: z.number(), startTurn: z.number().optional(), finished: z.boolean().default(false), requirements: z.array(z.string()), sources: z.record(z.string(), z.string().nullable()), sourceVersions: z.array(sourceVersionSchema).default([]), attachments: z.array(z.custom<ContentBlock>()).default([]), answeredQuestionIds: z.array(z.string()).default([]) });
 const boundSchema = criteriaSchema.extend({ taskId: z.string(), turn: z.number() });
 type Input = z.infer<typeof inputSchema>;
+const shellTools = ["pwsh", "bash"];
 const EXECUTION_TOOLS = new Set([...shellTools, "edit", "write"]);
 const EXECUTION_WORKER_ROLES = new Set<string>(["Executor", "General-purpose"]);
 
@@ -52,12 +52,7 @@ function assignmentReceipts(record: RecordState, startTurn: number): string {
   return `\n\nHost assignment receipts for this task. Equal dispatch numbers identify one batch. Use these for delegation checks and keep session transcripts private. Verify deliverables independently.\n${JSON.stringify(receipts)}`;
 }
 
-/**
- * First-principles risk gate: activate automatic blind verification only when
- * real risk or synthesis complexity exists (state mutation, execution worker,
- * multi-worker synthesis, or worker failure/retry recovery), never on a simple
- * zero-tool reply or a single clean read-only lookup.
- */
+/** Review execution and failed assignments in the current human task. */
 function hasTaskRiskActivity(
   agent: Agent,
   record: RecordState | undefined,
@@ -76,22 +71,17 @@ function hasTaskRiskActivity(
     }
   }
   if (!record) return false;
-  const taskAssignments = record.assignments.filter(
-    (a) => a.coordinatorTurn >= startTurn,
-  );
-  // Multiple Workers and follow-ups on the same Worker both require review.
-  if (taskAssignments.length >= 2) return true;
-  const [assignment] = taskAssignments;
-  if (!assignment) return false;
-  const desc = record.operations[`moa:agent:${assignment.workerId}`] as
-    | { role?: string }
-    | undefined;
-  if (desc?.role && EXECUTION_WORKER_ROLES.has(desc.role)) return true;
-  // Persistent Workers also have completions from earlier human tasks.
-  return record.completions.some(
-    (c) => c.workerId === assignment.workerId && c.outcome !== "completed" &&
-      c.assignmentIds.includes(assignment.id),
-  );
+  return record.assignments.some((assignment) => {
+    if (assignment.coordinatorTurn < startTurn) return false;
+    const desc = record.operations[`moa:agent:${assignment.workerId}`] as
+      | { role?: string }
+      | undefined;
+    if (desc?.role && EXECUTION_WORKER_ROLES.has(desc.role)) return true;
+    return record.completions.some(
+      (c) => c.workerId === assignment.workerId && c.outcome !== "completed" &&
+        c.assignmentIds.includes(assignment.id),
+    );
+  });
 }
 /** Explicit file references; a declared delivery path is not an input specification. */
 function referencedInputPaths(body: string): string[] {
@@ -263,7 +253,7 @@ function hasNativeModelSelection(agent: Agent): agent is Agent & { model: {
 }
 
 /** Bind to native pre-step and candidate-end events after the existing turn guard. */
-export function bindDeliveryReview(host: HostAccess, synthesizing: (agent: Agent) => boolean): (agent: Agent) => void {
+export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
   host.ctx.systemPrompt.context({
     name: "project-mode:task", order: 655, required: true, interpolate: false,
     text: ({ agent }) => {
@@ -552,13 +542,17 @@ export function bindDeliveryReview(host: HostAccess, synthesizing: (agent: Agent
     let verifierMemoryPolicy: WorkerMemoryPolicyBinding | undefined;
     try {
       verifier = await make("verifier");
-      verifierMemoryPolicy = bindWorkerMemoryPolicy(host.ctx, verifier.agent, record.project.paths);
+      const reviewer = verifier.agent;
+      verifierMemoryPolicy = bindWorkerMemoryPolicy(host.ctx, reviewer, record.project.paths);
       builder.agent.followup(createUserMessage({ source: { kind: "user" }, content: [{ type: "text", text: buildChecklistInstructions(serializeOriginalInputs(input)) }, ...input.attachments] }));
       const build = builder.agent.whenIdle().then(async () => {
         assertReviewAgentHealthy(builder.agent, "Rubric Builder");
         if (!submitted) throw new Error(`Rubric Builder ended without a validated ${tools.publishChecklist} call`);
         rubric = `# MoA acceptance rubric\n\nTask: ${input.taskId}\nGeneration: ${generation}\n\n${submitted.rubric}`;
         await publish(signal);
+        // This verifier belongs to one checklist. Set its role before its first request.
+        if (host.config.thinCoordinator && !submitted.tests_required)
+          reviewer.ctx.tools.suppress({ deny: shellTools });
         return submitted.tests_required;
       });
       void build.catch(() => {});
@@ -774,10 +768,6 @@ export function bindDeliveryReview(host: HostAccess, synthesizing: (agent: Agent
         updatedAt: Date.now(),
       });
       const offset = pair.verifier.agent.session.snapshotEvents().length;
-      // The checklist already carries the frozen answer's exact length. Keep
-      // independent source inspection, and full execution for required tests.
-      if (!testsRequired && synthesizing(agent))
-        capabilitySuppressions.push(pair.verifier.agent.ctx.tools.suppress({ deny: shellTools }));
       const shellKind = (name: string) => shellTools.includes(name.toLowerCase());
       const successfulShell = new Set<number>();
       let capabilityFailure: ReviewAgentFailure | undefined;

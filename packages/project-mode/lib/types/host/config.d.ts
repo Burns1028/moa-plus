@@ -7,9 +7,9 @@ export interface Config {
     slowToolBackgroundAfterSeconds: number;
     completionVerification: CompletionVerificationMode;
     dataDirectory: string;
-    /** Keep Coordinator cognitively thin by suppressing heavy execution/noisy tools. */
+    /** Assign inspection and execution to specialists for the whole MoA conversation. */
     thinCoordinator: boolean;
-    /** Heavy execution and high-entropy inspection tools reserved for Workers when thinCoordinator is true. */
+    /** Native tools reserved for Workers when thinCoordinator is true. */
     coordinatorHeavyTools: string[];
     /** Isolate per-session notes.md / archived.md / reports under .moa/sessions/<projectId> while sharing context/. */
     sessionScopedMemory: boolean;

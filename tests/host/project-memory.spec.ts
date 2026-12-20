@@ -68,10 +68,10 @@ it("bootstraps an index for new projects and legacy context before either role's
         .map((block) => block.text)
         .join("\n");
       expect(prompt).toContain(JSON.stringify(index));
-      expect(prompt).toContain("Read");
+      expect(request.tools?.map(tool => tool.name)).toContain("moa_context");
       expect(prompt).not.toContain("DEFERRED_CONTEXT_BODY");
       if (request.sessionId !== agent.id) {
-        expect(prompt).toContain("shared index");
+        expect(prompt).toContain("context/index.md");
         expect(
           request.messages.some(
             (message) => message.source.kind === "moa-notes",

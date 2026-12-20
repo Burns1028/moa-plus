@@ -1,4 +1,2 @@
-/** Interpret the roster at the start of a human assignment, including follow-ups. */
-export declare const teamGuidance: string;
-/** Identities and live state stay in native dialogue. */
+/** The roster contributes live facts. The coordinator's role stays the same. */
 export declare const coordinatorPrompt: string;

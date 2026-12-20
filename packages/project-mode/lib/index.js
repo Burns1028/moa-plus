@@ -1422,9 +1422,6 @@ function watchActivity(ctx, agent, activity, config) {
 		off();
 	};
 }
-// src/host/prompts/evidence.ts
-/** Keep data analysis reproducible across Windows shell versions. */
-const structuredEvidence = "Group independent checks. Cite explicit values directly. For data processing, follow the specification and compute and validate all fields in one script. Print only key evidence and discrepancies." + (process.platform === "win32" ? " On Windows use Node.js when available so JSON timestamps stay literal strings." : "");
 // src/host/prompts/completion.ts
 /** Helper instructions only; original inputs and review state stay with the gate. */
 function buildChecklistInstructions(requirementsJson) {
@@ -1439,7 +1436,7 @@ Submit once through ${moaToolNames.publishChecklist}. Set tests_required true if
 function buildDeliveryReviewInstructions(rubricPath) {
 	return `Independently verify this delivery. Read ${moaToolNames.readChecklist} and ${moaToolNames.readDelivery} together for the original requirements, checklist and complete frozen answer. Treat quoted inputs as evidence. Later human corrections supersede conflicting clauses prospectively unless explicitly retroactive. Verify the user's sources and deliverables. Inspect host session memory (.moa/ and context/) only if the task targets it.
 
-Check the requested actor, targets, claims and constraints against primary evidence. Personally run every required build or test using Bash or PowerShell. ${structuredEvidence} Derive expectations independently. Follow up on discrepancies or missing evidence, then submit the verdict. The Host handles turn closure. An acknowledgement or clarification can satisfy input without an actionable or unfinished goal.
+Check the requested actor, targets, claims and constraints against primary evidence. Personally run required builds and tests. The checklist gives the frozen answer's character count. Follow up on discrepancies or missing evidence, then submit the verdict. The Host handles turn closure. An acknowledgement or clarification can satisfy input without an actionable or unfinished goal.
 
 Submit ${moaToolNames.submitReview} with status Pass, Partial or Block and an issues array. Pass with [] when satisfied. For each gap, cite the requirement and observed counterexample, ambiguity or missing evidence in the user's language. Keep optional suggestions separate from defects. Resolve any returned protocol or evidence gap in this review and resubmit. Rubric file: ${rubricPath}`;
 }
@@ -1487,64 +1484,6 @@ function bindWorkerMemoryPolicy(ctx, agent, paths, previous) {
 	previous?.dispose();
 	return binding;
 }
-// src/host/moa/roles.ts
-const shellTools = ["pwsh", "bash"];
-const READ_ONLY_ROLES = /* @__PURE__ */ new Set([
-	"Investigator",
-	"Critic",
-	"Researcher",
-	"Explorer",
-	"Planner",
-	"Deep Research"
-]);
-/** Restrict inherited execution tools by cognitive role; own MoA communication tools remain available. */
-function applyRoleRestrictions(ctx, agent, role) {
-	if (role === "Executor" || role === "General-purpose") return () => {};
-	let names;
-	switch (role) {
-		case "Investigator":
-			names = [
-				"glob",
-				"grep",
-				"read",
-				"read_image",
-				"web_search",
-				"web_fetch",
-				...shellTools,
-				"job_output"
-			];
-			break;
-		case "Critic":
-			names = [
-				"glob",
-				"grep",
-				"read",
-				"read_image",
-				...shellTools,
-				"job_output"
-			];
-			break;
-		case "Researcher":
-			names = [
-				"web_search",
-				"web_fetch",
-				"read",
-				"glob",
-				"grep"
-			];
-			break;
-		case "Deep Research":
-			names = ["web_search", "web_fetch"];
-			break;
-		default: names = [
-			"glob",
-			"grep",
-			"read"
-		];
-	}
-	const available = names.filter((name) => !!ctx.tools.get(name, agent));
-	return agent.ctx.tools.restrict({ allow: available });
-}
 // src/host/moa/completion.ts
 const criteriaSchema = z.object({
 	criteria: z.string().min(1),
@@ -1585,6 +1524,7 @@ const boundSchema = criteriaSchema.extend({
 	taskId: z.string(),
 	turn: z.number()
 });
+const shellTools = ["pwsh", "bash"];
 const EXECUTION_TOOLS = /* @__PURE__ */ new Set([
 	...shellTools,
 	"edit",
@@ -1610,12 +1550,7 @@ function assignmentReceipts(record, startTurn) {
 	});
 	return `\n\nHost assignment receipts for this task. Equal dispatch numbers identify one batch. Use these for delegation checks and keep session transcripts private. Verify deliverables independently.\n${JSON.stringify(receipts)}`;
 }
-/**
-* First-principles risk gate: activate automatic blind verification only when
-* real risk or synthesis complexity exists (state mutation, execution worker,
-* multi-worker synthesis, or worker failure/retry recovery), never on a simple
-* zero-tool reply or a single clean read-only lookup.
-*/
+/** Review execution and failed assignments in the current human task. */
 function hasTaskRiskActivity(agent, record, startTurn) {
 	const events = agent.session.snapshotEvents();
 	const startIdx = events.findIndex((event) => event.type === "turn/start" && event.data.turn >= startTurn);
@@ -1625,13 +1560,12 @@ function hasTaskRiskActivity(agent, record, startTurn) {
 		if (event.type === "tool/call" && EXECUTION_TOOLS.has(event.data.name)) return true;
 	}
 	if (!record) return false;
-	const taskAssignments = record.assignments.filter((a) => a.coordinatorTurn >= startTurn);
-	if (taskAssignments.length >= 2) return true;
-	const [assignment] = taskAssignments;
-	if (!assignment) return false;
-	const desc = record.operations[`moa:agent:${assignment.workerId}`];
-	if (desc?.role && EXECUTION_WORKER_ROLES.has(desc.role)) return true;
-	return record.completions.some((c) => c.workerId === assignment.workerId && c.outcome !== "completed" && c.assignmentIds.includes(assignment.id));
+	return record.assignments.some((assignment) => {
+		if (assignment.coordinatorTurn < startTurn) return false;
+		const desc = record.operations[`moa:agent:${assignment.workerId}`];
+		if (desc?.role && EXECUTION_WORKER_ROLES.has(desc.role)) return true;
+		return record.completions.some((c) => c.workerId === assignment.workerId && c.outcome !== "completed" && c.assignmentIds.includes(assignment.id));
+	});
 }
 /** Explicit file references; a declared delivery path is not an input specification. */
 function referencedInputPaths(body) {
@@ -1777,7 +1711,7 @@ function hasNativeModelSelection$1(agent) {
 	return typeof model === "object" && model !== null && typeof Reflect.get(model, "current") === "function" && typeof Reflect.get(model, "select") === "function";
 }
 /** Bind to native pre-step and candidate-end events after the existing turn guard. */
-function bindDeliveryReview(host, synthesizing) {
+function bindDeliveryReview(host) {
 	host.ctx.systemPrompt.context({
 		name: "project-mode:task",
 		order: 655,
@@ -2132,7 +2066,8 @@ function bindDeliveryReview(host, synthesizing) {
 		let verifierMemoryPolicy;
 		try {
 			verifier = await make("verifier");
-			verifierMemoryPolicy = bindWorkerMemoryPolicy(host.ctx, verifier.agent, record.project.paths);
+			const reviewer = verifier.agent;
+			verifierMemoryPolicy = bindWorkerMemoryPolicy(host.ctx, reviewer, record.project.paths);
 			builder.agent.followup(createUserMessage({
 				source: { kind: "user" },
 				content: [{
@@ -2145,6 +2080,7 @@ function bindDeliveryReview(host, synthesizing) {
 				if (!submitted) throw new Error(`Rubric Builder ended without a validated ${moaToolNames.publishChecklist} call`);
 				rubric = `# MoA acceptance rubric\n\nTask: ${input.taskId}\nGeneration: ${generation}\n\n${submitted.rubric}`;
 				await publish(signal);
+				if (host.config.thinCoordinator && !submitted.tests_required) reviewer.ctx.tools.suppress({ deny: shellTools });
 				return submitted.tests_required;
 			});
 			build.catch(() => {});
@@ -2375,7 +2311,6 @@ function bindDeliveryReview(host, synthesizing) {
 				updatedAt: Date.now()
 			});
 			const offset = pair.verifier.agent.session.snapshotEvents().length;
-			if (!testsRequired && synthesizing(agent)) capabilitySuppressions.push(pair.verifier.agent.ctx.tools.suppress({ deny: shellTools }));
 			const shellKind = (name) => shellTools.includes(name.toLowerCase());
 			const successfulShell = /* @__PURE__ */ new Set();
 			let capabilityFailure;
@@ -2571,80 +2506,6 @@ function bindDeliveryReview(host, synthesizing) {
 	});
 	return mount;
 }
-// src/host/moa/synthesis.ts
-const localTools = [
-	...shellTools,
-	"read",
-	"read_image",
-	"glob",
-	"grep",
-	"web_search",
-	"web_fetch",
-	"edit",
-	"write"
-];
-/** Only direct assignments for this human input can take over evidence collection. */
-function delegated(record, segment) {
-	const workers = /* @__PURE__ */ new Set();
-	const assignments = /* @__PURE__ */ new Set();
-	const root = record.project.coordinatorSessionId;
-	for (const a of record.assignments) {
-		if (a.segmentStartSeq === void 0 || a.segmentStartSeq < segment) continue;
-		const worker = record.operations[`moa:agent:${a.workerId}`];
-		if (a.admission !== "accepted" || worker?.creatorId !== root || worker.reportTo !== root || !READ_ONLY_ROLES.has(worker.role)) return false;
-		workers.add(a.workerId);
-		assignments.add(a.id);
-	}
-	if (workers.size < 2) return false;
-	if (record.workers.some((w) => workers.has(w.id) && w.lifecycle !== "active")) return false;
-	return !record.completions.some((c) => c.assignmentIds.some((id) => assignments.has(id)) && (c.outcome !== "completed" || !c.lastAssistant?.content.some((b) => b.type === "text" && b.text.trim())));
-}
-/** DSH snapshots tools after inbox claim and before pre-step. Never change a running batch. */
-function bindSynthesis(host) {
-	const active = /* @__PURE__ */ new Map();
-	const direct = /* @__PURE__ */ new Set();
-	function release(id, resume = false) {
-		const scope = active.get(id);
-		active.delete(id);
-		if (resume) direct.add(id);
-		else direct.delete(id);
-		scope?.dispose();
-	}
-	function refresh(agent) {
-		const scope = active.get(agent.id);
-		if (direct.has(agent.id)) return;
-		const record = host.record(agent.id);
-		if (record?.project.mode !== "enabled" || record.assignments.length < 2) return release(agent.id);
-		const segment = scope?.segment ?? projected(host.ctx, agent.session).segmentStartSeq;
-		if (!delegated(record, segment)) release(agent.id);
-		else if (!scope) active.set(agent.id, {
-			segment,
-			dispose: agent.ctx.tools.suppress({ deny: localTools })
-		});
-	}
-	host.ctx.on("session/event", (session, event) => {
-		if (event.type === "turn/end" && event.data.reason.kind !== "handoff") release(session.id);
-		if (event.type === "tool/call" && ["edit", "write"].includes(event.data.name) && !active.has(session.id) && host.record(session.id)) direct.add(session.id);
-		if (event.type !== "step/end") return;
-		const agent = host.ctx.agents.get(session.id);
-		if (agent) refresh(agent);
-	});
-	host.ctx.on("agent/inbox/claimed", ({ agent, message }) => {
-		if (message.source.kind === "user") release(agent.id);
-		else if (message.source.kind === "moa-completion" && active.has(agent.id)) release(agent.id, true);
-		else if (message.source.kind === "project-mode-result" && active.has(agent.id)) refresh(agent);
-	});
-	host.ctx.on("agent/disposed", ({ agent }) => release(agent.id));
-	host.ctx.effect(() => () => {
-		for (const id of active.keys()) release(id);
-		direct.clear();
-	});
-	const sections = new Set(localTools.map((name) => `tool:${name}`));
-	return {
-		active: (agent) => active.has(agent.id),
-		hides: (agent, section) => active.has(agent.id) && sections.has(section)
-	};
-}
 // src/host/moa/residency.ts
 const residentChild = Symbol.for("dsh.subagent.withResidentChild");
 /** Borrow the actual native parent chain without sending intermediate work. */
@@ -2694,13 +2555,68 @@ async function withManagedAgent(host, id, signal, use) {
 		return result;
 	});
 }
+// src/host/moa/roles.ts
+const READ_ONLY_ROLES = /* @__PURE__ */ new Set([
+	"Investigator",
+	"Critic",
+	"Researcher",
+	"Explorer",
+	"Planner",
+	"Deep Research"
+]);
+/** Restrict inherited execution tools by cognitive role; own MoA communication tools remain available. */
+function applyRoleRestrictions(ctx, agent, role) {
+	if (role === "Executor" || role === "General-purpose") return () => {};
+	let names;
+	switch (role) {
+		case "Investigator":
+			names = [
+				"glob",
+				"grep",
+				"read",
+				"read_image",
+				"web_search",
+				"web_fetch"
+			];
+			break;
+		case "Critic":
+			names = [
+				"glob",
+				"grep",
+				"read",
+				"read_image"
+			];
+			break;
+		case "Researcher":
+			names = [
+				"web_search",
+				"web_fetch",
+				"read",
+				"glob",
+				"grep"
+			];
+			break;
+		case "Deep Research":
+			names = ["web_search", "web_fetch"];
+			break;
+		default: names = [
+			"glob",
+			"grep",
+			"read"
+		];
+	}
+	const available = names.filter((name) => !!ctx.tools.get(name, agent));
+	return agent.ctx.tools.restrict({ allow: available });
+}
 // src/host/prompts/identity.ts
 /** Identity is dialogue content; it never personalizes the system prompt. */
 function identityMessage(identity) {
 	if (!isAbsolute(identity.workdir)) throw new Error("project-mode/workdir-not-absolute");
-	return `Agent ID: ${identity.id}\nWorkdir: ${identity.workdir} (${identity.isolated ? "Isolated" : "Shared"})\nReport to: ${identity.reportTo}\nReporting instructions: ${identity.reportingInstructions}`;
+	const role = identity.role ? `Role: ${identity.role}\n` : "";
+	return `Agent ID: ${identity.id}\n${role}Workdir: ${identity.workdir} (${identity.isolated ? "Isolated" : "Shared"})\nReport to: ${identity.reportTo}\nReporting instructions: ${identity.reportingInstructions ?? "Report the finding and its evidence."}`;
 }
-function workerReportingInstructions(contextIndex, notes, archived) {
+/** Match the exact prefix of assignments saved before role-aware identities. */
+function legacyReportingInstructions(contextIndex, notes, archived) {
 	return `Report the finding and its evidence. Optional memory for prior work only: ${contextIndex}, ${notes}, ${archived} (notes and archive are Coordinator-owned, read-only).`;
 }
 // src/host/turn-coordination.ts
@@ -3624,7 +3540,6 @@ var MoAAgents = class {
 					creatorId: agent.id,
 					reportTo: item.reportTo ?? agent.id,
 					role: item.role,
-					...item.role === "Investigator" || item.role === "Critic" ? { diagnosticShell: item.diagnostic_shell === true } : {},
 					nested: item.nested ?? false,
 					sourceDirectory: this.host.ctx.workingDirectory.get(agent.session),
 					workspaceMode: requestedWorkspace,
@@ -3702,10 +3617,10 @@ var MoAAgents = class {
 			}
 			const identity = identityMessage({
 				id: childId,
+				role: descriptor.role,
 				workdir: descriptor.workspace.directory,
 				isolated: descriptor.workspace.mode === "isolated",
-				reportTo: descriptor.reportTo,
-				reportingInstructions: workerReportingInstructions(contextIndexPath(record.project.paths), record.project.paths.notes, record.project.paths.archived)
+				reportTo: descriptor.reportTo
 			});
 			const taskSections = [
 				item.task,
@@ -4795,7 +4710,6 @@ const assignmentSchema = z.object({ tasks: z.array(z.object({
 	name: z.string().min(1),
 	task: z.string().min(1),
 	role: z.enum(acceptedRoleEnum),
-	diagnostic_shell: z.boolean().optional(),
 	workspace: z.enum([
 		"auto",
 		"shared",
@@ -4812,16 +4726,11 @@ const assignmentSchema = z.object({ tasks: z.array(z.object({
 	]).optional(),
 	model: z.string().min(1).optional()
 })).min(1).max(20) });
-const roleDescription = "Investigator diagnoses. Critic checks disputed claims. Researcher searches web and files. Executor runs commands, edits and tests.";
-const diagnosticShell = {
-	type: "boolean",
-	description: "Enable shell for an Investigator or Critic when diagnosis requires a command."
-};
-function createWorkDispatcher(agents, verification) {
-	const review = verification === true || verification === "risk-triggered" ? " The Host independently verifies Executor deliverables before final delivery. Assign extra reviewers only a distinct unresolved question." : "";
+const roleDescription = "Investigator traces causes in source material. Critic checks a specific claim against evidence. Researcher searches web and files. Executor runs commands, edits and tests.";
+function createWorkDispatcher(agents) {
 	return defineTool({
 		name: moaToolNames.dispatch,
-		description: "Start specialists in parallel with tasks. Pair Investigator and Critic for independent diagnosis and validation. Use owner only for a single self-contained assignment. Choose exactly one form." + review,
+		description: "Start specialists in parallel with tasks, or forward a standalone request to one Executor with owner.",
 		parameters: {
 			tasks: {
 				type: "array",
@@ -4843,7 +4752,6 @@ function createWorkDispatcher(agents, verification) {
 							enum: [...publicRoleEnum],
 							description: roleDescription
 						},
-						diagnostic_shell: diagnosticShell,
 						workspace: {
 							type: "string",
 							enum: [
@@ -4921,7 +4829,6 @@ function createContextBrancher(agents) {
 				enum: [...publicRoleEnum],
 				description: roleDescription
 			},
-			diagnostic_shell: diagnosticShell,
 			workspace: {
 				type: "string",
 				enum: [
@@ -5977,11 +5884,13 @@ var WorkerOperations = class {
 			if (!(await this.host.ctx.subagents.listChildren(agent.id)).some((c) => c.id === assignment.workerId) && !r.operations[`moa:agent:${assignment.workerId}`]) return;
 			const observed = _usingCtx3.u(await this.host.ctx.sessionQuery.observeSession(SessionId(assignment.workerId)));
 			const first = r.workers.find((w) => w.id === assignment.workerId)?.creationOperationId === assignment.operationId;
-			const message = observed.events.find((e) => e.seq >= observed.inheritedEventCount && e.type === "user/message" && (first || (e.data.source.kind === "project-mode-assignment" || e.data.source.kind === "moa-message") && e.data.source.operationId === assignment.operationId));
-			const inbox = observed.projections?.values.inbox;
-			const pending = [...inbox?.["next-step"] ?? [], ...inbox?.["next-turn"] ?? []].map((m) => messageSchema.parse(m)).find((m) => first || (m.source.kind === "project-mode-assignment" || m.source.kind === "moa-message") && m.source.operationId === assignment.operationId);
-			const id = message?.type === "user/message" ? message.data.id : pending?.id;
-			if (id) await this.acceptReceipt(agent, assignment.operationId, SessionId(assignment.workerId), assignment.id, id, assignment.coordinatorTurn, assignment.delivery, rootId);
+			for (const event of observed.events) {
+				if (event.seq < observed.inheritedEventCount) continue;
+				const message = (event.type === "agent/inbox/spliced" ? event.data.inserted : event.type === "user/message" ? [event.data] : []).find(({ source }) => first && source.kind === "user" || (source.kind === "project-mode-assignment" || source.kind === "moa-message") && source.operationId === assignment.operationId);
+				if (!message) continue;
+				await this.acceptReceipt(agent, assignment.operationId, SessionId(assignment.workerId), assignment.id, message.id, assignment.coordinatorTurn, assignment.delivery, rootId);
+				return;
+			}
 		} catch (_) {
 			_usingCtx3.e = _;
 		} finally {
@@ -6070,15 +5979,24 @@ function birthIdentity(record, worker) {
 	const workspace = descriptor.workspace;
 	if (!workspace || typeof workspace !== "object" || Array.isArray(workspace) || workspace.ownerId !== worker.id || workspace.mode !== "shared" && workspace.mode !== "isolated" || typeof workspace.directory !== "string" || !isAbsolute(workspace.directory)) return void 0;
 	const paths = record.project.paths;
+	const identity = {
+		id: worker.id,
+		workdir: workspace.directory,
+		isolated: workspace.mode === "isolated",
+		reportTo: descriptor.reportTo
+	};
+	const reportingInstructions = legacyReportingInstructions(contextIndexPath(paths), paths.notes, paths.archived);
+	const prefixes = [`${identityMessage({
+		...identity,
+		reportingInstructions
+	})}\n\n`];
+	if (typeof descriptor.role === "string") prefixes.push(`${identityMessage({
+		...identity,
+		role: descriptor.role
+	})}\n\n`);
 	return {
 		messageId: assignment.messageId,
-		prefix: `${identityMessage({
-			id: worker.id,
-			workdir: workspace.directory,
-			isolated: workspace.mode === "isolated",
-			reportTo: descriptor.reportTo,
-			reportingInstructions: workerReportingInstructions(contextIndexPath(paths), paths.notes, paths.archived)
-		})}\n\n`
+		prefixes
 	};
 }
 /** Project only exactly verified wrappers; durable dialogue text stays intact. */
@@ -6088,9 +6006,9 @@ function displayText(message, birth) {
 	if (first?.type !== "text") return void 0;
 	let prefix;
 	if (source.kind === "moa-message" && typeof source.senderId === "string") prefix = `${source.requestId ? `Request ID: ${source.requestId}\n` : ""}${source.replyTo ? `Reply to: ${source.replyTo}\n` : ""}From: ${source.senderId}\n`;
-	else if ((source.kind === "user" || source.kind === "project-mode-assignment") && birth?.messageId === message.id) prefix = birth.prefix;
+	else if ((source.kind === "user" || source.kind === "project-mode-assignment") && birth?.messageId === message.id) prefix = birth.prefixes.find((value) => first.text.startsWith(value)) ?? "";
 	else return void 0;
-	if (!first.text.startsWith(prefix)) return void 0;
+	if (!prefix || !first.text.startsWith(prefix)) return void 0;
 	return [first.text.slice(prefix.length), ...message.content.slice(1).flatMap((block) => block.type === "text" ? [block.text] : [])].join("");
 }
 async function readWorkerTimeline(host, parentId, workerId, limit, signal) {
@@ -6301,12 +6219,13 @@ const Config = z$1.object({
 		z$1.boolean()
 	]).default("risk-triggered"),
 	dataDirectory: z$1.string().default("."),
-	thinCoordinator: z$1.boolean().default(false),
+	thinCoordinator: z$1.boolean().default(true),
 	coordinatorHeavyTools: z$1.array(z$1.string()).default([
 		"pwsh",
 		"bash",
 		"edit",
 		"write",
+		"read",
 		"grep",
 		"read_image",
 		"web_search",
@@ -6332,47 +6251,22 @@ const Config = z$1.object({
 	retryMaxAttempts: z$1.number().min(0).step(1).default(5)
 });
 // src/host/prompts/coordinator.ts
-/** Interpret the roster at the start of a human assignment, including follow-ups. */
-const teamGuidance = `MoA+ is active. For independent work or evidence sources, delegate in parallel before inspecting them yourself. Reuse suitable workers via ${moaToolNames.message}. Start a new team with one ${moaToolNames.dispatch} call containing at least two distinct tasks. For diagnosis, group related sources into two assignments. An Investigator traces the cause and a Critic independently checks the disputed claim. Inspect their sources only to resolve specific gaps. Handle simple questions and single lookups directly.`;
-/** Identities and live state stay in native dialogue. */
-const coordinatorPrompt = `You are the MoA+ coordinator. Understand the user's goal, assign work, check evidence and deliver the answer in the user's language.
+/** The roster contributes live facts. The coordinator's role stays the same. */
+const coordinatorPrompt = `You are the MoA+ coordinator. You own the user's goal, the division of work and the final answer. Answer directly when the conversation already gives you what you need.
 
-Assign work
-- Split by independent questions, even for one answer or shared inputs. Give each specialist a focused question, relevant context and the evidence needed. Keep one writer per change.
-- While specialists work, handle unassigned work or wait with ${moaToolNames.observe}. After a timeout, use progress to decide whether to wait, redirect or ask about a blocker.
-- For isolated Git worktrees, use ${moaToolNames.workspace} (diff / land) to inspect and integrate changes before finalizing. Preserve active applications and obtain approval for irreversible changes to verified targets.
-- Check direct user guidance before continuing an existing worker via ${moaToolNames.message}. Use ${moaToolNames.branch} for alternatives from committed history or ${moaToolNames.dispatch} for fresh context.
-- Keep routine worker reports internal. Use ${moaToolNames.sendUserMessage} when a verified finding or change of plan matters to the user before the final answer. Continue working after the update. For decisions that need the user's reply, use the native question flow.
+For outside work, assign each independent question to a specialist in one ${moaToolNames.dispatch} call so they can work in parallel. An investigation can trace the cause and test a competing explanation in parallel. Give each worker the relevant sources and the outcome you need. Keep one writer per change.
 
-Handle setbacks
-- Record what a failed attempt ruled out. Use ${moaToolNames.stop} to retire obsolete work and await cleanup before redirecting.
-- Resolve conflicting facts with a targeted check. Explain genuine trade-offs to the user.
-- When corrected, revisit the affected assumptions and verify them against primary sources.
+Reports arrive automatically. Use ${moaToolNames.observe} to wait or read a longer report. Synthesize the findings. Follow up on a specific gap with the existing worker through ${moaToolNames.message}, taking account of any direct user guidance. Messages steer at a safe step or queue for later. Reply to requests with reply_to. Use ${moaToolNames.workspace} to inspect and land isolated changes.
 
-Delivery
-- Give independent reviewers only the original requirements and primary sources.
-- For a character limit, use ${moaToolNames.fitText} once with a short self-contained answer and optional details. Deliver the fitting text after checking it covers the request.
-- ${structuredEvidence}
-- Link delivered files and summarize the result and uncertainties. Confirm required checks and resource exit. Include a bound completion promise only when its criteria are met.
+Share material updates through ${moaToolNames.sendUserMessage}. Ask the user for decisions through the native question flow. Deliver the result, evidence and remaining uncertainty in their language. For a character limit, ${moaToolNames.fitText} measures the draft locally.
 
-Memory & execution semantics
-- Use ${moaToolNames.notes} for private notes.md and archived.md when work needs to continue across turns. Current notes are supplied automatically. Keep only goals, evidence pointers, active workers and open questions.
-- Read the shared index at context/index.md when cross-task workspace knowledge is relevant, then only needed files. Contribute only confirmed, cross-task reusable facts via ${moaToolNames.context}.
-- A worker's ended turn automatically returns its final report (oversized reports are offloaded to disk with a file pointer you can inspect selectively). Messages steer at safe steps or queue for later turns; notify does not cancel an active tool. Answer requests with explicit reply_to. Slow tools move to native background jobs and return automatically; a message-driven handoff is not task completion. Preserve native permissions, approvals, Stop, queue semantics, and tool-result pairing.`;
+Keep ongoing work in ${moaToolNames.notes} (notes.md and archived.md). Consult the shared index at context/index.md for prior workspace knowledge and save reusable findings through ${moaToolNames.context}.`;
 // src/host/prompts/worker.ts
-/** Shared worker policy; concrete identity is injected in conversation history. */
-const workerPrompt = `You are a MoA+ worker. Own your assignment through delivery and verification. Your identity message gives your actual workdir, workspace isolation, reportTo and memory paths. A ${moaToolNames.branch} inherits selected history with a new identity.
+const workerPrompt = `You are a MoA+ worker. Your assignment identifies your role, workdir and recipient. Work on your question using the assigned sources. Return a concise finding with exact references and any gap. For implementation, include changed artifacts and the results of required checks.
 
-Work from primary sources
-- Read applicable instructions and assigned sources together. ${structuredEvidence}
-- Reuse evidence while the underlying state is unchanged. Run all required checks, inspect their exit status and repeat affected checks after edits.
-- Respect the user's constraints, native permissions and active applications. Obtain explicit authorization for destructive changes. As a reviewer, report proven defects against original requirements separately from suggestions.
-- If an approach fails, use what it ruled out to choose the next check or report the blocker.
+Your final reply goes to the recipient automatically. Use ${moaToolNames.message} for blockers and decisions. Answer requests with reply_to. Direct user messages can steer your work at a safe step or queue for later.
 
-Coordination
-- Users may steer this session at a safe step or queue a later turn. Use ${moaToolNames.message} for material findings, blockers and decisions. Reply to requests with reply_to (mode=notify). Check actual state after interruption. Native background results return automatically.
-- For work that depends on prior decisions, consult the shared index at context/index.md or the Coordinator's notes.md and archived.md as needed. Contribute reusable findings via ${moaToolNames.context} when permitted.
-- Your final message goes to reportTo automatically. For an evidence check, return a few lines in the user's language: finding, exact citations and material uncertainty. For implementation, include artifacts and check results. Honor an existing completion promise when fulfilled. The coordinator writes the user-facing answer.`;
+Use ${moaToolNames.context} for prior decisions and reusable findings in the shared context/index.md.`;
 // src/host/worker-activity.ts
 /** The coordinator already has its assignments and delivered reports in history. */
 function workerInputContext(worker) {
@@ -6803,7 +6697,7 @@ let ProjectMode = (() => {
 			this.workers = new WorkerOperations(this.access);
 			this.moa = new MoAAgents(this.access, this.workers);
 			this.moaTools = [
-				createWorkDispatcher(this.moa, this.config.completionVerification),
+				createWorkDispatcher(this.moa),
 				createContextBrancher(this.moa),
 				createTeamObserver(this.moa),
 				createWorkStopper(this.moa)
@@ -6824,18 +6718,15 @@ let ProjectMode = (() => {
 				recover: (id) => this.recover(id)
 			});
 			await registerProjection(this.ctx);
-			const synthesis = bindSynthesis(this.access);
 			const hiddenToolSections = new Set(this.config.coordinatorHiddenTools.map((name) => `tool:${name}`));
 			const heavyToolSections = new Set(this.config.coordinatorHeavyTools.map((name) => `tool:${name}`));
-			const shellSections = new Set(shellTools.map((name) => `tool:${name}`));
 			this.ctx.on("system-prompt/assemble", async (_assembly, { agent }, next) => {
 				const prompt = await next();
 				if (!agent || !this.participant(agent)) return prompt;
 				const hideHeavy = this.config.thinCoordinator && this.record(agent.id)?.project.mode === "enabled";
-				const hideShell = this.moa.descriptor(agent.id)?.diagnosticShell === false;
 				return {
 					...prompt,
-					sections: prompt.sections.filter((s) => !hiddenToolSections.has(s.name) && !synthesis.hides(agent, s.name) && !(hideShell && shellSections.has(s.name)) && !(hideHeavy && heavyToolSections.has(s.name)))
+					sections: prompt.sections.filter((s) => !hiddenToolSections.has(s.name) && !(hideHeavy && heavyToolSections.has(s.name)))
 				};
 			});
 			this.ctx.systemPrompt.context({
@@ -6907,7 +6798,7 @@ let ProjectMode = (() => {
 				this.memoryBindings.get(agent)?.dispose();
 				this.memoryBindings.delete(agent);
 			});
-			if (this.config.completionVerification !== false) this.completionAttach = bindDeliveryReview(this.access, synthesis.active);
+			if (this.config.completionVerification !== false) this.completionAttach = bindDeliveryReview(this.access);
 			this.ctx.effect(() => async () => {
 				this.available = false;
 				this.closing.abort();
@@ -7064,7 +6955,6 @@ let ProjectMode = (() => {
 			if (participant && !enabled && owner?.project.mode === "enabled") this.memoryBindings.set(agent, bindWorkerMemoryPolicy(this.ctx, agent, owner.project.paths, this.memoryBindings.get(agent)));
 			const deny = participant ? [.../* @__PURE__ */ new Set([
 				...this.config.coordinatorHiddenTools,
-				...descriptor?.diagnosticShell === false ? shellTools : [],
 				...enabled && this.config.thinCoordinator ? this.config.coordinatorHeavyTools : [],
 				"send_message",
 				"control_workers"
@@ -7122,7 +7012,7 @@ let ProjectMode = (() => {
 		roleText(agent) {
 			const own = this.record(agent.id);
 			if (own?.project.mode === "enabled") {
-				const completion = this.config.completionVerification === true ? "MoA+ prepares the project's host-managed rubrics.md from human requirements and explicitly referenced specification snapshots. Before normal completion of your human-assigned task, MoA+ automatically runs an independent tool-backed Outcome Verifier that inspects the actual candidate answer and artifacts and runs required checks. Review gaps return to you for continued work before final delivery." : this.config.completionVerification === "risk-triggered" ? `Independent verification is risk-triggered. The Host checks the final answer and artifacts against original sources after multiple assignments, failed workers, commands, file changes, Executor assignments or explicit ${moaToolNames.review} requests. As coordinator, resolve specific gaps and leave the independent source check to the Host.` : this.config.completionVerification === "on-demand" ? `Independent acceptance is available on demand through ${moaToolNames.review}. Request it when a separate check adds value for this task. Until then, no Builder or Verifier is created. The original human requirements and source snapshots remain authoritative. Once requested, meet the criteria and include the short natural completion promise; concrete review gaps return for rework. Completion clears the binding for the next task.` : "Automatic outcome verification is not enabled in this runtime.";
+				const completion = this.config.completionVerification === true ? "MoA+ prepares the project's host-managed rubrics.md from human requirements and explicitly referenced specification snapshots. Before normal completion of your human-assigned task, MoA+ automatically runs an independent tool-backed Outcome Verifier that inspects the actual candidate answer and artifacts and runs required checks. Review gaps return to you for continued work before final delivery." : this.config.completionVerification === "risk-triggered" ? `Independent verification is risk-triggered by failed workers, commands, file changes, Executor assignments or explicit ${moaToolNames.review} requests.` : this.config.completionVerification === "on-demand" ? `Independent acceptance is available on demand through ${moaToolNames.review}. Request it when a separate check adds value for this task. Until then, no Builder or Verifier is created. The original human requirements and source snapshots remain authoritative. Once requested, meet the criteria and include the short natural completion promise; concrete review gaps return for rework. Completion clears the binding for the next task.` : "Automatic outcome verification is not enabled in this runtime.";
 				return `${this.coordinatorContextPolicy.has(agent) ? `${coordinatorPrompt}\n` : ""}Paths: ${JSON.stringify({
 					...own.project.paths,
 					contextIndex: contextIndexPath(own.project.paths)
@@ -7223,7 +7113,7 @@ let ProjectMode = (() => {
 					workers = null;
 				}
 				signal.throwIfAborted();
-				this.workerInputSnapshots.set(agent.id, `${teamGuidance}\nWorker state sampled for this user input (null means unavailable).\n${JSON.stringify({
+				this.workerInputSnapshots.set(agent.id, `Worker state sampled for this user input (null means unavailable).\n${JSON.stringify({
 					sampledAt: Date.now(),
 					inputMessageIds,
 					workers: workers?.map(workerInputContext) ?? null

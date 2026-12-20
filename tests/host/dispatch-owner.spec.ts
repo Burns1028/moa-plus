@@ -38,7 +38,7 @@ it("offers parallel assignments for one answer and consumes both specialists' re
     execute: async () => "ok",
   }));
   const tasks = [
-    { name: "trace", role: "Investigator", task: "Trace the payment status in the ledger.", diagnostic_shell: true },
+    { name: "trace", role: "Investigator", task: "Trace the payment status in the ledger." },
     { name: "check", role: "Critic", task: "Check the duplicate charge claim against the ledger." },
   ];
   let dispatched = false;
@@ -60,13 +60,19 @@ it("offers parallel assignments for one answer and consumes both specialists' re
   const parent = adapter.requests.filter(r => r.sessionId === agent.id);
   const dispatch = parent[0]!.tools!.find(t => t.name === "moa_dispatch")!;
   expect(dispatch.description).toContain("in parallel with tasks");
-  expect(JSON.stringify(parent[0]!.messages)).toContain("independent questions, even for one answer");
+  expect(JSON.stringify(parent[0]!.messages)).toContain("independent question");
+  for (const request of parent) {
+    expect(request.tools?.map(t => t.name)).not.toContain("pwsh");
+    expect(request.tools).toEqual(parent[0]!.tools);
+  }
   const roster = await ctx.projectMode.controlForAgent(agent, { action: "list" }, "list", new AbortController().signal);
   expect(roster).toHaveLength(2);
-  for (const { name, role, task, diagnostic_shell } of tasks) {
+  for (const { name, role, task } of tasks) {
     const worker = adapter.requests.find(r => r.sessionId !== agent.id && JSON.stringify(r.messages).includes(task));
     expect(worker).toBeDefined();
-    expect(worker!.tools!.some(t => t.name === "pwsh")).toBe(diagnostic_shell === true);
+    expect(worker!.tools!.some(t => t.name === "pwsh")).toBe(false);
+    const identity = worker!.messages.flatMap(m => m.content).find(b => b.type === "text" && b.text.startsWith("Agent ID:"));
+    expect(identity?.type === "text" && identity.text.split("\n\n")[0]).toContain(`Role: ${role}\n`);
     expect(roster).toContainEqual(expect.objectContaining({ name, role, workerId: worker!.sessionId }));
   }
   const received = JSON.stringify(parent.slice(1).map(r => r.messages));
@@ -101,6 +107,7 @@ it("forwards only this turn's human text to one Executor and returns one native 
   const roster = await ctx.projectMode.controlForAgent(agent, { action: "list" }, "list", new AbortController().signal);
   expect(roster).toMatchObject([{ workerId: worker.sessionId, name: owner.owner, role: "Executor" }]);
   const assignment = worker.messages.flatMap(m => m.content).find(b => b.type === "text" && b.text.startsWith("Agent ID:"));
+  expect(assignment?.type === "text" && assignment.text).toContain("Role: Executor\n");
   expect(assignment?.type === "text" && assignment.text.slice(assignment.text.indexOf("\n\n") + 2)).toBe(task);
   expect(JSON.stringify(adapter.requests.filter(r => r.sessionId === agent.id))).toContain("私有笔记标记");
   expect(JSON.stringify(worker.messages)).not.toMatch(/旧指令|私有笔记标记/);

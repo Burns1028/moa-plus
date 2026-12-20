@@ -10,9 +10,9 @@ export interface Config {
   slowToolBackgroundAfterSeconds: number;
   completionVerification: CompletionVerificationMode;
   dataDirectory: string;
-  /** Keep Coordinator cognitively thin by suppressing heavy execution/noisy tools. */
+  /** Assign inspection and execution to specialists for the whole MoA conversation. */
   thinCoordinator: boolean;
-  /** Heavy execution and high-entropy inspection tools reserved for Workers when thinCoordinator is true. */
+  /** Native tools reserved for Workers when thinCoordinator is true. */
   coordinatorHeavyTools: string[];
   /** Isolate per-session notes.md / archived.md / reports under .moa/sessions/<projectId> while sharing context/. */
   sessionScopedMemory: boolean;
@@ -38,7 +38,7 @@ export const Config: z<Config> = z.object({
     .union([z.const("risk-triggered"), z.const("on-demand"), z.boolean()])
     .default("risk-triggered"),
   dataDirectory: z.string().default("."),
-  thinCoordinator: z.boolean().default(false),
+  thinCoordinator: z.boolean().default(true),
   coordinatorHeavyTools: z
     .array(z.string())
     .default([
@@ -46,6 +46,7 @@ export const Config: z<Config> = z.object({
       "bash",
       "edit",
       "write",
+      "read",
       "grep",
       "read_image",
       "web_search",

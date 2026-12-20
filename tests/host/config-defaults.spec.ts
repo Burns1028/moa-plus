@@ -7,11 +7,15 @@ import ProjectMode from "../../packages/project-mode/src/host/index.ts";
 import { Config } from "../../packages/project-mode/src/host/config.ts";
 import { fixture, response } from "./fixture.ts";
 
-it("defaults to risk-triggered verification and direct execution while completing 123 with zero overhead", async () => {
-  expect(Config({}).completionVerification).toBe("risk-triggered");
-  expect(Config({}).thinCoordinator).toBe(false);
-  expect(Config({}).sessionScopedMemory).toBe(true);
-  expect(Config({}).slowToolBackgroundAfterSeconds).toBe(180);
+it("defaults to delegation and risk-triggered verification while completing 123 with zero overhead", async () => {
+  const defaults = Config({});
+  expect(defaults.completionVerification).toBe("risk-triggered");
+  expect(defaults.thinCoordinator).toBe(true);
+  expect(defaults.coordinatorHeavyTools).toEqual(expect.arrayContaining(["read", "grep", "pwsh", "bash", "edit", "write"]));
+  expect(defaults.coordinatorHeavyTools).not.toContain("glob");
+  expect(Config({ thinCoordinator: false }).thinCoordinator).toBe(false);
+  expect(defaults.sessionScopedMemory).toBe(true);
+  expect(defaults.slowToolBackgroundAfterSeconds).toBe(180);
   expect(Config({ completionVerification: "on-demand" }).completionVerification).toBe(
     "on-demand",
   );
