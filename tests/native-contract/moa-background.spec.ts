@@ -680,7 +680,9 @@ it("uses the native placeholder and automatic delivery without additional job to
   expect(placeholder).toBeDefined();
   expect(placeholder?.type==="tool/result"&&placeholder.data.message.isError).toBe(false);
   for(const name of ["moa_job_status","moa_job_stop"])expect(ctx.tools.get(name,agent)).toBeUndefined();
-  expect(JSON.stringify(adapter.requests[1].messages)).not.toContain("[后台工具状态]");
+    const notice=JSON.stringify(adapter.requests[1].messages);
+    expect(notice).toContain("delivered automatically");
+    expect(notice).not.toMatch(/\[后台工具状态\]|query_background_tool|cancel_background_tool|moa_job_status|moa_job_stop/);
   expect(agent.moaHasPendingBackground).toBe(true);
   // Finish background tool -> completion system message wakes agent with full result
   gate.resolve("BUILD_OK_123");

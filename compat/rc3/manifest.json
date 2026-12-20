@@ -263,11 +263,13 @@
     "package": "@deepseek-ai/dsh-agent-loop",
     "version": "0.2.1-rc.3",
     "variant": "moa-installed",
+    "patch": "dsh-agent-loop-notice-upgrade.patch",
+    "runtimePatch": "dsh-agent-loop-notice-upgrade.patch",
     "files": [
       {
         "file": "lib/index.js",
         "before": "b10bac6bb6a98d3bd873ae595adcb2e3c76a6da0f904ddaf5ced24fe71ec67c1",
-        "after": "b10bac6bb6a98d3bd873ae595adcb2e3c76a6da0f904ddaf5ced24fe71ec67c1"
+        "after": "17ea97c9260518bde458177192aad4443897fbad00481ad79cba4f43626592b1"
       },
       {
         "file": "lib/types/agent.d.ts",

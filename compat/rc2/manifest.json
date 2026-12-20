@@ -206,6 +206,8 @@
     "package": "@deepseek-ai/dsh-tools",
     "version": "0.2.2-rc.1",
     "variant": "desktop-next-installed",
+    "patch": "dsh-tools-notice-upgrade.patch",
+    "runtimePatch": "dsh-tools-notice-upgrade.patch",
     "files": [
       {
         "file": "lib/index.js",
@@ -215,7 +217,7 @@
       {
         "file": "lib/pipeline.js",
         "before": "9c41beec32f77ee71a5db3e61d39b8c07ab86561f8bece456dc00be3447d6279",
-        "after": "9c41beec32f77ee71a5db3e61d39b8c07ab86561f8bece456dc00be3447d6279"
+        "after": "83f2c81fbd11526fd02d04933b3aae37b4651614e89ce2fe7f00b9e4cbe115b2"
       }
     ],
     "runtimeFingerprint": {

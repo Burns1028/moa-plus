@@ -69,6 +69,9 @@ nativeTest('rc2 timer transfer retains admitted schema after step disposal and f
     assert.equal(f.events('turn/start').length, 1);
     assert.equal(f.events('tool/result').length, 1);
     assert.ok(f.events('tool/result')[0].data.meta.moaBackground);
+    const notice = JSON.stringify(f.adapter.requests[1].messages);
+    assert.match(notice, /delivered automatically/);
+    assert.doesNotMatch(notice, /query_background_tool|cancel_background_tool|moa_job_status|moa_job_stop/);
     assert.equal(finalized, 0); assert.equal(observed, 0);
     const full = 'complete result '.repeat(5000);
     gate.resolve(full); await until(() => f.results.length === 1);
