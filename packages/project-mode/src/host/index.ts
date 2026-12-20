@@ -179,7 +179,11 @@ export default class ProjectMode extends TypertRemoteService {
     };
   }
 
-  private mounted = new Map<Agent, { key: string; dispose: () => void }>();
+  private mounted = new Map<Agent, {
+    key: string;
+    allowsGuidance: (name: string) => boolean;
+    dispose: () => void;
+  }>();
   private memoryBindings = new Map<Agent, WorkerMemoryPolicyBinding>();
   private reconcilingTools = false;
   private toolsChangedDuringReconciliation = false;
@@ -240,29 +244,17 @@ export default class ProjectMode extends TypertRemoteService {
       recover: (id) => this.recover(id),
     });
     await registerProjection(this.ctx);
-    // Tool guidance uses named sections. Preserve other providers' text and
-    // native complete-prompt ownership; never rewrite arbitrary prompt strings.
-    const hiddenToolSections = new Set(
-      this.config.coordinatorHiddenTools.map((name) => `tool:${name}`),
-    );
-    const heavyToolSections = new Set(
-      this.config.coordinatorHeavyTools.map((name) => `tool:${name}`),
-    );
+    // Use the same scope as tool registration, including read-only specialists.
     this.ctx.on(
       "system-prompt/assemble",
       async (_assembly, { agent }, next) => {
         const prompt = await next();
-        if (!agent || !this.participant(agent))
-          return prompt;
-        const hideHeavy =
-          this.config.thinCoordinator &&
-          this.record(agent.id)?.project.mode === "enabled";
+        const scope = agent && this.mounted.get(agent);
+        if (!scope) return prompt;
         return {
           ...prompt,
           sections: prompt.sections.filter(
-            (s) =>
-              !hiddenToolSections.has(s.name) &&
-              !(hideHeavy && heavyToolSections.has(s.name)),
+            ({ name }) => !name.startsWith("tool:") || scope.allowsGuidance(name.slice(5)),
           ),
         };
       },
@@ -616,8 +608,6 @@ export default class ProjectMode extends TypertRemoteService {
             ...(enabled && this.config.thinCoordinator
               ? this.config.coordinatorHeavyTools
               : []),
-            "send_message",
-            "control_workers",
           ]),
         ].sort()
       : [];
@@ -649,11 +639,11 @@ export default class ProjectMode extends TypertRemoteService {
             tools.push(agent.ctx.tools.register(this.userMessageTool));
           }
           tools.push(agent.ctx.tools.register(this.messageTool));
-          if (descriptor) {
-            tools.push(applyRoleRestrictions(this.ctx, agent, descriptor.role));
-          }
+          const role = descriptor && applyRoleRestrictions(this.ctx, agent, descriptor.role);
+          if (role) tools.push(role.dispose);
           this.mounted.set(agent, {
             key,
+            allowsGuidance: name => !deny.includes(name) && (!role || role.allow.includes(name)),
             dispose: () => {
               for (const off of tools.reverse()) off();
               restrictions();

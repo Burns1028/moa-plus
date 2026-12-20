@@ -22,7 +22,7 @@ flowchart TB
     W --> K
 ```
 
-The Coordinator decides who handles each part of a task. By default, it can list paths and delegates file inspection, editing and commands to Workers. Native DSH owns execution ordering, inbox admission, resource cleanup and permissions.
+The Coordinator decides who handles each part of a task. By default, it delegates file discovery, inspection, editing and commands to Workers. Native DSH owns execution ordering, inbox admission, resource cleanup and permissions.
 
 The Coordinator reuses suitable context through moa_message, forks useful committed history through moa_branch, and starts fresh specialists through moa_dispatch. Its default instructions group ready, independent questions into one parallel batch, even when they share inputs or contribute to a single answer. Each change has one writer. The Coordinator can handle simple or tightly coupled work directly. moa_observe supplies the native interruptible wait. The five optional [orchestration prompts](orchestration.md) add task-specific collaboration instructions as editable user text, while the native runtime continues to own execution.
 

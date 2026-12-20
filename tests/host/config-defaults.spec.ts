@@ -10,8 +10,7 @@ it.each([
 ])("delivers a brief answer in one native step for $question", async ({ question, answer }) => {
   const defaults = Config({});
   expect(defaults.thinCoordinator).toBe(true);
-  expect(defaults.coordinatorHeavyTools).toEqual(expect.arrayContaining(["read", "grep", "pwsh", "bash", "edit", "write"]));
-  expect(defaults.coordinatorHeavyTools).not.toContain("glob");
+  expect(defaults.coordinatorHeavyTools).toEqual(expect.arrayContaining(["glob", "read", "grep", "pwsh", "bash", "edit", "write"]));
   expect(Config({ thinCoordinator: false }).thinCoordinator).toBe(false);
   expect(defaults.sessionScopedMemory).toBe(true);
   expect(defaults.slowToolBackgroundAfterSeconds).toBe(180);

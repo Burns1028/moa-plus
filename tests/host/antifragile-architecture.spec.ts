@@ -123,8 +123,8 @@ describe("MoA+ coordination", () => {
       agent.followup(user("New task"));
       await agent.whenIdle();
       expect(root.length).toBeGreaterThan(beforeFollowup);
-      expect(root[0]).toEqual(expect.arrayContaining(["glob", ...coordinationTools]));
-      for (const tool of ["bash", "pwsh", "read", "grep", "web_fetch", "web_search", "read_image", "edit", "write"])
+      expect(root[0]).toEqual(expect.arrayContaining(coordinationTools));
+      for (const tool of ["bash", "pwsh", "glob", "read", "grep", "web_fetch", "web_search", "read_image", "edit", "write"])
         expect(root[0]).not.toContain(tool);
       for (const names of root) expect(names).toEqual(root[0]);
       expect(canRun).not.toContain(true);
@@ -262,6 +262,7 @@ describe("MoA+ coordination", () => {
         "edit",
         "write",
         "read",
+        "glob",
         "grep",
         "read_image",
         "web_search",
@@ -269,7 +270,7 @@ describe("MoA+ coordination", () => {
       ]) {
         expect(coordTools).not.toContain(forbidden);
       }
-      expect(coordTools).toEqual(expect.arrayContaining(["ask_user_question", "glob"]));
+      expect(coordTools).toContain("ask_user_question");
       const moaTools = (names: string[]) => names.filter(t => t.startsWith("moa_")).sort();
       expect(moaTools(coordTools)).toEqual(coordinationTools);
 
@@ -500,7 +501,7 @@ describe("MoA+ coordination", () => {
   });
 
   it("offloads oversized Worker reports to disk and delivers a bounded pointer to Coordinator", async () => {
-    const f = await fixture(undefined, { workerReportInlineMaxChars: 1200 });
+    const f = await fixture(undefined, { workerReportInlineMaxChars: 500 });
     try {
       const { agent } = await f.ctx.agents.create({
         sessionId: SessionId("pointer-over-payload"),
@@ -544,6 +545,7 @@ describe("MoA+ coordination", () => {
       expect(deliveredText).toContain("HEAD_MARKER");
       expect(deliveredText).toContain("TAIL_MARKER");
       expect(deliveredText).toContain("full report saved to:");
+      expect(deliveredText).toContain(`${hugeLog.length - 450} chars omitted`);
 
       const match = deliveredText.match(/full report saved to: ([^\]]+)/);
       expect(match?.[1]).toBeTruthy();

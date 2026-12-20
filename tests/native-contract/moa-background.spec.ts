@@ -135,14 +135,18 @@ it("keeps strict schema/finalizers authoritative and continues the same turn aft
   expect(f.agent.session.snapshotEvents().filter(e=>e.type==="user/message"&&e.data.id===delivery.id)).toHaveLength(1);
  } finally{gate.resolve("cleanup");await f.dispose();}
 });
-it("allows a slow moa_message Notify and explicit reply to use ordinary tool backgrounding",async()=>{
+it.each([
+ ["moa_message", {mode:"notify",reply_to:"an-explicit-request"}],
+ ["SendMessage", {mode:"request"}],
+ ["QueryAgent", {wait:"all"}],
+] as const)("uses ordinary backgrounding for a notification or unrelated tool named %s",async(name,params)=>{
  const f=await setup();const gate=Promise.withResolvers<string>();
  try{
-  f.ctx.tools.register({name:"moa_message",description:"notify",parameters:{type:"object",properties:{mode:{type:"string"},reply_to:{type:"string"}}},output:{schema:{type:"string"},render:(_args,value)=>[{type:"text",text:String(value)}]},execute:()=>gate.promise});
-  const args=JSON.stringify({mode:"notify",reply_to:"an-explicit-request"});
+  f.ctx.tools.register({name,description:"notify",parameters:{type:"object",properties:{mode:{type:"string"},reply_to:{type:"string"},wait:{type:"string"}}},output:{schema:{type:"string"},render:(_args,value)=>[{type:"text",text:String(value)}]},execute:()=>gate.promise});
+  const args=JSON.stringify(params);
   f.adapter.handler=()=>f.adapter.requests.length===1?[
    {type:"block-start",index:0,blockType:"tool-call"},
-   {type:"block-end",index:0,block:{type:"tool-call",id:"notification",name:"moa_message",arguments:args}},
+   {type:"block-end",index:0,block:{type:"tool-call",id:"notification",name,arguments:args}},
    {type:"finish",reason:{kind:"tool-calls"}},
   ]:response("done");
   f.agent.followup(user("send notification"));await f.agent.whenIdle();
@@ -151,11 +155,11 @@ it("allows a slow moa_message Notify and explicit reply to use ordinary tool bac
   expect(JSON.stringify(backgroundResults(f)[0].data.result)).toContain("notification accepted");
  }finally{gate.resolve("cleanup");await f.dispose();}
 });
-it.each(["moa_message", "SendMessage", "moa_observe", "QueryAgent"])("keeps %s protocol waits in their original foreground call", async name => {
+it.each(["moa_message", "moa_observe"])("keeps %s protocol waits in their original foreground call", async name => {
  const f=await setup("after-seconds",0);const gate=Promise.withResolvers<string>(),started=Promise.withResolvers<void>();
  try{
   f.ctx.tools.register({name,description:"protocol wait",parameters:{type:"object",properties:{mode:{type:"string"},wait:{type:"string"}}},output:{schema:{type:"string"},render:(_args,value)=>[{type:"text",text:String(value)}]},execute:()=>{started.resolve();return gate.promise;}});
-  const args=JSON.stringify(name.includes("essage")?{mode:"request"}:{wait:"all"});
+  const args=JSON.stringify(name==="moa_message"?{mode:"request"}:{wait:"all"});
   f.adapter.handler=()=>f.adapter.requests.length===1?[
    {type:"block-start",index:0,blockType:"tool-call"},
    {type:"block-end",index:0,block:{type:"tool-call",id:"protocol",name,arguments:args}},
@@ -680,9 +684,9 @@ it("uses the native placeholder and automatic delivery without additional job to
   expect(placeholder).toBeDefined();
   expect(placeholder?.type==="tool/result"&&placeholder.data.message.isError).toBe(false);
   for(const name of ["moa_job_status","moa_job_stop"])expect(ctx.tools.get(name,agent)).toBeUndefined();
-    const notice=JSON.stringify(adapter.requests[1].messages);
-    expect(notice).toContain("delivered automatically");
-    expect(notice).not.toMatch(/\[后台工具状态\]|query_background_tool|cancel_background_tool|moa_job_status|moa_job_stop/);
+  const notice=JSON.stringify(adapter.requests[1].messages);
+  expect(notice).toContain("delivered automatically");
+  expect(notice).not.toMatch(/\[后台工具状态\]|query_background_tool|cancel_background_tool|moa_job_status|moa_job_stop/);
   expect(agent.moaHasPendingBackground).toBe(true);
   // Finish background tool -> completion system message wakes agent with full result
   gate.resolve("BUILD_OK_123");
@@ -692,6 +696,11 @@ it("uses the native placeholder and automatic delivery without additional job to
   expect(adapter.requests).toHaveLength(3);
   expect(agent.session.snapshotEvents().filter(e=>e.type==="tool/call")).toHaveLength(1);
   expect(agent.moaHasPendingBackground).toBe(false);
+  const snapshots = vi.spyOn(agent.session, "snapshotEvents");
+  try {
+    expect(agent.moaHasPendingBackground).toBe(false);
+    expect(snapshots).not.toHaveBeenCalled();
+  } finally { snapshots.mockRestore(); }
   const delivered=agent.session.snapshotEvents().find(e=>e.type==="user/message"&&e.data.source.kind==="moa-background-result");
   expect(delivered?.type==="user/message"&&(delivered.data.source as any).form).toBe("notice");
  }finally{gate.resolve("cleanup");await off();await ctx.fiber.dispose();}

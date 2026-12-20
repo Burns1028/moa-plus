@@ -26,15 +26,15 @@ MoA+ adds six coordination tools to DSH.
 
 Workers share the workspace by default. Give each change one writer. Request `workspace: "isolated"` for a separate Git worktree. An `Investigator` gathers evidence, a `Researcher` looks up sources, and an `Executor` edits files or runs tests. When a claim needs a second opinion, the Coordinator can ask a `Critic` to check it. DSH supplies the underlying tools and permissions. By default, Workers handle execution. Set `thinCoordinator: false` to let the Coordinator use DSH's permitted execution tools as well.
 
-Typing `@` in an enabled MoA+ Coordinator also exposes five built-in orchestration packs (**并行攻坚**, **多方会审**, **协同探索**, **迭代精修**, **统筹推进**) that expand into editable prompts. See the [orchestration guide](docs/orchestration.md).
+Type `@` in the main MoA+ conversation to choose one of five editable prompts (**并行攻坚**, **多方会审**, **协同探索**, **迭代精修**, **统筹推进**). See the [collaboration guide](docs/orchestration.md).
 
 ---
 
 ## Quick start
 
-These features describe the source checkout. The commands below install the tagged stable release **[MoA+ v0.3.4](https://github.com/Burns1028/moa-plus/releases/tag/v0.3.4)**. Requires **Node 24.9+**, npm, and Git.
+The six tools above describe this source checkout. The commands below install **[MoA+ v0.3.4](https://github.com/Burns1028/moa-plus/releases/tag/v0.3.4)**, the stable release with the earlier tool set. To test this checkout instead, open its root directory and start at `npm ci`.
 
-Clone the repository and launch an isolated Web runtime (prepared with the matching DSH `0.2.1-rc.3` compatibility profile without touching your personal Desktop app or `~/.dsh`):
+You’ll need **Node 24.9+**, npm and Git. Use a new, empty directory outside the checkout for each build. This example prepares DSH `0.2.1-rc.3` in `$HOME/moa-plus-web`, separate from your Desktop app and `~/.dsh`.
 
 ```sh
 git clone --branch v0.3.4 --single-branch https://github.com/Burns1028/moa-plus.git
@@ -43,8 +43,8 @@ npm ci
 node scripts/apply-native-compat.mjs --dry-run
 node scripts/apply-native-compat.mjs --backup "$PWD/.superpowers/native-backup"
 npm run build
-node scripts/moa.mjs setup --dir /absolute/empty-moa-runtime
-node scripts/moa.mjs start --dir /absolute/empty-moa-runtime
+node scripts/moa.mjs setup --dir "$HOME/moa-plus-web"
+node scripts/moa.mjs start --dir "$HOME/moa-plus-web"
 ```
 
 Configure a model in native settings, open a new conversation, and toggle **MoA+** on before your first message.

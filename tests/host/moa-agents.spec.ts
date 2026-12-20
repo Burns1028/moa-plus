@@ -805,7 +805,7 @@ it("restricts Explorer's native execution tools to read-only capabilities", asyn
       sessionId: SessionId("reader"),
       meta: { cwd: f.root },
     });
-    const dispose = applyRoleRestrictions(f.ctx, agent, "Explorer");
+    const { dispose } = applyRoleRestrictions(f.ctx, agent, "Explorer")!;
     expect(f.ctx.tools.get("read", agent)).toBeDefined();
     expect(f.ctx.tools.get("grep", agent)).toBeDefined();
     expect(f.ctx.tools.get("glob", agent)).toBeDefined();

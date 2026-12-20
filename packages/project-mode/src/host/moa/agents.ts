@@ -186,27 +186,6 @@ export class MoAAgents {
       subprocess: presets?.serviceFor(agent, "subprocess") ?? agent.ctx.get("subprocess"),
     });
   }
-  /** Forward one self-contained human request, never runtime context, previous
-   * turns, attachment placeholders or an arbitrary subset of corrections. */
-  currentAssignment(agent: Agent, name: string): WorkAssignment {
-    this.host.requireCoordinator(agent);
-    const events = agent.session.snapshotEvents();
-    const start = events.findLastIndex(e => e.type === "turn/start" || e.type === "turn/end");
-    const turn = events.slice(start + 1);
-    const input = turn.filter((e): e is SessionEvent<"user/message"> =>
-      e.type === "user/message" && e.surfaceOp === "append" && e.data.source.kind === "user");
-    const previous = events.findLast(e => e.type === "turn/end");
-    const needsContext = previous && previous.data.reason.kind !== "completed" ||
-      turn.some(e => e.type === "tool/call" && ["ask_user_question", "ask_user"].includes(e.data.name));
-    const request = input[0];
-    if (events[start]?.type !== "turn/start" || needsContext || input.length !== 1 || !request || !agent.session.surface.nodes.includes(request.seq) ||
-        !request.data.content.every((block) => block.type === "text"))
-      throw new Error("moa/explicit-task-required: use tasks with the applicable instructions and file references");
-    const task = request.data.content.map((block) => block.text).join("\n");
-    if (!task.trim()) throw new Error("moa/explicit-task-required: provide a task description");
-    return { name, task, role: "Executor" };
-  }
-
   dispatch(
     agent: Agent,
     tasks: WorkAssignment[],
@@ -391,7 +370,7 @@ export class MoAAgents {
           ? [`Required evidence:\n${item.evidence_required}`]
           : []),
         ...(item.constraints
-          ? [`Constraints & prohibitions:\n${item.constraints}`]
+          ? [`Constraints:\n${item.constraints}`]
           : []),
       ];
       try {
@@ -776,8 +755,6 @@ export class MoAAgents {
       this.host.ctx.agents.get(agent.id) !== agent
     )
       throw new Error("moa/not-member");
-    if (input.wait === "selected" && !input.ids?.length)
-      throw new Error("moa/selection-required");
     if (
       input.history &&
       (!Number.isInteger(input.history.offset) ||
@@ -867,13 +844,20 @@ export class MoAAgents {
           };
           if (!input.wait) return snapshot;
           signal.throwIfAborted();
-          if (agent.inbox.nextStep.length)
+          // Successful reports from the requested workers satisfy this wait.
+          // Leave them in the native inbox for the same next model step.
+          const completions = (this.host.record(rootId) ?? current).completions;
+          if (agent.inbox.nextStep.some(({ source }) =>
+            source.kind !== "project-mode-result" ||
+            !children.some(child => child.workerId === source.workerId) ||
+            completions.findLast(c => c.id === source.completionId)?.outcome !== "completed"
+          ))
             return { ...snapshot, reason: "interrupted" as const };
           if (
             children.every(
               (child) =>
                 child.status === "idle" ||
-                (input.wait === "all" && child.acknowledgedLingering),
+                ((!input.ids || input.wait === "all") && child.acknowledgedLingering),
             ) &&
             !this.awaitingReport(rootId, agent.id, children)
           )

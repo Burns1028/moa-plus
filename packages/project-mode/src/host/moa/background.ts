@@ -1,6 +1,6 @@
 import { moaToolNames } from "../../shared/tool-names.ts";
 import type { Context } from "@deepseek-ai/cordis";
-import { appendPluginRecord, pluginRecordOf } from "@deepseek-ai/dsh-session";
+import { appendPluginRecord, pluginRecordOf, SessionSeq } from "@deepseek-ai/dsh-session";
 import type { Agent, BackgroundReceipt, ToolActivityStarted } from "@deepseek-ai/dsh-agent";
 import { createUserMessage, type UserMessage } from "@deepseek-ai/dsh-llm";
 import type { ToolExecutionResult } from "@deepseek-ai/dsh-tools";
@@ -56,23 +56,34 @@ const backgroundRecordSchema = z.object({
   delivery: messageSchema,
 }).passthrough();
 
-function records(agent: Agent): BackgroundResultData[] {
-  return agent.session.snapshotEvents().flatMap(event => {
-    const record = pluginRecordOf(event);
-    if (record?.type !== backgroundRecordType) return [];
-    const data = backgroundRecordSchema.parse(record.data) as unknown as BackgroundResultData;
-    return data.receipt.owner === agent.id ? [data] : [];
-  });
-}
-function receipts(agent: Agent): BackgroundReceipt[] {
-  return agent.session.snapshotEvents().flatMap(e => {
-    if (e.type !== "tool/result" || !e.data.meta || typeof e.data.meta !== "object" || Array.isArray(e.data.meta)) return [];
-    const receipt = e.data.meta.moaBackground as unknown as BackgroundReceipt | undefined;
-    return receipt?.owner === agent.id ? [receipt] : [];
-  });
-}
-function consumed(agent: Agent, message: UserMessage): boolean {
-  return agent.session.snapshotEvents().some(e => e.type === "user/message" && e.data.id === message.id);
+/** Fold the native append-only log once per binding. Forks never inherit jobs. */
+function backgroundHistory(agent: Agent) {
+  const receipts = new Map<string, BackgroundReceipt>();
+  const results = new Map<string, BackgroundResultData>();
+  const committed = new Set<string>();
+  let cursor = agent.session.inheritedEventCount;
+  return () => {
+    const end = agent.session.seq;
+    if (end !== cursor) {
+      for (const event of agent.session.snapshotEvents(cursor, end)) {
+        if (event.type === "user/message") committed.add(event.data.id);
+        if (event.type === "tool/result") {
+          const meta = event.data.meta;
+          if (!meta || typeof meta !== "object" || Array.isArray(meta)) continue;
+          const receipt = meta.moaBackground as unknown as BackgroundReceipt | undefined;
+          if (receipt?.owner === agent.id) receipts.set(backgroundHandle(receipt), receipt);
+        }
+        const record = pluginRecordOf(event);
+        if (record?.type !== backgroundRecordType) continue;
+        // Validate once, then retain the immutable event rather than a copy of its payload.
+        backgroundRecordSchema.parse(record.data);
+        const data = record.data as BackgroundResultData;
+        if (data.receipt.owner === agent.id) results.set(backgroundHandle(data.receipt), data);
+      }
+      cursor = end;
+    }
+    return { receipts, results, committed };
+  };
 }
 
 /** Install policy and receipts on one native owner; the loop retains all execution ownership. */
@@ -88,31 +99,28 @@ export async function bindBackground(
   if (!Number.isFinite(slowSeconds) || slowSeconds < 0) throw new Error("slowToolBackgroundAfterSeconds must be finite and nonnegative");
   const detachController = jobs.attachController("moa-background");
   const disposers: (() => void)[] = [];
-  const toolNameForReceipt = (receipt: Pick<BackgroundReceipt, "callSeq">): string | undefined => {
-    const call = agent.session
-      .snapshotEvents()
-      .find((e) => e.type === "tool/call" && e.seq === receipt.callSeq);
-    return call?.type === "tool/call" ? call.data.name : undefined;
-  };
+  const history = backgroundHistory(agent);
   const watchers = new Set<() => void>();
   const pending = new Map<string, { receipt: BackgroundReceipt; result: BackgroundResultData["result"]; additionalContexts: readonly UserMessage[] }>();
   const disable = agent.enableToolBackground({ hasPendingResult: () => {
     if (pending.size) return true;
     // A successful Kill may park a fully persisted result for deliberate resume.
     if (agent.moaStopped) return false;
-    const completed = records(agent);
-    return receipts(agent).some(receipt => {
-      const result = completed.find(item => backgroundHandle(item.receipt) === backgroundHandle(receipt));
-      return !result || !consumed(agent, result.delivery);
-    });
+    const { receipts, results, committed } = history();
+    for (const key of receipts.keys()) {
+      const result = results.get(key);
+      if (!result || !committed.has(result.delivery.id)) return true;
+    }
+    return false;
   } });
   let disposing = false;
   let admission = Promise.resolve();
   async function deliver(record: BackgroundResultData): Promise<void> {
-    if (disposing || agent.moaStopped || consumed(agent, record.delivery)) return;
+    const { committed } = history();
+    if (disposing || agent.moaStopped || committed.has(record.delivery.id)) return;
     const messages = [record.delivery, ...record.additionalContexts];
     const pending = new Set([...agent.inbox.nextStep, ...agent.inbox.nextTurn].map(m => m.id));
-    const missing = messages.filter(m => !pending.has(m.id) && !consumed(agent, m));
+    const missing = messages.filter(m => !pending.has(m.id) && !committed.has(m.id));
     const checkpoint = Promise.withResolvers<void>();
     admission = checkpoint.promise;
     admission.catch(() => {});
@@ -124,9 +132,10 @@ export async function bindBackground(
   }
   async function recordResult(receipt: BackgroundReceipt, result: BackgroundResultData["result"], additionalContexts: readonly UserMessage[] = []): Promise<void> {
     const handle = backgroundHandle(receipt);
-    let record = records(agent).find(r => backgroundHandle(r.receipt) === handle);
+    let record = history().results.get(handle);
     if (!record) {
-      const toolName = toolNameForReceipt(receipt);
+      const call = agent.session.eventAt(SessionSeq(receipt.callSeq));
+      const toolName = call?.type === "tool/call" ? call.data.name : undefined;
       const delivery = createUserMessage({
         source: {
           kind: "moa-background-result",
@@ -168,21 +177,25 @@ export async function bindBackground(
     // re-admitting messages currently in this pre-step's claimed batch.
     const claimed = new Set(_payload.messages.map(m => m.id));
     for (const [key, value] of pending) {
-      const logged = records(agent).find(r => backgroundHandle(r.receipt) === key);
+      const logged = history().results.get(key);
       if (logged && claimed.has(logged.delivery.id)) continue;
       await recordResult(value.receipt, value.result, value.additionalContexts);
       pending.delete(key);
     }
-    for (const record of records(agent)) if (!claimed.has(record.delivery.id) && !consumed(agent, record.delivery)) await deliver(record);
+    const { results, committed } = history();
+    for (const record of [...results.values()]) {
+      if (!claimed.has(record.delivery.id) && !committed.has(record.delivery.id)) await deliver(record);
+    }
     // A failed flush prevents inference. A later explicit wake retries the same
     // canonical result and stable message identity before entering the model.
     await admission;
     return next();
   }));
   try {
-    const recovered = records(agent);
-    for (const receipt of receipts(agent)) {
-      if (records(agent).some(r => backgroundHandle(r.receipt) === backgroundHandle(receipt))) continue;
+    const { receipts, results } = history();
+    const recovered = [...results.values()];
+    for (const [key, receipt] of receipts) {
+      if (results.has(key)) continue;
       try { jobs.get(receipt.jobId as JobId, agent.id); }
       catch { await recordResult(receipt, { isError: true, content: [{ type: "text", text: "Background execution interrupted: native job is unavailable after recovery." }], error: { message: "Background execution interrupted", info: { name: "BackgroundInterrupted", code: "MOA_BACKGROUND_UNAVAILABLE" } } }); }
     }
@@ -219,8 +232,8 @@ function watchActivity(
 ): () => void {
   // Protocol waits own their timeout, inbox interruption and final Tool Result.
   const args = activity.execution.arguments as { mode?: unknown; wait?: unknown } | undefined;
-  if (([moaToolNames.message, "SendMessage"].includes(activity.execution.name) && args?.mode === "request") ||
-      ([moaToolNames.observe, "QueryAgent"].includes(activity.execution.name) && (args?.wait === "all" || args?.wait === "selected"))) return () => {};
+  if ((activity.execution.name === moaToolNames.message && args?.mode === "request") ||
+      (activity.execution.name === moaToolNames.observe && args?.wait)) return () => {};
   const started = Date.now();
   const abort = new AbortController();
   const signal = AbortSignal.any([activity.execution.signal, abort.signal]);

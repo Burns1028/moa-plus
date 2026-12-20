@@ -137,96 +137,68 @@ const acceptedRoleEnum = [
   "General-purpose",
 ] as const;
 
-const assignmentSchema = z.object({
-  tasks: z
-    .array(
-      z.object({
-        name: z.string().min(1),
-        task: z.string().min(1),
-        role: z.enum(acceptedRoleEnum),
-        workspace: z.enum(["shared", "isolated"]).optional(),
-        reportTo: z.string().min(1).optional(),
-        nested: z.boolean().optional(),
-        evidence_required: z.string().min(1).optional(),
-        constraints: z.string().min(1).optional(),
-        effort: z.enum(["low", "medium", "high"]).optional(),
-        model: z.string().min(1).optional(),
-      }),
-    )
-    .min(1)
-    .max(20),
+const optionalText = z.string().trim().optional().transform(value => value || undefined);
+const assignment = z.object({
+  name: z.string().trim().min(1),
+  task: z.string().trim().min(1),
+  role: z.enum(acceptedRoleEnum),
+  workspace: z.enum(["shared", "isolated"]).optional(),
+  reportTo: optionalText,
+  nested: z.boolean().optional(),
+  evidence_required: optionalText,
+  constraints: optionalText,
+  effort: z.enum(["low", "medium", "high"]).optional(),
+  model: optionalText,
 });
-const roleDescription =
-  "Investigator traces causes in source material. Critic checks a specific claim against evidence. Researcher searches web and files. Executor runs commands, edits and tests.";
+const assignmentSchema = z.object({ tasks: z.array(assignment).min(1).max(20) });
+const branchSchema = assignment.extend({ source: z.string().trim().min(1) });
+const assignmentParameters = {
+  name: { type: "string", required: true },
+  task: { type: "string", required: true },
+  role: {
+    type: "string",
+    required: true,
+    enum: publicRoleEnum,
+    description:
+      "Investigator traces causes in source material. Critic checks a specific claim against evidence. Researcher searches web and files. Executor runs commands, edits and tests.",
+  },
+  workspace: {
+    type: "string",
+    enum: ["shared", "isolated"],
+    description: "Shared by default. Isolated creates a separate Git worktree.",
+  },
+  evidence_required: { type: "string", description: "Key evidence to cite." },
+  constraints: { type: "string", description: "Scope and restrictions." },
+  effort: {
+    type: "string",
+    enum: ["low", "medium", "high"],
+    description: "Low for lookups, medium for bounded checks, high for complex reasoning.",
+  },
+  model: { type: "string", description: "Optional configured model ID." },
+  reportTo: { type: "string", description: "Recipient session ID. Defaults to the creator." },
+  nested: { type: "boolean" },
+} as const;
+
 export function createWorkDispatcher(agents: MoAAgents) {
   return defineTool({
     name: moaToolNames.dispatch,
-    description: "Start specialists in parallel with tasks, or forward a standalone request to one Executor with owner.",
+    description: "Assign one task per specialist. Group independent tasks in one call to run them in parallel.",
     parameters: {
       tasks: {
         type: "array",
+        required: true,
         description: "One focused question per worker with relevant context and attachment references.",
         items: {
           type: "object",
-          properties: {
-            name: { type: "string", required: true },
-            task: { type: "string", required: true },
-            role: {
-              type: "string",
-              required: true,
-              enum: [...publicRoleEnum],
-              description: roleDescription,
-            },
-            workspace: {
-              type: "string",
-              enum: ["shared", "isolated"],
-              description:
-                "Shared by default. Use isolated for work that should stay in a separate Git worktree.",
-            },
-            evidence_required: {
-              type: "string",
-              description:
-                "Key evidence to cite, such as records, paths or exit codes.",
-            },
-            constraints: {
-              type: "string",
-              description:
-                "Scope and restrictions.",
-            },
-            effort: {
-              type: "string",
-              enum: ["low", "medium", "high"],
-              description:
-                "Use medium for bounded evidence checks, low for lookups, high for complex reasoning.",
-            },
-            model: {
-              type: "string",
-              description:
-                "Optional configured model ID.",
-            },
-            reportTo: {
-              type: "string",
-              description:
-                "Existing recipient session ID. Defaults to the creator.",
-            },
-            nested: { type: "boolean" },
-          },
+          properties: assignmentParameters,
           additionalProperties: false,
         },
-      },
-      owner: {
-        type: "string",
-        description: "Coordinator only. Name one Executor to receive this turn's single human text verbatim. Use tasks for prior context or attachments.",
       },
     },
     output,
     async execute(args, exec) {
       if (!exec.agent) throw new Error("moa/agent-required");
-      if ((args.owner === undefined) === (args.tasks === undefined))
-        throw new Error("moa/choose-owner-or-tasks: supply either owner or tasks");
-      const tasks = args.owner === undefined
-        ? assignmentSchema.parse(args).tasks
-        : [agents.currentAssignment(exec.agent, z.string().trim().min(1).parse(args.owner))];
+      const { tasks } = assignmentSchema.parse(args);
       return JSON.stringify(
         await agents.dispatch(
           exec.agent,
@@ -250,35 +222,12 @@ export function createContextBrancher(agents: MoAAgents) {
         required: true,
         description: "Source agent session ID",
       },
-      name: { type: "string", required: true },
-      task: { type: "string", required: true },
-      role: {
-        type: "string",
-        required: true,
-        enum: [...publicRoleEnum],
-        description: roleDescription,
-      },
-      workspace: { type: "string", enum: ["shared", "isolated"] },
-      evidence_required: { type: "string" },
-      constraints: { type: "string" },
-      effort: { type: "string", enum: ["low", "medium", "high"] },
-      model: { type: "string" },
-      reportTo: {
-        type: "string",
-        description:
-          "Existing recipient session ID. Defaults to the creator.",
-      },
-      nested: { type: "boolean" },
+      ...assignmentParameters,
     },
     output,
     async execute(args, exec) {
       if (!exec.agent) throw new Error("moa/agent-required");
-      const { source, ...item } = z
-        .object({
-          source: z.string().min(1),
-          ...assignmentSchema.shape.tasks.element.shape,
-        })
-        .parse(args);
+      const { source, ...item } = branchSchema.parse(args);
       return JSON.stringify(
         await agents.branch(
           exec.agent,

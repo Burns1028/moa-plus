@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deliveryGap, observeNativeOutcome } from './outcome-observation.mjs';
+import { countToolErrors, deliveryGap, observeNativeOutcome } from './outcome-observation.mjs';
 
 const event = (type, seq, data = {}) => ({ type, seq, time: seq, data });
 const assistant = (seq, text, extra = []) => event('assistant/message', seq, {
@@ -11,25 +11,45 @@ const step = event('step/start', 1, { turn: 1, step: 1 });
 const finish = event('step/end', 3, { turn: 1, step: 1 });
 const tool = { type: 'tool-call', id: 'call-1', name: 'read', arguments: '{}' };
 
-test('delivery requires terminal text and the current review, even if the native turn completed', () => {
+test('tool failures count once per session across forks and retries without invalidating delivery', () => {
+  const result = (seq, isError) => event('tool/result', seq, { message: { isError } });
+  const agent = (id, events, inheritedEventCount = 0) => ({
+    id, session: { inheritedEventCount, snapshotEvents: () => events },
+  });
+  const prefix = [start, step, result(2, true), result(3, false)];
+  const root = [...prefix, assistant(4, 'done'), event('turn/end', 5, { turn: 1, reason: { kind: 'completed' } })];
+  const fork = [...prefix, result(4, true), result(5, true), result(6, false)];
+  const worker = agent('worker', fork, prefix.length);
+  assert.equal(countToolErrors([agent('root', root), worker, worker]), 3);
+  assert.equal(countToolErrors([agent('clean', [
+    result(0, false), result(1, 'true'), event('tool/call', 2, { message: { isError: true } }),
+  ])]), 0);
+  assert.equal(deliveryGap(root, [{ status: 'idle', events: fork }]), null);
+});
+
+test('delivery requires an uninterrupted final answer on the completed turn', () => {
   const end = event('turn/end', 4, { turn: 1, reason: { kind: 'completed' } });
-  const events = [start, step, assistant(2, 'done'), finish, end];
-  const verifier = { kind: 'verifier', status: 'idle', events: [] };
-  assert.equal(deliveryGap(events, []), null);
-  assert.equal(deliveryGap([start, step, assistant(2, 'checking', [tool]), finish, end], []), 'missing-final-answer');
-  for (const review of [undefined, { turn: 1, phase: 'halted' }, { turn: 0, phase: 'passed' }])
-    assert.equal(deliveryGap(events, [verifier], review), 'review-not-passed');
-  assert.equal(deliveryGap(events, [verifier], { turn: 1, phase: 'passed' }), null);
+  const answer = assistant(2, 'done');
+  const interrupted = assistant(2, 'partial');
+  interrupted.data.interrupted = true;
+  assert.equal(deliveryGap([start, step, answer, finish, end], []), null);
+  assert.equal(deliveryGap([start, step, answer, finish], []), 'turn-incomplete');
+  assert.equal(deliveryGap([start, step, finish, end], []), 'missing-final-answer');
+  for (const message of [assistant(2, ' '), assistant(2, 'checking', [tool]), interrupted])
+    assert.equal(deliveryGap([start, step, message, finish, end], []), 'missing-final-answer');
+  const laterEnd = event('turn/end', 6, { turn: 2, reason: { kind: 'completed' } });
+  assert.equal(deliveryGap([start, step, answer, finish, end, laterEnd], []), 'missing-final-answer');
 });
 
 test('work left running in another session prevents delivery', () => {
   const events = [start, step, assistant(2, 'done'), finish, event('turn/end', 4, { turn: 1, reason: { kind: 'completed' } })];
-  const worker = { kind: 'worker', status: 'running', events: [event('job/registered', 1, { jobId: 'a' })] };
+  const worker = { status: 'running', events: [event('job/registered', 1, { jobId: 'a' })] };
   assert.equal(deliveryGap(events, [worker]), 'active-agent');
   worker.status = 'idle';
   assert.equal(deliveryGap(events, [worker]), 'active-job');
   worker.events.push(event('job/settled', 2, { jobId: 'a' }));
   assert.equal(deliveryGap(events, [worker]), null);
+  assert.equal(deliveryGap(events, [{ ...worker, pendingBackground: true }]), 'active-job');
 });
 
 test('final text survives ordinary step/end and records the actual last turn/end', () => {
@@ -53,7 +73,9 @@ test('only the last assistant message can be the candidate', () => {
 
 test('a candidate can exist on an aborted turn without implying completion', () => {
   const reason = { kind: 'aborted', cause: { kind: 'user' } };
-  const result = observeNativeOutcome([start, step, assistant(2, 'A final candidate'), finish, event('turn/end', 4, { turn: 1, reason })]);
+  const events = [start, step, assistant(2, 'A final candidate'), finish, event('turn/end', 4, { turn: 1, reason })];
+  const result = observeNativeOutcome(events);
+  assert.equal(deliveryGap(events, []), 'turn-incomplete');
   assert.deepEqual(result.endReason, reason);
   assert.deepEqual(result.terminalCandidate, { characters: 17, seq: 2 });
   assert.equal(Object.hasOwn(result, 'completed'), false);

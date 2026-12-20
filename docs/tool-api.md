@@ -8,17 +8,9 @@ Fresh model schemas use only the `moa_*` names. Existing Session call names rema
 
 ## moa_dispatch
 
-With the default `thinCoordinator: true`, the Coordinator can list paths with `glob` to scope assignments. Workers inspect contents and execute commands. `coordinatorHeavyTools` reserves `pwsh`, `bash`, `edit`, `write`, `read`, `grep`, `read_image`, `web_search` and `web_fetch` for Workers. Assigning more Workers or receiving reports leaves the Coordinator’s tool list unchanged. Use `moa_observe` to retrieve full reports.
+With the default `thinCoordinator: true`, Workers locate and inspect files and execute commands. `coordinatorHeavyTools` reserves `pwsh`, `bash`, `edit`, `write`, `glob`, `read`, `grep`, `read_image`, `web_search` and `web_fetch` for Workers. Assigning more Workers or receiving reports leaves the Coordinator’s tool list unchanged. Use `moa_observe` to retrieve full reports.
 
-Start one to twenty native Workers with independent histories. The result contains admission receipts. Each Worker reports when it finishes.
-
-For a standalone execution request, the Coordinator can name one Executor to receive the user's text directly.
-
-```json
-{"owner":"implementation"}
-```
-
-This form requires one visible, text-only human message in a new task. Resumed tasks and turns with interactive answers require explicit assignments. It forwards the message without copying earlier turns or internal messages. The Executor uses the same permissions, shared workspace and result delivery as an explicit assignment. Use `tasks` for a task that depends on prior discussion, attachments, corrections, or a particular role. Sending both forms fails before creating a Worker.
+The required `tasks` array starts one to twenty native Workers with independent histories. Each item specifies a role and assignment, including any relevant context, corrections or attachment references. The result contains admission receipts. Each Worker reports when it finishes.
 
 ```json
 {
@@ -148,7 +140,7 @@ Inspect direct managed children without running a model:
 {"ids":["<worker-id>"],"wait":"selected","timeout_ms":30000}
 ```
 
-`ids` defaults to all visible direct children. `wait` is `all` or `selected`; omitted means an immediate query. A waiting query returns on selected completion, eligible incoming next-step input, native cancellation, or timeout. Its default timeout is 30,000 ms. The waiting caller derives `Waiting`; Request remains `Running`. Explicit next-turn queue input does not interrupt this wait. Protocol waits own their exit conditions and are not transferred by the generic slow-tool background policy.
+`ids` defaults to all visible direct children. `wait` is `all` or `selected`. Omit it for an immediate query. Successful reports from the selected children stay in the native inbox until the group finishes. A user interruption, peer message, failed report or report outside the selection wakes the caller early. Native cancellation and timeout still apply. The default timeout is 30,000 ms. The waiting caller derives `Waiting` and Request remains `Running`. Explicit next-turn queue input stays queued. Protocol waits own their exit conditions and stay in the foreground.
 
 Results contain `children`, optionally `history`, and a wait `reason` of `done`, `interrupted`, or `timeout`. Each child's view includes native activity, availability, display phase, and derived `lifecycleState`: `Idle`, `Running`, `Waiting`, `Aborting`, or `Zombie`. A cold retained Session can be resumed; cold is not an unavailable/offline permission state.
 

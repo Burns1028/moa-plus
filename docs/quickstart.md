@@ -22,7 +22,7 @@ node scripts/moa.mjs doctor --dir /absolute/empty-moa-runtime
 node scripts/moa.mjs start --dir /absolute/empty-moa-runtime
 ```
 
-Check the read-only `doctor` result before starting. Resolve reported mismatches before configuring a model or sending a task.
+Check the read-only `doctor` result before starting. It compares the installed Host and Client files with this checkout, even when the version numbers match. Use a fresh `--dir` for a different build to preserve the existing runtime and its conversations.
 
 The compatibility command backs up the changed files before extending this checkout's dependencies. Setup installs the locked runtime and this plugin build in the chosen directory, with its own `home/`, `agents/`, configuration, documents, native backups, and plugin archive. It does not modify an installed Desktop app or reuse your personal `~/.dsh` profile.
 

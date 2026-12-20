@@ -45,11 +45,12 @@ Object.assign(workspace, {
   peerDependenciesMeta: bundle.peerDependenciesMeta,
   files: [
     "packages/project-mode/package.json",
-    ...bundle.files.map((file) => "packages/project-mode/" + file),
-    "docs",
-    "README.zh.md",
-    "THIRD_PARTY_NOTICES.md",
-    "CHANGELOG.md",
+    // Both packages ship the same documentation. Keep one copy at the root.
+    ...bundle.files.map((file) =>
+      file === "docs" || file === "LICENSE" || file.endsWith(".md")
+        ? file
+        : "packages/project-mode/" + file,
+    ),
   ],
 });
 await writeFile(

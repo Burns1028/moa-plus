@@ -6,7 +6,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { cases } from './suite.mjs';
-import { deliveryGap, observeNativeOutcome } from './outcome-observation.mjs';
+import { countToolErrors, deliveryGap, observeNativeOutcome } from './outcome-observation.mjs';
 import { armMode, createCompactionObserver, earlyCompactionPolicy, flushLiveSessions, requestRoutingMetadata, verifyCompactionConfig } from './compaction-control.mjs';
 
 const [manifestPath, runId, stage, bootOnly] = process.argv.slice(2);
@@ -150,11 +150,9 @@ try {
       void stop('aggregate-budget-exceeded');
       throw new Error('Evaluation aggregate request/token budget reached');
     }
-    const notes = (options.messages ?? []).filter(message => message.role === 'user' && message.source?.kind === 'moa-notes');
     const request = { sessionId: options.sessionId, provider: options.provider, model: options.model,
       ...requestRoutingMetadata(options),
-      reasoningEffort: options.reasoningEffort, startedAt: Date.now(), toolNames: (options.tools ?? []).map(tool => tool.name),
-      notesSnapshotCount: notes.length, notesSnapshotCharacters: notes.reduce((sum, message) => sum + textOf(message).length, 0) };
+      reasoningEffort: options.reasoningEffort, startedAt: Date.now(), toolNames: (options.tools ?? []).map(tool => tool.name) };
     requests.push(request);
     const upstream = next();
     return (async function* () {
@@ -195,7 +193,7 @@ try {
       }
     })()]);
     result.stopReason ??= deliveryGap(root.session.snapshotEvents(), agents.map(agent => ({
-      kind: agentKind(agent), status: agent.status, events: agent.session.snapshotEvents(),
+      status: agent.status, pendingBackground: agent.moaHasPendingBackground, events: agent.session.snapshotEvents(),
     })));
     result.completed = !result.stopReason;
   }
@@ -211,13 +209,14 @@ try {
   }
   const events = root?.session.snapshotEvents() ?? [];
   Object.assign(result, observeNativeOutcome(events));
+  result.toolErrorCount = countToolErrors(agents);
   if (root) {
     result.finalReply = textOf(events.filter(event => event.type === 'assistant/message').at(-1)?.data.message);
     result.rootStepCount = events.filter(event => event.type === 'step/start').length;
     result.rootTurnCount = events.filter(event => event.type === 'turn/end').length;
     result.rootTextMessages = textMessages;
   }
-  result.agents = agents.map(agent => ({ id: agent.id, kind: agentKind(agent),
+  result.agents = agents.map(agent => ({ id: agent.id, kind: agent === root ? 'root' : 'worker',
     finalStatus: agent.status, stepCount: agent.session.snapshotEvents().filter(event => event.type === 'step/start').length }));
   result.validControl = moa || agents.length === 1;
   if (!result.validControl) errors.push({ phase: 'control', message: 'Single-agent baseline unexpectedly created a child' });
@@ -235,10 +234,4 @@ try {
   console.log(JSON.stringify({ id: runId, completed: result.completed, responseElapsedMs: result.responseElapsedMs,
     requests: requests.length, totalTokens: result.usage.totalTokens, agents: result.agents.length, stopReason: result.stopReason }));
   if (shutdown) await shutdown.shutdown(0);
-}
-
-function agentKind(agent) {
-  if (agent === root) return 'root';
-  if (/^moa-builder-/.test(agent.id)) return 'builder';
-  return /^moa-verifier-/.test(agent.id) ? 'verifier' : 'worker';
 }

@@ -4,7 +4,7 @@ Start with [MOA responsibilities](docs/moa-architecture.md), the [code architect
 
 ## Local setup
 
-Use Node 24.9+, npm and Git. MoA+ v0.3.4 supports the explicit DSH 0.2.1-rc.3 profile in this checkout (22 native packages across 50 file paths) and the separately audited DSH 0.2.2-rc.1 / Desktop Next profile. See docs/native-compatibility.md for exact runtime and platform requirements. The published v0.2.0 runtime used 19 packages / 43 paths; v0.1.23 used three earlier extensions. Do not mix a plugin branch with an older runtime.
+Use Node 24.9+, npm and Git. This checkout has separate compatibility profiles for DSH 0.2.1-rc.3 and DSH 0.2.2-rc.1 / Desktop Next. Build the plugin and prepare its runtime from the same checkout, even when two builds share a version number. See [native compatibility](docs/native-compatibility.md) for platform requirements.
 
 ```sh
 npm ci
@@ -56,7 +56,7 @@ Use [manual verification](docs/manual-verification.md) for real application chan
 
 Keep README installation claims consistent with the compatibility helper. Keep current release capabilities separate from the historical v0.1.23 media and installation instructions. A version bump must be accompanied by a matching tag and release assets. Update Tool API for transport changes and the architecture guide for ownership changes. Preserve published tags/assets; prepare a new release for runtime changes.
 
-The optional first-run launcher lives in `scripts/project-mode.mjs`; its exact native dependency template and lockfile live in `runtime/rc3`. Keep preparation explicit, reuse the existing compatibility manifest, and verify setup in a new directory. Never use an existing personal profile as an installation fixture. The launcher CI exercises macOS and Linux; a full Windows installation has not been verified.
+The optional first-run launcher lives in `scripts/moa.mjs`. Its native dependency template and lockfile live in `runtime/rc3`. Keep preparation explicit, reuse the existing compatibility manifest, and verify setup in a new directory outside the checkout. Keep personal profiles separate from test fixtures. The launcher CI exercises macOS and Linux. A full Windows installation has not been verified.
 
 The updated rc.2 Desktop Next profile separately implements protected Windows
 nonpersistent PowerShell/Bash execution, using existing regular records, the

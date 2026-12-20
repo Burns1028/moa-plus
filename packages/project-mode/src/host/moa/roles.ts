@@ -7,8 +7,8 @@ export function applyRoleRestrictions(
   ctx: Context,
   agent: Agent,
   role: WorkAssignment["role"],
-): () => void {
-  if (role === "Executor" || role === "General-purpose") return () => {};
+) {
+  if (role === "Executor" || role === "General-purpose") return;
   let names: readonly string[];
   switch (role) {
     case "Investigator":
@@ -29,6 +29,6 @@ export function applyRoleRestrictions(
       names = ["glob", "grep", "read"];
       break;
   }
-  const available = names.filter((name) => !!ctx.tools.get(name, agent));
-  return agent.ctx.tools.restrict({ allow: available });
+  const allow = names.filter((name) => !!ctx.tools.get(name, agent));
+  return { allow, dispose: agent.ctx.tools.restrict({ allow }) };
 }

@@ -32,9 +32,9 @@ MoA+ 在 DSH 上增加六个协调工具。
 
 ## 快速开始
 
-上文介绍当前源码的功能。以下命令安装已发布的稳定版 **[MoA+ v0.3.4](https://github.com/Burns1028/moa-plus/releases/tag/v0.3.4)**。需要 **Node 24.9+**、npm 和 Git。
+上文的六个协调工具对应这份源码。下方命令安装的是稳定版 **[MoA+ v0.3.4](https://github.com/Burns1028/moa-plus/releases/tag/v0.3.4)**，它仍使用此前的工具集。要体验这份源码，请在当前仓库根目录从 `npm ci` 开始执行。
 
-克隆仓库并启动独立的 Web 运行时（内置匹配的 DSH `0.2.1-rc.3` 兼容环境，不会改动你本机的 Desktop 应用或 `~/.dsh`）：
+需要 **Node 24.9+**、npm 和 Git。每次测试不同构建时，请在仓库外另选一个空目录。以下示例在 `$HOME/moa-plus-web` 中准备独立的 DSH `0.2.1-rc.3` Web 环境，不影响本机 Desktop 应用或 `~/.dsh`。
 
 ```sh
 git clone --branch v0.3.4 --single-branch https://github.com/Burns1028/moa-plus.git
@@ -43,8 +43,8 @@ npm ci
 node scripts/apply-native-compat.mjs --dry-run
 node scripts/apply-native-compat.mjs --backup "$PWD/.superpowers/native-backup"
 npm run build
-node scripts/moa.mjs setup --dir /absolute/empty-moa-runtime
-node scripts/moa.mjs start --dir /absolute/empty-moa-runtime
+node scripts/moa.mjs setup --dir "$HOME/moa-plus-web"
+node scripts/moa.mjs start --dir "$HOME/moa-plus-web"
 ```
 
 启动后在原生设置中配置模型，新建会话并在首条消息前点亮 **MoA+** 即可开始。

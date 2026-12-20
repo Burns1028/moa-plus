@@ -680,23 +680,37 @@ const backgroundRecordSchema = z.object({
 	additionalContexts: z.array(messageSchema),
 	delivery: messageSchema
 }).passthrough();
-function records(agent) {
-	return agent.session.snapshotEvents().flatMap((event) => {
-		const record = pluginRecordOf(event);
-		if (record?.type !== backgroundRecordType) return [];
-		const data = backgroundRecordSchema.parse(record.data);
-		return data.receipt.owner === agent.id ? [data] : [];
-	});
-}
-function receipts(agent) {
-	return agent.session.snapshotEvents().flatMap((e) => {
-		if (e.type !== "tool/result" || !e.data.meta || typeof e.data.meta !== "object" || Array.isArray(e.data.meta)) return [];
-		const receipt = e.data.meta.moaBackground;
-		return receipt?.owner === agent.id ? [receipt] : [];
-	});
-}
-function consumed(agent, message) {
-	return agent.session.snapshotEvents().some((e) => e.type === "user/message" && e.data.id === message.id);
+/** Fold the native append-only log once per binding. Forks never inherit jobs. */
+function backgroundHistory(agent) {
+	const receipts = /* @__PURE__ */ new Map();
+	const results = /* @__PURE__ */ new Map();
+	const committed = /* @__PURE__ */ new Set();
+	let cursor = agent.session.inheritedEventCount;
+	return () => {
+		const end = agent.session.seq;
+		if (end !== cursor) {
+			for (const event of agent.session.snapshotEvents(cursor, end)) {
+				if (event.type === "user/message") committed.add(event.data.id);
+				if (event.type === "tool/result") {
+					const meta = event.data.meta;
+					if (!meta || typeof meta !== "object" || Array.isArray(meta)) continue;
+					const receipt = meta.moaBackground;
+					if (receipt?.owner === agent.id) receipts.set(backgroundHandle(receipt), receipt);
+				}
+				const record = pluginRecordOf(event);
+				if (record?.type !== backgroundRecordType) continue;
+				backgroundRecordSchema.parse(record.data);
+				const data = record.data;
+				if (data.receipt.owner === agent.id) results.set(backgroundHandle(data.receipt), data);
+			}
+			cursor = end;
+		}
+		return {
+			receipts,
+			results,
+			committed
+		};
+	};
 }
 /** Install policy and receipts on one native owner; the loop retains all execution ownership. */
 async function bindBackground(ctx, agent, config) {
@@ -706,28 +720,27 @@ async function bindBackground(ctx, agent, config) {
 	if (!Number.isFinite(slowSeconds) || slowSeconds < 0) throw new Error("slowToolBackgroundAfterSeconds must be finite and nonnegative");
 	const detachController = jobs.attachController("moa-background");
 	const disposers = [];
-	const toolNameForReceipt = (receipt) => {
-		const call = agent.session.snapshotEvents().find((e) => e.type === "tool/call" && e.seq === receipt.callSeq);
-		return call?.type === "tool/call" ? call.data.name : void 0;
-	};
+	const history = backgroundHistory(agent);
 	const watchers = /* @__PURE__ */ new Set();
 	const pending = /* @__PURE__ */ new Map();
 	const disable = agent.enableToolBackground({ hasPendingResult: () => {
 		if (pending.size) return true;
 		if (agent.moaStopped) return false;
-		const completed = records(agent);
-		return receipts(agent).some((receipt) => {
-			const result = completed.find((item) => backgroundHandle(item.receipt) === backgroundHandle(receipt));
-			return !result || !consumed(agent, result.delivery);
-		});
+		const { receipts, results, committed } = history();
+		for (const key of receipts.keys()) {
+			const result = results.get(key);
+			if (!result || !committed.has(result.delivery.id)) return true;
+		}
+		return false;
 	} });
 	let disposing = false;
 	let admission = Promise.resolve();
 	async function deliver(record) {
-		if (disposing || agent.moaStopped || consumed(agent, record.delivery)) return;
+		const { committed } = history();
+		if (disposing || agent.moaStopped || committed.has(record.delivery.id)) return;
 		const messages = [record.delivery, ...record.additionalContexts];
 		const pending = new Set([...agent.inbox.nextStep, ...agent.inbox.nextTurn].map((m) => m.id));
-		const missing = messages.filter((m) => !pending.has(m.id) && !consumed(agent, m));
+		const missing = messages.filter((m) => !pending.has(m.id) && !committed.has(m.id));
 		const checkpoint = Promise.withResolvers();
 		admission = checkpoint.promise;
 		admission.catch(() => {});
@@ -742,9 +755,10 @@ async function bindBackground(ctx, agent, config) {
 	}
 	async function recordResult(receipt, result, additionalContexts = []) {
 		const handle = backgroundHandle(receipt);
-		let record = records(agent).find((r) => backgroundHandle(r.receipt) === handle);
+		let record = history().results.get(handle);
 		if (!record) {
-			const toolName = toolNameForReceipt(receipt);
+			const call = agent.session.eventAt(SessionSeq(receipt.callSeq));
+			const toolName = call?.type === "tool/call" ? call.data.name : void 0;
 			record = {
 				receipt,
 				result,
@@ -800,19 +814,21 @@ async function bindBackground(ctx, agent, config) {
 	disposers.push(agent.ctx.on("agent/pre-step", async (_payload, next) => {
 		const claimed = new Set(_payload.messages.map((m) => m.id));
 		for (const [key, value] of pending) {
-			const logged = records(agent).find((r) => backgroundHandle(r.receipt) === key);
+			const logged = history().results.get(key);
 			if (logged && claimed.has(logged.delivery.id)) continue;
 			await recordResult(value.receipt, value.result, value.additionalContexts);
 			pending.delete(key);
 		}
-		for (const record of records(agent)) if (!claimed.has(record.delivery.id) && !consumed(agent, record.delivery)) await deliver(record);
+		const { results, committed } = history();
+		for (const record of [...results.values()]) if (!claimed.has(record.delivery.id) && !committed.has(record.delivery.id)) await deliver(record);
 		await admission;
 		return next();
 	}));
 	try {
-		const recovered = records(agent);
-		for (const receipt of receipts(agent)) {
-			if (records(agent).some((r) => backgroundHandle(r.receipt) === backgroundHandle(receipt))) continue;
+		const { receipts, results } = history();
+		const recovered = [...results.values()];
+		for (const [key, receipt] of receipts) {
+			if (results.has(key)) continue;
 			try {
 				jobs.get(receipt.jobId, agent.id);
 			} catch {
@@ -858,7 +874,7 @@ async function bindBackground(ctx, agent, config) {
 }
 function watchActivity(ctx, agent, activity, config) {
 	const args = activity.execution.arguments;
-	if ([moaToolNames.message, "SendMessage"].includes(activity.execution.name) && args?.mode === "request" || [moaToolNames.observe, "QueryAgent"].includes(activity.execution.name) && (args?.wait === "all" || args?.wait === "selected")) return () => {};
+	if (activity.execution.name === moaToolNames.message && args?.mode === "request" || activity.execution.name === moaToolNames.observe && args?.wait) return () => {};
 	const started = Date.now();
 	const abort = new AbortController();
 	const signal = AbortSignal.any([activity.execution.signal, abort.signal]);
@@ -1749,26 +1765,6 @@ var MoAAgents = class {
 			subprocess: presets?.serviceFor(agent, "subprocess") ?? agent.ctx.get("subprocess")
 		});
 	}
-	/** Forward one self-contained human request, never runtime context, previous
-	* turns, attachment placeholders or an arbitrary subset of corrections. */
-	currentAssignment(agent, name) {
-		this.host.requireCoordinator(agent);
-		const events = agent.session.snapshotEvents();
-		const start = events.findLastIndex((e) => e.type === "turn/start" || e.type === "turn/end");
-		const turn = events.slice(start + 1);
-		const input = turn.filter((e) => e.type === "user/message" && e.surfaceOp === "append" && e.data.source.kind === "user");
-		const previous = events.findLast((e) => e.type === "turn/end");
-		const needsContext = previous && previous.data.reason.kind !== "completed" || turn.some((e) => e.type === "tool/call" && ["ask_user_question", "ask_user"].includes(e.data.name));
-		const request = input[0];
-		if (events[start]?.type !== "turn/start" || needsContext || input.length !== 1 || !request || !agent.session.surface.nodes.includes(request.seq) || !request.data.content.every((block) => block.type === "text")) throw new Error("moa/explicit-task-required: use tasks with the applicable instructions and file references");
-		const task = request.data.content.map((block) => block.text).join("\n");
-		if (!task.trim()) throw new Error("moa/explicit-task-required: provide a task description");
-		return {
-			name,
-			task,
-			role: "Executor"
-		};
-	}
 	dispatch(agent, tasks, operationId, signal, seed) {
 		const key = JSON.stringify([agent.id, operationId]);
 		const pending = this.dispatches.get(key);
@@ -1899,7 +1895,7 @@ var MoAAgents = class {
 			const taskSections = [
 				item.task,
 				...item.evidence_required ? [`Required evidence:\n${item.evidence_required}`] : [],
-				...item.constraints ? [`Constraints & prohibitions:\n${item.constraints}`] : []
+				...item.constraints ? [`Constraints:\n${item.constraints}`] : []
 			];
 			try {
 				const result = await this.workers.spawnMoA(agent, {
@@ -2130,7 +2126,6 @@ var MoAAgents = class {
 	async observe(agent, input, signal) {
 		const record = this.host.record(agent.id) ?? this.host.owner(agent.id);
 		if (!record || record.project.mode !== "enabled" || this.host.ctx.agents.get(agent.id) !== agent) throw new Error("moa/not-member");
-		if (input.wait === "selected" && !input.ids?.length) throw new Error("moa/selection-required");
 		if (input.history && (!Number.isInteger(input.history.offset) || input.history.offset < 0 || !Number.isInteger(input.history.limit) || input.history.limit < 0)) throw new Error("moa/invalid-history-window");
 		if (input.wait) this.waiting.add(agent.id);
 		const rootId = SessionId(record.project.coordinatorSessionId);
@@ -2171,11 +2166,12 @@ var MoAAgents = class {
 					};
 					if (!input.wait) return snapshot;
 					signal.throwIfAborted();
-					if (agent.inbox.nextStep.length) return {
+					const completions = (this.host.record(rootId) ?? current).completions;
+					if (agent.inbox.nextStep.some(({ source }) => source.kind !== "project-mode-result" || !children.some((child) => child.workerId === source.workerId) || completions.findLast((c) => c.id === source.completionId)?.outcome !== "completed")) return {
 						...snapshot,
 						reason: "interrupted"
 					};
-					if (children.every((child) => child.status === "idle" || input.wait === "all" && child.acknowledgedLingering) && !this.awaitingReport(rootId, agent.id, children)) return {
+					if (children.every((child) => child.status === "idle" || (!input.ids || input.wait === "all") && child.acknowledgedLingering) && !this.awaitingReport(rootId, agent.id, children)) return {
 						...snapshot,
 						reason: "done"
 					};
@@ -2920,93 +2916,90 @@ const acceptedRoleEnum = [
 	"Deep Research",
 	"General-purpose"
 ];
-const assignmentSchema = z.object({ tasks: z.array(z.object({
-	name: z.string().min(1),
-	task: z.string().min(1),
+const optionalText = z.string().trim().optional().transform((value) => value || void 0);
+const assignment = z.object({
+	name: z.string().trim().min(1),
+	task: z.string().trim().min(1),
 	role: z.enum(acceptedRoleEnum),
 	workspace: z.enum(["shared", "isolated"]).optional(),
-	reportTo: z.string().min(1).optional(),
+	reportTo: optionalText,
 	nested: z.boolean().optional(),
-	evidence_required: z.string().min(1).optional(),
-	constraints: z.string().min(1).optional(),
+	evidence_required: optionalText,
+	constraints: optionalText,
 	effort: z.enum([
 		"low",
 		"medium",
 		"high"
 	]).optional(),
-	model: z.string().min(1).optional()
-})).min(1).max(20) });
-const roleDescription = "Investigator traces causes in source material. Critic checks a specific claim against evidence. Researcher searches web and files. Executor runs commands, edits and tests.";
+	model: optionalText
+});
+const assignmentSchema = z.object({ tasks: z.array(assignment).min(1).max(20) });
+const branchSchema = assignment.extend({ source: z.string().trim().min(1) });
+const assignmentParameters = {
+	name: {
+		type: "string",
+		required: true
+	},
+	task: {
+		type: "string",
+		required: true
+	},
+	role: {
+		type: "string",
+		required: true,
+		enum: publicRoleEnum,
+		description: "Investigator traces causes in source material. Critic checks a specific claim against evidence. Researcher searches web and files. Executor runs commands, edits and tests."
+	},
+	workspace: {
+		type: "string",
+		enum: ["shared", "isolated"],
+		description: "Shared by default. Isolated creates a separate Git worktree."
+	},
+	evidence_required: {
+		type: "string",
+		description: "Key evidence to cite."
+	},
+	constraints: {
+		type: "string",
+		description: "Scope and restrictions."
+	},
+	effort: {
+		type: "string",
+		enum: [
+			"low",
+			"medium",
+			"high"
+		],
+		description: "Low for lookups, medium for bounded checks, high for complex reasoning."
+	},
+	model: {
+		type: "string",
+		description: "Optional configured model ID."
+	},
+	reportTo: {
+		type: "string",
+		description: "Recipient session ID. Defaults to the creator."
+	},
+	nested: { type: "boolean" }
+};
 function createWorkDispatcher(agents) {
 	return defineTool({
 		name: moaToolNames.dispatch,
-		description: "Start specialists in parallel with tasks, or forward a standalone request to one Executor with owner.",
-		parameters: {
-			tasks: {
-				type: "array",
-				description: "One focused question per worker with relevant context and attachment references.",
-				items: {
-					type: "object",
-					properties: {
-						name: {
-							type: "string",
-							required: true
-						},
-						task: {
-							type: "string",
-							required: true
-						},
-						role: {
-							type: "string",
-							required: true,
-							enum: [...publicRoleEnum],
-							description: roleDescription
-						},
-						workspace: {
-							type: "string",
-							enum: ["shared", "isolated"],
-							description: "Shared by default. Use isolated for work that should stay in a separate Git worktree."
-						},
-						evidence_required: {
-							type: "string",
-							description: "Key evidence to cite, such as records, paths or exit codes."
-						},
-						constraints: {
-							type: "string",
-							description: "Scope and restrictions."
-						},
-						effort: {
-							type: "string",
-							enum: [
-								"low",
-								"medium",
-								"high"
-							],
-							description: "Use medium for bounded evidence checks, low for lookups, high for complex reasoning."
-						},
-						model: {
-							type: "string",
-							description: "Optional configured model ID."
-						},
-						reportTo: {
-							type: "string",
-							description: "Existing recipient session ID. Defaults to the creator."
-						},
-						nested: { type: "boolean" }
-					},
-					additionalProperties: false
-				}
-			},
-			owner: {
-				type: "string",
-				description: "Coordinator only. Name one Executor to receive this turn's single human text verbatim. Use tasks for prior context or attachments."
+		description: "Assign one task per specialist. Group independent tasks in one call to run them in parallel.",
+		parameters: { tasks: {
+			type: "array",
+			required: true,
+			description: "One focused question per worker with relevant context and attachment references.",
+			items: {
+				type: "object",
+				properties: assignmentParameters,
+				additionalProperties: false
 			}
-		},
+		} },
 		output,
 		async execute(args, exec) {
 			if (!exec.agent) throw new Error("moa/agent-required");
-			if (args.owner === void 0 === (args.tasks === void 0)) throw new Error("moa/choose-owner-or-tasks: supply either owner or tasks");
-			const tasks = args.owner === void 0 ? assignmentSchema.parse(args).tasks : [agents.currentAssignment(exec.agent, z.string().trim().min(1).parse(args.owner))];
+			const { tasks } = assignmentSchema.parse(args);
 			return JSON.stringify(await agents.dispatch(exec.agent, tasks, toolOperationId(exec), exec.signal));
 		}
 	});
@@ -3021,48 +3014,12 @@ function createContextBrancher(agents) {
 				required: true,
 				description: "Source agent session ID"
 			},
-			name: {
-				type: "string",
-				required: true
-			},
-			task: {
-				type: "string",
-				required: true
-			},
-			role: {
-				type: "string",
-				required: true,
-				enum: [...publicRoleEnum],
-				description: roleDescription
-			},
-			workspace: {
-				type: "string",
-				enum: ["shared", "isolated"]
-			},
-			evidence_required: { type: "string" },
-			constraints: { type: "string" },
-			effort: {
-				type: "string",
-				enum: [
-					"low",
-					"medium",
-					"high"
-				]
-			},
-			model: { type: "string" },
-			reportTo: {
-				type: "string",
-				description: "Existing recipient session ID. Defaults to the creator."
-			},
-			nested: { type: "boolean" }
+			...assignmentParameters
 		},
 		output,
 		async execute(args, exec) {
 			if (!exec.agent) throw new Error("moa/agent-required");
-			const { source, ...item } = z.object({
-				source: z.string().min(1),
-				...assignmentSchema.shape.tasks.element.shape
-			}).parse(args);
+			const { source, ...item } = branchSchema.parse(args);
 			return JSON.stringify(await agents.branch(exec.agent, SessionId(source), item, toolOperationId(exec), exec.signal));
 		}
 	});
@@ -3137,7 +3094,7 @@ function createPeerMessenger(broker) {
 // src/host/moa/roles.ts
 /** Restrict inherited execution tools by cognitive role; own MoA communication tools remain available. */
 function applyRoleRestrictions(ctx, agent, role) {
-	if (role === "Executor" || role === "General-purpose") return () => {};
+	if (role === "Executor" || role === "General-purpose") return;
 	let names;
 	switch (role) {
 		case "Investigator":
@@ -3176,8 +3133,11 @@ function applyRoleRestrictions(ctx, agent, role) {
 			"read"
 		];
 	}
-	const available = names.filter((name) => !!ctx.tools.get(name, agent));
-	return agent.ctx.tools.restrict({ allow: available });
+	const allow = names.filter((name) => !!ctx.tools.get(name, agent));
+	return {
+		allow,
+		dispose: agent.ctx.tools.restrict({ allow })
+	};
 }
 // src/host/moa/worker-memory-policy.ts
 /**
@@ -3601,7 +3561,7 @@ var CompletionOutbox = class {
 					if (offloadedPath) {
 						reportPath = offloadedPath;
 						const headLen = Math.floor(maxInline * .65);
-						const tailLen = Math.max(400, Math.floor(maxInline * .25));
+						const tailLen = Math.floor(maxInline * .25);
 						const preview = [
 							fullText.slice(0, headLen).trimEnd(),
 							`\n\n... [${fullText.length - headLen - tailLen} chars omitted to keep Coordinator context clean; full report saved to: ${offloadedPath}] ...\n\n`,
@@ -4437,6 +4397,7 @@ const Config = z$1.object({
 		"edit",
 		"write",
 		"read",
+		"glob",
 		"grep",
 		"read_image",
 		"web_search",
@@ -4909,15 +4870,13 @@ let ProjectMode = (() => {
 				recover: (id) => this.recover(id)
 			});
 			await registerProjection(this.ctx);
-			const hiddenToolSections = new Set(this.config.coordinatorHiddenTools.map((name) => `tool:${name}`));
-			const heavyToolSections = new Set(this.config.coordinatorHeavyTools.map((name) => `tool:${name}`));
 			this.ctx.on("system-prompt/assemble", async (_assembly, { agent }, next) => {
 				const prompt = await next();
-				if (!agent || !this.participant(agent)) return prompt;
-				const hideHeavy = this.config.thinCoordinator && this.record(agent.id)?.project.mode === "enabled";
+				const scope = agent && this.mounted.get(agent);
+				if (!scope) return prompt;
 				return {
 					...prompt,
-					sections: prompt.sections.filter((s) => !hiddenToolSections.has(s.name) && !(hideHeavy && heavyToolSections.has(s.name)))
+					sections: prompt.sections.filter(({ name }) => !name.startsWith("tool:") || scope.allowsGuidance(name.slice(5)))
 				};
 			});
 			this.ctx.systemPrompt.context({
@@ -5142,12 +5101,7 @@ let ProjectMode = (() => {
 			if (this.reconcilingTools || this.closing.signal.aborted) return;
 			const owner = this.owner(agent.id);
 			if (participant && !enabled && owner?.project.mode === "enabled" && "notes" in owner.project.paths) this.memoryBindings.set(agent, bindWorkerMemoryPolicy(this.ctx, agent, owner.project.paths, this.memoryBindings.get(agent)));
-			const deny = participant ? [.../* @__PURE__ */ new Set([
-				...this.config.coordinatorHiddenTools,
-				...enabled && this.config.thinCoordinator ? this.config.coordinatorHeavyTools : [],
-				"send_message",
-				"control_workers"
-			])].sort() : [];
+			const deny = participant ? [.../* @__PURE__ */ new Set([...this.config.coordinatorHiddenTools, ...enabled && this.config.thinCoordinator ? this.config.coordinatorHeavyTools : []])].sort() : [];
 			const key = JSON.stringify([
 				enabled,
 				participant,
@@ -5170,9 +5124,11 @@ let ProjectMode = (() => {
 						if (controls) for (const tool of this.moaTools) tools.push(agent.ctx.tools.register(tool));
 						if (enabled) tools.push(agent.ctx.tools.register(this.userMessageTool));
 						tools.push(agent.ctx.tools.register(this.messageTool));
-						if (descriptor) tools.push(applyRoleRestrictions(this.ctx, agent, descriptor.role));
+						const role = descriptor && applyRoleRestrictions(this.ctx, agent, descriptor.role);
+						if (role) tools.push(role.dispose);
 						this.mounted.set(agent, {
 							key,
+							allowsGuidance: (name) => !deny.includes(name) && (!role || role.allow.includes(name)),
 							dispose: () => {
 								for (const off of tools.reverse()) off();
 								restrictions();

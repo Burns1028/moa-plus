@@ -35,6 +35,7 @@ export const Config: z<Config> = z.object({
       "edit",
       "write",
       "read",
+      "glob",
       "grep",
       "read_image",
       "web_search",
