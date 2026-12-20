@@ -2,6 +2,7 @@ import { bindAgentEvents } from "./agent-events.ts";
 import { judgeInterrupt } from "./moa/judge.ts";
 import { bindBackground } from "./moa/background.ts";
 import { bindDeliveryReview } from "./moa/completion.ts";
+import { bindSynthesis } from "./moa/synthesis.ts";
 import { MoAAgents, type AgentDescriptor } from "./moa/agents.ts";
 import {
   createWorkDispatcher,
@@ -15,7 +16,7 @@ import {
   fitText,
   createPeerMessenger,
 } from "./moa/tools.ts";
-import { applyRoleRestrictions } from "./moa/roles.ts";
+import { applyRoleRestrictions, shellTools } from "./moa/roles.ts";
 import { bindWorkerMemoryPolicy, type WorkerMemoryPolicyBinding } from "./moa/worker-memory-policy.ts";
 import { withManagedAgent } from "./moa/residency.ts";
 import { followWorkerParent } from "./worker-parent-retention.ts";
@@ -262,6 +263,7 @@ export default class ProjectMode extends TypertRemoteService {
       recover: (id) => this.recover(id),
     });
     await registerProjection(this.ctx);
+    const synthesis = bindSynthesis(this.access);
     // Tool guidance uses named sections. Preserve other providers' text and
     // native complete-prompt ownership; never rewrite arbitrary prompt strings.
     const hiddenToolSections = new Set(
@@ -270,6 +272,7 @@ export default class ProjectMode extends TypertRemoteService {
     const heavyToolSections = new Set(
       this.config.coordinatorHeavyTools.map((name) => `tool:${name}`),
     );
+    const shellSections = new Set(shellTools.map(name => `tool:${name}`));
     this.ctx.on(
       "system-prompt/assemble",
       async (_assembly, { agent }, next) => {
@@ -279,11 +282,14 @@ export default class ProjectMode extends TypertRemoteService {
         const hideHeavy =
           this.config.thinCoordinator &&
           this.record(agent.id)?.project.mode === "enabled";
+        const hideShell = this.moa.descriptor(agent.id)?.diagnosticShell === false;
         return {
           ...prompt,
           sections: prompt.sections.filter(
             (s) =>
               !hiddenToolSections.has(s.name) &&
+              !synthesis.hides(agent, s.name) &&
+              !(hideShell && shellSections.has(s.name)) &&
               !(hideHeavy && heavyToolSections.has(s.name)),
           ),
         };
@@ -412,7 +418,7 @@ export default class ProjectMode extends TypertRemoteService {
       this.memoryBindings.delete(agent);
       return undefined;
     });
-    if (this.config.completionVerification !== false) this.completionAttach = bindDeliveryReview(this.access);
+    if (this.config.completionVerification !== false) this.completionAttach = bindDeliveryReview(this.access, synthesis.active);
     this.ctx.effect(
       () => async () => {
         this.available = false;
@@ -637,6 +643,7 @@ export default class ProjectMode extends TypertRemoteService {
       ? [
           ...new Set([
             ...this.config.coordinatorHiddenTools,
+            ...(descriptor?.diagnosticShell === false ? shellTools : []),
             ...(enabled && this.config.thinCoordinator
               ? this.config.coordinatorHeavyTools
               : []),

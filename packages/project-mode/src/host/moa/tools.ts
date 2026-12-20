@@ -173,6 +173,7 @@ const assignmentSchema = z.object({
         name: z.string().min(1),
         task: z.string().min(1),
         role: z.enum(acceptedRoleEnum),
+        diagnostic_shell: z.boolean().optional(),
         workspace: z.enum(["auto", "shared", "isolated"]).optional(),
         reportTo: z.string().min(1).optional(),
         nested: z.boolean().optional(),
@@ -186,7 +187,11 @@ const assignmentSchema = z.object({
     .max(20),
 });
 const roleDescription =
-  "Investigator diagnoses with read-only tools and shell. Executor has full tools for running commands, edits and tests. Critic independently checks a disputed claim read-only. Researcher searches web and files.";
+  "Investigator diagnoses. Critic checks disputed claims. Researcher searches web and files. Executor runs commands, edits and tests.";
+const diagnosticShell = {
+  type: "boolean" as const,
+  description: "Enable shell for an Investigator or Critic when diagnosis requires a command.",
+};
 export function createWorkDispatcher(agents: MoAAgents, verification: CompletionVerificationMode) {
   const review = verification === true || verification === "risk-triggered"
     ? " The Host independently verifies Executor deliverables before final delivery. Assign extra reviewers only a distinct unresolved question."
@@ -209,6 +214,7 @@ export function createWorkDispatcher(agents: MoAAgents, verification: Completion
               enum: [...publicRoleEnum],
               description: roleDescription,
             },
+            diagnostic_shell: diagnosticShell,
             workspace: {
               type: "string",
               enum: ["auto", "shared", "isolated"],
@@ -290,6 +296,7 @@ export function createContextBrancher(agents: MoAAgents) {
         enum: [...publicRoleEnum],
         description: roleDescription,
       },
+      diagnostic_shell: diagnosticShell,
       workspace: { type: "string", enum: ["auto", "shared", "isolated"] },
       evidence_required: { type: "string" },
       constraints: { type: "string" },

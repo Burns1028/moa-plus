@@ -2,6 +2,8 @@ import type { Context } from "@deepseek-ai/cordis";
 import type { Agent } from "@deepseek-ai/dsh-agent";
 import type { WorkAssignment } from "./agents.ts";
 
+export const shellTools = ["pwsh", "bash"];
+
 export const READ_ONLY_ROLES = new Set<WorkAssignment["role"]>([
   "Investigator",
   "Critic",
@@ -33,8 +35,7 @@ export function applyRoleRestrictions(
         "read_image",
         "web_search",
         "web_fetch",
-        "pwsh",
-        "bash",
+        ...shellTools,
         "job_output",
       ];
       break;
@@ -44,8 +45,7 @@ export function applyRoleRestrictions(
         "grep",
         "read",
         "read_image",
-        "pwsh",
-        "bash",
+        ...shellTools,
         "job_output",
       ];
       break;

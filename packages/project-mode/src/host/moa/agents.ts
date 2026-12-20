@@ -82,6 +82,7 @@ export interface WorkAssignment {
   task: string;
   role: WorkerRole;
   workspace?: "auto" | "shared" | "isolated";
+  diagnostic_shell?: boolean;
   reportTo?: string;
   nested?: boolean;
   evidence_required?: string;
@@ -95,6 +96,8 @@ export interface AgentDescriptor {
   reportTo: string;
   role: WorkerRole;
   nested: boolean;
+  /** Absent on older workers, which retain their original tool surface. */
+  diagnosticShell?: boolean;
   sourceDirectory: string;
   workspaceMode: "auto" | "shared" | "isolated";
   effort?: WorkerEffort;
@@ -334,6 +337,9 @@ export class MoAAgents {
           creatorId: agent.id,
           reportTo: item.reportTo ?? agent.id,
           role: item.role,
+          ...(item.role === "Investigator" || item.role === "Critic"
+            ? { diagnosticShell: item.diagnostic_shell === true }
+            : {}),
           nested: item.nested ?? false,
           sourceDirectory: this.host.ctx.workingDirectory.get(agent.session),
           workspaceMode: requestedWorkspace,

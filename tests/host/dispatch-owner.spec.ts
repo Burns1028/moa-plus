@@ -32,8 +32,13 @@ async function start() {
 
 it("offers parallel assignments for one answer and consumes both specialists' reports", async () => {
   const { ctx, agent, adapter } = await start();
+  ctx.tools.register(defineTool({
+    name: "pwsh", description: "Diagnostic command", parameters: {},
+    output: { schema: { type: "string" }, render: (_, text: string) => [{ type: "text", text }] },
+    execute: async () => "ok",
+  }));
   const tasks = [
-    { name: "trace", role: "Investigator", task: "Trace the payment status in the ledger." },
+    { name: "trace", role: "Investigator", task: "Trace the payment status in the ledger.", diagnostic_shell: true },
     { name: "check", role: "Critic", task: "Check the duplicate charge claim against the ledger." },
   ];
   let dispatched = false;
@@ -58,9 +63,10 @@ it("offers parallel assignments for one answer and consumes both specialists' re
   expect(JSON.stringify(parent[0]!.messages)).toContain("independent questions, even for one answer");
   const roster = await ctx.projectMode.controlForAgent(agent, { action: "list" }, "list", new AbortController().signal);
   expect(roster).toHaveLength(2);
-  for (const { name, role, task } of tasks) {
+  for (const { name, role, task, diagnostic_shell } of tasks) {
     const worker = adapter.requests.find(r => r.sessionId !== agent.id && JSON.stringify(r.messages).includes(task));
     expect(worker).toBeDefined();
+    expect(worker!.tools!.some(t => t.name === "pwsh")).toBe(diagnostic_shell === true);
     expect(roster).toContainEqual(expect.objectContaining({ name, role, workerId: worker!.sessionId }));
   }
   const received = JSON.stringify(parent.slice(1).map(r => r.messages));

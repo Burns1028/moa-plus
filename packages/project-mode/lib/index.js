@@ -1487,6 +1487,64 @@ function bindWorkerMemoryPolicy(ctx, agent, paths, previous) {
 	previous?.dispose();
 	return binding;
 }
+// src/host/moa/roles.ts
+const shellTools = ["pwsh", "bash"];
+const READ_ONLY_ROLES = /* @__PURE__ */ new Set([
+	"Investigator",
+	"Critic",
+	"Researcher",
+	"Explorer",
+	"Planner",
+	"Deep Research"
+]);
+/** Restrict inherited execution tools by cognitive role; own MoA communication tools remain available. */
+function applyRoleRestrictions(ctx, agent, role) {
+	if (role === "Executor" || role === "General-purpose") return () => {};
+	let names;
+	switch (role) {
+		case "Investigator":
+			names = [
+				"glob",
+				"grep",
+				"read",
+				"read_image",
+				"web_search",
+				"web_fetch",
+				...shellTools,
+				"job_output"
+			];
+			break;
+		case "Critic":
+			names = [
+				"glob",
+				"grep",
+				"read",
+				"read_image",
+				...shellTools,
+				"job_output"
+			];
+			break;
+		case "Researcher":
+			names = [
+				"web_search",
+				"web_fetch",
+				"read",
+				"glob",
+				"grep"
+			];
+			break;
+		case "Deep Research":
+			names = ["web_search", "web_fetch"];
+			break;
+		default: names = [
+			"glob",
+			"grep",
+			"read"
+		];
+	}
+	const available = names.filter((name) => !!ctx.tools.get(name, agent));
+	return agent.ctx.tools.restrict({ allow: available });
+}
 // src/host/moa/completion.ts
 const criteriaSchema = z.object({
 	criteria: z.string().min(1),
@@ -1528,8 +1586,7 @@ const boundSchema = criteriaSchema.extend({
 	turn: z.number()
 });
 const EXECUTION_TOOLS = /* @__PURE__ */ new Set([
-	"bash",
-	"pwsh",
+	...shellTools,
 	"edit",
 	"write"
 ]);
@@ -1720,7 +1777,7 @@ function hasNativeModelSelection$1(agent) {
 	return typeof model === "object" && model !== null && typeof Reflect.get(model, "current") === "function" && typeof Reflect.get(model, "select") === "function";
 }
 /** Bind to native pre-step and candidate-end events after the existing turn guard. */
-function bindDeliveryReview(host) {
+function bindDeliveryReview(host, synthesizing) {
 	host.ctx.systemPrompt.context({
 		name: "project-mode:task",
 		order: 655,
@@ -2318,7 +2375,8 @@ function bindDeliveryReview(host) {
 				updatedAt: Date.now()
 			});
 			const offset = pair.verifier.agent.session.snapshotEvents().length;
-			const shellKind = (name) => ["bash", "pwsh"].includes(name.toLowerCase());
+			if (!testsRequired && synthesizing(agent)) capabilitySuppressions.push(pair.verifier.agent.ctx.tools.suppress({ deny: shellTools }));
+			const shellKind = (name) => shellTools.includes(name.toLowerCase());
 			const successfulShell = /* @__PURE__ */ new Set();
 			let capabilityFailure;
 			let capabilityJoin;
@@ -2513,6 +2571,80 @@ function bindDeliveryReview(host) {
 	});
 	return mount;
 }
+// src/host/moa/synthesis.ts
+const localTools = [
+	...shellTools,
+	"read",
+	"read_image",
+	"glob",
+	"grep",
+	"web_search",
+	"web_fetch",
+	"edit",
+	"write"
+];
+/** Only direct assignments for this human input can take over evidence collection. */
+function delegated(record, segment) {
+	const workers = /* @__PURE__ */ new Set();
+	const assignments = /* @__PURE__ */ new Set();
+	const root = record.project.coordinatorSessionId;
+	for (const a of record.assignments) {
+		if (a.segmentStartSeq === void 0 || a.segmentStartSeq < segment) continue;
+		const worker = record.operations[`moa:agent:${a.workerId}`];
+		if (a.admission !== "accepted" || worker?.creatorId !== root || worker.reportTo !== root || !READ_ONLY_ROLES.has(worker.role)) return false;
+		workers.add(a.workerId);
+		assignments.add(a.id);
+	}
+	if (workers.size < 2) return false;
+	if (record.workers.some((w) => workers.has(w.id) && w.lifecycle !== "active")) return false;
+	return !record.completions.some((c) => c.assignmentIds.some((id) => assignments.has(id)) && (c.outcome !== "completed" || !c.lastAssistant?.content.some((b) => b.type === "text" && b.text.trim())));
+}
+/** DSH snapshots tools after inbox claim and before pre-step. Never change a running batch. */
+function bindSynthesis(host) {
+	const active = /* @__PURE__ */ new Map();
+	const direct = /* @__PURE__ */ new Set();
+	function release(id, resume = false) {
+		const scope = active.get(id);
+		active.delete(id);
+		if (resume) direct.add(id);
+		else direct.delete(id);
+		scope?.dispose();
+	}
+	function refresh(agent) {
+		const scope = active.get(agent.id);
+		if (direct.has(agent.id)) return;
+		const record = host.record(agent.id);
+		if (record?.project.mode !== "enabled" || record.assignments.length < 2) return release(agent.id);
+		const segment = scope?.segment ?? projected(host.ctx, agent.session).segmentStartSeq;
+		if (!delegated(record, segment)) release(agent.id);
+		else if (!scope) active.set(agent.id, {
+			segment,
+			dispose: agent.ctx.tools.suppress({ deny: localTools })
+		});
+	}
+	host.ctx.on("session/event", (session, event) => {
+		if (event.type === "turn/end" && event.data.reason.kind !== "handoff") release(session.id);
+		if (event.type === "tool/call" && ["edit", "write"].includes(event.data.name) && !active.has(session.id) && host.record(session.id)) direct.add(session.id);
+		if (event.type !== "step/end") return;
+		const agent = host.ctx.agents.get(session.id);
+		if (agent) refresh(agent);
+	});
+	host.ctx.on("agent/inbox/claimed", ({ agent, message }) => {
+		if (message.source.kind === "user") release(agent.id);
+		else if (message.source.kind === "moa-completion" && active.has(agent.id)) release(agent.id, true);
+		else if (message.source.kind === "project-mode-result" && active.has(agent.id)) refresh(agent);
+	});
+	host.ctx.on("agent/disposed", ({ agent }) => release(agent.id));
+	host.ctx.effect(() => () => {
+		for (const id of active.keys()) release(id);
+		direct.clear();
+	});
+	const sections = new Set(localTools.map((name) => `tool:${name}`));
+	return {
+		active: (agent) => active.has(agent.id),
+		hides: (agent, section) => active.has(agent.id) && sections.has(section)
+	};
+}
 // src/host/moa/residency.ts
 const residentChild = Symbol.for("dsh.subagent.withResidentChild");
 /** Borrow the actual native parent chain without sending intermediate work. */
@@ -2561,65 +2693,6 @@ async function withManagedAgent(host, id, signal, use) {
 		await host.ctx.sessions.flush(agent.session);
 		return result;
 	});
-}
-// src/host/moa/roles.ts
-const READ_ONLY_ROLES = /* @__PURE__ */ new Set([
-	"Investigator",
-	"Critic",
-	"Researcher",
-	"Explorer",
-	"Planner",
-	"Deep Research"
-]);
-/** Restrict inherited execution tools by cognitive role; own MoA communication tools remain available. */
-function applyRoleRestrictions(ctx, agent, role) {
-	if (role === "Executor" || role === "General-purpose") return () => {};
-	let names;
-	switch (role) {
-		case "Investigator":
-			names = [
-				"glob",
-				"grep",
-				"read",
-				"read_image",
-				"web_search",
-				"web_fetch",
-				"pwsh",
-				"bash",
-				"job_output"
-			];
-			break;
-		case "Critic":
-			names = [
-				"glob",
-				"grep",
-				"read",
-				"read_image",
-				"pwsh",
-				"bash",
-				"job_output"
-			];
-			break;
-		case "Researcher":
-			names = [
-				"web_search",
-				"web_fetch",
-				"read",
-				"glob",
-				"grep"
-			];
-			break;
-		case "Deep Research":
-			names = ["web_search", "web_fetch"];
-			break;
-		default: names = [
-			"glob",
-			"grep",
-			"read"
-		];
-	}
-	const available = names.filter((name) => !!ctx.tools.get(name, agent));
-	return agent.ctx.tools.restrict({ allow: available });
 }
 // src/host/prompts/identity.ts
 /** Identity is dialogue content; it never personalizes the system prompt. */
@@ -3551,6 +3624,7 @@ var MoAAgents = class {
 					creatorId: agent.id,
 					reportTo: item.reportTo ?? agent.id,
 					role: item.role,
+					...item.role === "Investigator" || item.role === "Critic" ? { diagnosticShell: item.diagnostic_shell === true } : {},
 					nested: item.nested ?? false,
 					sourceDirectory: this.host.ctx.workingDirectory.get(agent.session),
 					workspaceMode: requestedWorkspace,
@@ -4721,6 +4795,7 @@ const assignmentSchema = z.object({ tasks: z.array(z.object({
 	name: z.string().min(1),
 	task: z.string().min(1),
 	role: z.enum(acceptedRoleEnum),
+	diagnostic_shell: z.boolean().optional(),
 	workspace: z.enum([
 		"auto",
 		"shared",
@@ -4737,7 +4812,11 @@ const assignmentSchema = z.object({ tasks: z.array(z.object({
 	]).optional(),
 	model: z.string().min(1).optional()
 })).min(1).max(20) });
-const roleDescription = "Investigator diagnoses with read-only tools and shell. Executor has full tools for running commands, edits and tests. Critic independently checks a disputed claim read-only. Researcher searches web and files.";
+const roleDescription = "Investigator diagnoses. Critic checks disputed claims. Researcher searches web and files. Executor runs commands, edits and tests.";
+const diagnosticShell = {
+	type: "boolean",
+	description: "Enable shell for an Investigator or Critic when diagnosis requires a command."
+};
 function createWorkDispatcher(agents, verification) {
 	const review = verification === true || verification === "risk-triggered" ? " The Host independently verifies Executor deliverables before final delivery. Assign extra reviewers only a distinct unresolved question." : "";
 	return defineTool({
@@ -4764,6 +4843,7 @@ function createWorkDispatcher(agents, verification) {
 							enum: [...publicRoleEnum],
 							description: roleDescription
 						},
+						diagnostic_shell: diagnosticShell,
 						workspace: {
 							type: "string",
 							enum: [
@@ -4841,6 +4921,7 @@ function createContextBrancher(agents) {
 				enum: [...publicRoleEnum],
 				description: roleDescription
 			},
+			diagnostic_shell: diagnosticShell,
 			workspace: {
 				type: "string",
 				enum: [
@@ -6743,15 +6824,18 @@ let ProjectMode = (() => {
 				recover: (id) => this.recover(id)
 			});
 			await registerProjection(this.ctx);
+			const synthesis = bindSynthesis(this.access);
 			const hiddenToolSections = new Set(this.config.coordinatorHiddenTools.map((name) => `tool:${name}`));
 			const heavyToolSections = new Set(this.config.coordinatorHeavyTools.map((name) => `tool:${name}`));
+			const shellSections = new Set(shellTools.map((name) => `tool:${name}`));
 			this.ctx.on("system-prompt/assemble", async (_assembly, { agent }, next) => {
 				const prompt = await next();
 				if (!agent || !this.participant(agent)) return prompt;
 				const hideHeavy = this.config.thinCoordinator && this.record(agent.id)?.project.mode === "enabled";
+				const hideShell = this.moa.descriptor(agent.id)?.diagnosticShell === false;
 				return {
 					...prompt,
-					sections: prompt.sections.filter((s) => !hiddenToolSections.has(s.name) && !(hideHeavy && heavyToolSections.has(s.name)))
+					sections: prompt.sections.filter((s) => !hiddenToolSections.has(s.name) && !synthesis.hides(agent, s.name) && !(hideShell && shellSections.has(s.name)) && !(hideHeavy && heavyToolSections.has(s.name)))
 				};
 			});
 			this.ctx.systemPrompt.context({
@@ -6823,7 +6907,7 @@ let ProjectMode = (() => {
 				this.memoryBindings.get(agent)?.dispose();
 				this.memoryBindings.delete(agent);
 			});
-			if (this.config.completionVerification !== false) this.completionAttach = bindDeliveryReview(this.access);
+			if (this.config.completionVerification !== false) this.completionAttach = bindDeliveryReview(this.access, synthesis.active);
 			this.ctx.effect(() => async () => {
 				this.available = false;
 				this.closing.abort();
@@ -6980,6 +7064,7 @@ let ProjectMode = (() => {
 			if (participant && !enabled && owner?.project.mode === "enabled") this.memoryBindings.set(agent, bindWorkerMemoryPolicy(this.ctx, agent, owner.project.paths, this.memoryBindings.get(agent)));
 			const deny = participant ? [.../* @__PURE__ */ new Set([
 				...this.config.coordinatorHiddenTools,
+				...descriptor?.diagnosticShell === false ? shellTools : [],
 				...enabled && this.config.thinCoordinator ? this.config.coordinatorHeavyTools : [],
 				"send_message",
 				"control_workers"

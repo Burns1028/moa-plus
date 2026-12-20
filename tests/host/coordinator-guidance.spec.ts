@@ -204,7 +204,9 @@ it("explains role execution capabilities and explicit reply syntax in native too
       expect(schema).toContain("Executor");
       expect(schema).toContain("Critic");
       expect(schema).toContain("Researcher");
-      expect(schema).toContain("running commands");
+      expect(schema).toContain("Executor runs commands");
+      expect(schema).toContain('"diagnostic_shell":{"type":"boolean"');
+      expect(schema).toContain("Enable shell for an Investigator or Critic");
     }
     const send = JSON.stringify(request.tools!.find((tool) => tool.name === "moa_message"));
     expect(send).toContain("mode=notify");

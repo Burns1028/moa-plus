@@ -13,4 +13,4 @@ declare module "@deepseek-ai/dsh-llm" {
 /** A resumed task or an interactive clarification needs an explicit assignment. */
 export declare function needsTaskContext(record: RecordState, agent: Agent, turn: number): boolean;
 /** Bind to native pre-step and candidate-end events after the existing turn guard. */
-export declare function bindDeliveryReview(host: HostAccess): (agent: Agent) => void;
+export declare function bindDeliveryReview(host: HostAccess, synthesizing: (agent: Agent) => boolean): (agent: Agent) => void;

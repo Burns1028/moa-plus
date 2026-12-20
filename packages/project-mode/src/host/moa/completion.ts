@@ -12,6 +12,7 @@ import type { AgentDescriptor } from "./agents.ts";
 import { waitForTurn, presentNativeTools } from "../native.ts";
 import { buildDeliveryReviewInstructions, buildChecklistInstructions } from "../prompts/completion.ts";
 import { bindWorkerMemoryPolicy, type WorkerMemoryPolicyBinding } from "./worker-memory-policy.ts";
+import { shellTools } from "./roles.ts";
 
 declare module "@deepseek-ai/dsh-llm" {
   interface MessageSourceMap {
@@ -29,7 +30,7 @@ const sourceVersionSchema = z.object({ path: z.string(), requirement: z.number()
 const inputSchema = z.object({ taskId: z.string(), turn: z.number(), startTurn: z.number().optional(), finished: z.boolean().default(false), requirements: z.array(z.string()), sources: z.record(z.string(), z.string().nullable()), sourceVersions: z.array(sourceVersionSchema).default([]), attachments: z.array(z.custom<ContentBlock>()).default([]), answeredQuestionIds: z.array(z.string()).default([]) });
 const boundSchema = criteriaSchema.extend({ taskId: z.string(), turn: z.number() });
 type Input = z.infer<typeof inputSchema>;
-const EXECUTION_TOOLS = new Set(["bash", "pwsh", "edit", "write"]);
+const EXECUTION_TOOLS = new Set([...shellTools, "edit", "write"]);
 const EXECUTION_WORKER_ROLES = new Set<string>(["Executor", "General-purpose"]);
 
 /** Prove participation without exposing private transcripts or influencing the verdict. */
@@ -262,7 +263,7 @@ function hasNativeModelSelection(agent: Agent): agent is Agent & { model: {
 }
 
 /** Bind to native pre-step and candidate-end events after the existing turn guard. */
-export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
+export function bindDeliveryReview(host: HostAccess, synthesizing: (agent: Agent) => boolean): (agent: Agent) => void {
   host.ctx.systemPrompt.context({
     name: "project-mode:task", order: 655, required: true, interpolate: false,
     text: ({ agent }) => {
@@ -773,7 +774,11 @@ export function bindDeliveryReview(host: HostAccess): (agent: Agent) => void {
         updatedAt: Date.now(),
       });
       const offset = pair.verifier.agent.session.snapshotEvents().length;
-      const shellKind = (name: string) => ["bash", "pwsh"].includes(name.toLowerCase());
+      // The checklist already carries the frozen answer's exact length. Keep
+      // independent source inspection, and full execution for required tests.
+      if (!testsRequired && synthesizing(agent))
+        capabilitySuppressions.push(pair.verifier.agent.ctx.tools.suppress({ deny: shellTools }));
+      const shellKind = (name: string) => shellTools.includes(name.toLowerCase());
       const successfulShell = new Set<number>();
       let capabilityFailure: ReviewAgentFailure | undefined;
       let capabilityJoin: Promise<void> | undefined;

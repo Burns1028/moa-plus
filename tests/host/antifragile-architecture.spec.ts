@@ -30,7 +30,7 @@ function call(name: string, args: object = {}, id = "call"): StreamChunk[] {
   ];
 }
 
-function registerStubTools(f: Awaited<ReturnType<typeof fixture>>) {
+function registerStubTools(f: Awaited<ReturnType<typeof fixture>>, withExit = false) {
   const names = [
     "pwsh",
     "edit",
@@ -52,6 +52,11 @@ function registerStubTools(f: Awaited<ReturnType<typeof fixture>>) {
         output: {
           schema: { type: "string" },
           render: (_a, v: string) => [{ type: "text", text: v }],
+          ...(withExit && name === "pwsh" ? {
+            presentationMeta: () => ({ nativeShell: {
+              kind: name, completed: true, exitCode: 0, signal: null, timedOut: false, aborted: false,
+            } }),
+          } : {}),
         },
         execute: async () => `ok:${name}`,
       }),
@@ -60,6 +65,140 @@ function registerStubTools(f: Awaited<ReturnType<typeof fixture>>) {
 }
 
 describe("First-principles antifragile MoA+ architecture", () => {
+  const investigations = [
+    { name: "trace", role: "Investigator", task: "Trace the failure." },
+    { name: "check", role: "Critic", task: "Check the outage claim." },
+  ];
+
+  it.each(["inline", "offload", "required tests"])("hands evidence collection to the team and scopes independent review (%s)", async scenario => {
+    const testsRequired = scenario === "required tests";
+    const f = await fixture(undefined, { completionVerification: "risk-triggered", workerReportInlineMaxChars: 1200 });
+    try {
+      registerStubTools(f, testsRequired);
+      const { agent } = await f.ctx.agents.create({
+        sessionId: SessionId("synthesis"), meta: { cwd: f.root },
+        agentOptions: { provider: "test", model: "test" },
+      });
+      await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
+      const root: string[][] = [], workers: string[][] = [], review: string[][] = [];
+      const canRun: boolean[] = [];
+      const answer = "服务正常 🟢";
+      const report = scenario === "offload" ? "a".repeat(1500) + "middle evidence" + "b".repeat(1500) : "Source checked.";
+      let nextTask = false;
+      f.adapter.handler = req => {
+        const names = (req.tools ?? []).map(t => t.name);
+        if (String(req.sessionId).startsWith("moa-builder-"))
+          return call("moa_publish_checklist", { rubric: "Check the conclusion and length", tests_required: testsRequired });
+        if (String(req.sessionId).startsWith("moa-verifier-")) {
+          review.push(names);
+          if (review.length === 1) return call("moa_read_checklist");
+          if (review.length === 2) return call("moa_read_delivery");
+          if (review.length === 3) return call("read");
+          if (testsRequired && review.length === 4) return call("pwsh");
+          return call("moa_submit_review", { status: "Pass", issues: [] });
+        }
+        if (req.sessionId !== agent.id) {
+          workers.push(names);
+          return response(report);
+        }
+        root.push(names);
+        canRun.push(!!f.ctx.tools.get("pwsh", agent));
+        if (nextTask) return response("OK");
+        // A command before dispatch triggers review, but does not require the
+        // reviewer to run commands when the checklist only calls for inspection.
+        if (root.length === 1) return call("pwsh");
+        if (root.length === 2) return call("moa_dispatch", { tasks: investigations });
+        if (root.length === 3) return call("moa_observe", { wait: "all", timeout_ms: 5000 });
+        if (root.length === 4 && scenario === "offload")
+          return call("moa_observe", { history_offset: 0, history_limit: 1, wait: "all", timeout_ms: 5000 }, "full-report");
+        if (root.length === (scenario === "offload" ? 5 : 4)) return call("moa_fit_text", { core: answer, limit: 6 });
+        return response(answer);
+      };
+      agent.followup(user("Investigate and check the outage, then summarize."));
+      await agent.whenIdle();
+      expect(root.length).toBeGreaterThanOrEqual(5);
+      if (scenario === "offload") {
+        const events = agent.session.snapshotEvents();
+        const previews = events.filter(e => e.type === "user/message" && e.data.source.kind === "project-mode-result");
+        expect(JSON.stringify(previews)).toContain("full report saved to:");
+        expect(JSON.stringify(previews)).not.toContain("middle evidence");
+        const full = events.find(e => e.type === "tool/result" && e.data.message.toolCallId === "full-report");
+        expect(JSON.stringify(full)).toContain(report);
+      }
+      expect(root[0]).toEqual(expect.arrayContaining(["read", "pwsh"]));
+      for (const names of root.slice(2)) {
+        expect(names).toEqual(expect.arrayContaining(["moa_dispatch", "moa_observe", "moa_message", "moa_fit_text"]));
+        expect(names).not.toContain("moa_take_over");
+        for (const tool of ["bash", "pwsh", "read", "glob", "grep", "web_fetch", "web_search", "read_image", "edit", "write"])
+          expect(names).not.toContain(tool);
+      }
+      expect(canRun.slice(2)).not.toContain(true);
+      expect(workers).toHaveLength(2);
+      for (const names of workers) {
+        expect(names).toEqual(expect.arrayContaining(["read", "glob", "grep"]));
+        expect(names).not.toContain("pwsh");
+        expect(names).not.toContain("bash");
+      }
+      expect(review).toHaveLength(testsRequired ? 5 : 4);
+      for (const names of review) {
+        expect(names).toEqual(expect.arrayContaining(["moa_read_delivery", "read", "grep"]));
+        expect(names.includes("pwsh")).toBe(testsRequired);
+        expect(names).not.toContain("bash");
+      }
+      expect((await f.ctx.projectMode.snapshot(agent.id))?.verification?.phase).toBe("passed");
+      expect(f.ctx.tools.get("pwsh", agent)).toBeDefined();
+      nextTask = true;
+      agent.followup(user("New task"));
+      await agent.whenIdle();
+      expect(root.at(-1)).toEqual(expect.arrayContaining(["read", "pwsh"]));
+    } finally { await f.dispose(); }
+  });
+
+  it.each(["steer", "executor", "single", "empty", "implementation", "ongoing edit"])("keeps native tools available for %s", async scenario => {
+    const f = await fixture();
+    try {
+      registerStubTools(f);
+      const { agent } = await f.ctx.agents.create({
+        sessionId: SessionId("scope-" + scenario), meta: { cwd: f.root },
+        agentOptions: { provider: "test", model: "test" },
+      });
+      await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
+      const root: string[][] = [];
+      f.adapter.handler = req => {
+        if (req.sessionId !== agent.id) {
+          if (scenario === "empty") return response("");
+          return response("done");
+        }
+        root.push((req.tools ?? []).map(t => t.name));
+        if (scenario === "ongoing edit" && root.length === 1) return call("edit");
+        const step = root.length - Number(scenario === "ongoing edit");
+        if (step === 1) {
+          const tasks = scenario === "single" ? investigations.slice(0, 1)
+            : scenario === "executor" ? [investigations[0], { name: "write", role: "Executor", task: "Apply the fix." }]
+            : investigations;
+          return call("moa_dispatch", { tasks });
+        }
+        if (step === 2) {
+          if (scenario === "steer") agent.steer(user("Now run the tests."));
+          if (scenario === "implementation")
+            return call("moa_dispatch", { tasks: [{ name: "fix", role: "Executor", task: "Apply the change." }] }, "execute");
+          return call("moa_observe", { wait: "all", timeout_ms: 5000 });
+        }
+        if (step === 3 && scenario === "implementation") return call("read");
+        return response("Done.");
+      };
+      agent.followup(user("Check this."));
+      await agent.whenIdle();
+      expect(root.length).toBeGreaterThanOrEqual(3);
+      if (scenario === "steer" || scenario === "implementation") {
+        expect(root[1]).not.toContain("pwsh");
+        expect(root[2]).toContain("pwsh");
+        expect(agent.session.snapshotEvents().filter(e => e.type === "turn/start")).toHaveLength(1);
+      }
+      expect(root.at(-1)).toEqual(expect.arrayContaining(["read", "pwsh", "edit"]));
+    } finally { await f.dispose(); }
+  });
+
   it("enforces Thin Coordinator capability boundary while giving Workers full role tools", async () => {
     const f = await fixture(undefined, { thinCoordinator: true });
     try {
@@ -130,6 +269,7 @@ describe("First-principles antifragile MoA+ architecture", () => {
             name: "inv",
             task: "Investigate root cause",
             role: "Investigator",
+            diagnostic_shell: true,
             evidence_required: "Exact file paths",
             constraints: "Do not mutate files",
           },
@@ -143,6 +283,7 @@ describe("First-principles antifragile MoA+ architecture", () => {
             name: "cri",
             task: "Blind verify deliverable",
             role: "Critic",
+            diagnostic_shell: true,
           },
         ],
         "role-capability-check",
