@@ -1,10 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 — 2026-12-21
 
-- Allow the Coordinator to handle a single deliverable under native permissions. Set `thinCoordinator: true` to retain the previous delegation boundary. Direct shell, write and edit calls now trigger risk-based independent review even without a file change event.
-- Supply anonymous assignment receipts to the verifier alongside the checklist. The verifier checks artifacts independently and can confirm participation without consulting private conversations.
-- Evaluate terminal answers, verification and settled background work separately from file scores. Stage comparison runs in separate temporary directories.
+- Keep six coordination tools for dispatch, branching, messaging, user updates, observation and stopping. The Coordinator can answer from available evidence and assign independent work to specialists. File and shell work defaults to Workers. Set `thinCoordinator: false` to allow direct execution under native permissions.
+- Remove automatic Builder and Verifier rounds, retired tool aliases and task-specific execution helpers. Keep existing project records readable and protected. Update the plugin and the matching native profile together to clear obsolete background tool instructions.
+- Keep internal Worker traffic in the timeline. The Coordinator can send progress to the main conversation. Restore one-time guidance at the MoA+ control and first task completion.
+- Move eligible slow operations to the background after 180 seconds by default. Set `slowToolBackgroundAfterSeconds: 0` to disable this fallback.
+- Preserve evaluation launch errors, exclude failed starts from quality comparisons, and report tool errors. Isolate Git settings in evaluation subprocesses. Stop timed-out evaluations without letting late reports restart inference.
 
 ## 0.3.4 — 2026-12-09
 
