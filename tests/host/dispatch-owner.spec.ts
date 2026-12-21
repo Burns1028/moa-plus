@@ -97,7 +97,7 @@ it("offers parallel assignments for one answer and consumes both specialists' re
   const tasks = [
     {
       name: "trace", role: "Researcher", task: "Trace the payment status in the ledger.",
-      model: "", reportTo: "", constraints: "",
+      model: "", reportTo: "",
     },
     { name: "check", role: "Reader", task: "Check the duplicate charge claim against the ledger." },
   ];
@@ -122,7 +122,7 @@ it("offers parallel assignments for one answer and consumes both specialists' re
   const dispatch = parent[0]!.tools!.find(t => t.name === "moa_dispatch")!;
   expect(dispatch.parameters).toMatchObject({ required: ["tasks"] });
   expect(dispatch.parameters).not.toHaveProperty("properties.owner");
-  expect(JSON.stringify(parent[0]!.messages)).toContain("independent question");
+  expect(dispatch.description).toContain("Independent assignments run in parallel");
   for (const request of parent) {
     for (const tool of ["pwsh", "working_directory", "apply_patch"])
       expect(request.tools?.map(t => t.name)).not.toContain(tool);
@@ -203,6 +203,9 @@ it.each([
   ["empty batch", { tasks: [] }],
   ["empty assignment", { tasks: [{ name: "reader", role: "Reader", task: "" }] }],
   ["missing role", { tasks: [{ name: "reader", task: "Read the report." }] }],
+  ["unrecognized assignment fields instead of silently dropping limits", {
+    tasks: [{ name: "author", role: "Executor", task: "Check the patch", constraints: "Read only" }],
+  }],
 ] as const)("rejects %s before native admission", async (_, args) => {
   const { ctx, agent, adapter } = await start();
   adapter.handler = request => {

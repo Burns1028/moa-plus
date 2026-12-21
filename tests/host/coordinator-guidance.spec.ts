@@ -118,7 +118,7 @@ it("explains role execution capabilities and explicit reply syntax in native too
       expect(schema).not.toMatch(/Investigator|Critic/);
       expect(schema).toContain("Executor runs commands");
       expect(schema).not.toContain("evidence_required");
-      expect(schema).toContain("constraints");
+      expect(schema).not.toContain("constraints");
       expect(schema).not.toContain("diagnostic_shell");
     }
     const send = JSON.stringify(request.tools!.find((tool) => tool.name === "moa_message"));
@@ -201,7 +201,7 @@ it("puts coordinator policy in the actual system message and removes it on plugi
     expect(runtimeText(first)).not.toContain(coordinatorPrompt);
     expect(runtimeText(first)).not.toContain(JSON.stringify(join(f.root, "context", "index.md")));
     expect(runtimeText(first)).not.toContain("Worker state sampled for this user input");
-    expect(system).toContain("independent question");
+    expect(system).not.toContain("Start independent questions or checks");
     expect(system).toContain("one Executor from diagnosis through implementation and verification");
     expect(system).toContain("Answer directly");
     expect(runtimeText(first)).not.toContain("moa_dispatch");

@@ -1898,11 +1898,10 @@ var MoAAgents = class {
 				isolated: descriptor.workspace.mode === "isolated",
 				reportTo: descriptor.reportTo
 			});
-			const task = item.constraints ? `${item.task}\n\nConstraints:\n${item.constraints}` : item.task;
 			try {
 				const result = await this.workers.spawnMoA(agent, {
 					name: item.name,
-					task,
+					task: item.task,
 					childId,
 					cwd: descriptor.workspace.directory,
 					identity,
@@ -2980,14 +2979,13 @@ const assignment = z.object({
 	workspace: z.enum(["shared", "isolated"]).optional(),
 	reportTo: optionalText,
 	nested: z.boolean().optional(),
-	constraints: optionalText,
 	effort: z.enum([
 		"low",
 		"medium",
 		"high"
 	]).optional(),
 	model: optionalText
-});
+}).strict();
 const assignmentSchema = z.object({ tasks: z.array(assignment).min(1).max(20) });
 const branchSchema = assignment.extend({ source: z.string().trim().min(1) });
 const assignmentParameters = {
@@ -3009,10 +3007,6 @@ const assignmentParameters = {
 		type: "string",
 		enum: ["shared", "isolated"],
 		description: "Shared by default. Isolated creates a separate Git worktree."
-	},
-	constraints: {
-		type: "string",
-		description: "Scope and restrictions."
 	},
 	effort: {
 		type: "string",
@@ -4438,7 +4432,7 @@ const Config = z$1.object({
 /** The roster contributes live facts. The coordinator's role stays the same. */
 const coordinatorPrompt = `You are the MoA+ coordinator. You own the user's goal, the division of work and the final answer. Answer directly when the conversation already gives you what you need.
 
-Give each outcome one owner. Assign a change to one Executor from diagnosis through implementation and verification. Start independent questions or checks in parallel in the same ${moaToolNames.dispatch} call. Share the relevant sources.
+Give each outcome one owner with ${moaToolNames.dispatch}. Assign a change to one Executor from diagnosis through implementation and verification. Share the relevant sources.
 
 Reports arrive automatically. Use ${moaToolNames.observe} to wait or read a longer report. Synthesize the findings. Follow up on a specific gap with the existing worker through ${moaToolNames.message}, taking account of any direct user guidance. Messages steer at a safe step or queue for later. Reply to requests with reply_to.
 

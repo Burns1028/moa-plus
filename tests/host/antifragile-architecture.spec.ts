@@ -279,9 +279,8 @@ describe("MoA+ coordination", () => {
         [
           {
             name: "inv",
-            task: "Investigate root cause",
+            task: "Investigate root cause without modifying files.",
             role: "Investigator",
-            constraints: "Do not mutate files",
           },
           {
             name: "exe",

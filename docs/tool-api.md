@@ -21,9 +21,8 @@ The required `tasks` array starts one to twenty native Workers with independent 
   "tasks": [
     {
       "name": "implementation",
-      "task": "Implement the requested feature, run its tests and report the changed paths, test command and exit code.",
+      "task": "Implement the requested feature. Limit changes to the CLI package. Run its tests and report the changed paths, test command and exit code.",
       "role": "Executor",
-      "constraints": "Keep changes within the CLI package.",
       "effort": "high"
     },
     {
@@ -40,13 +39,12 @@ The required `tasks` array starts one to twenty native Workers with independent 
 | --- | --- |
 | `name`, `task`, `role` | Required task name, complete assignment and tool access role. |
 | `workspace` | `shared` by default. Request `isolated` explicitly for a separate Git worktree. |
-| `constraints` | Optional scope and restrictions appended to the assignment. DSH enforces tool permissions. |
 | `effort` | Optional per-worker reasoning effort routing (`low`, `medium`, `high`), applied via native `agent.model.select()`. |
 | `model` | Optional model ID override when heterogeneous models are configured. |
 | `reportTo` | Optional actual Coordinator or active Worker session ID; omit it to report to the creator. Role labels such as `creator` are not IDs. |
 | `nested` | Defaults to `false`; explicitly permits this child to create/manage a further team. |
 
-Include the evidence you want returned directly in `task` for both `moa_dispatch` and `moa_branch`.
+For both `moa_dispatch` and `moa_branch`, write the goal, scope limits and required evidence in a single `task` string. DSH enforces tool permissions.
 
 ### Choose a role by the tools needed
 
@@ -76,7 +74,7 @@ Each assignment starts with the Worker's actual ID, role, working directory and 
 {
   "source": "<source-session-id>",
   "name": "check the alternative explanation",
-  "task": "Compare the proposed explanation with the local failure logs and cite any conflicting entries.",
+  "task": "Check the proposed explanation using only the local failure logs. Cite any conflicting entries.",
   "role": "Reader",
   "reportTo": "<recipient-session-id>"
 }

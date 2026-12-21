@@ -20,7 +20,7 @@
 
 ## 分工与汇报
 
-主助手通过 `moa_dispatch` 的 `tasks` 分配工作。每项任务用 `name` 写明职责，把目标和所需证据写进 `task`，可用 `constraints` 补充工作范围。补充问题可以用 `moa_message` 交回原负责人。
+主助手通过 `moa_dispatch` 的 `tasks` 分配工作。每项任务用 `name` 写明职责，把目标、范围限制和所需证据一起写进 `task`。补充问题可以用 `moa_message` 交回原负责人。
 
 `role` 按所需工具选择。例如，同样是复核一次发布，核对本地日志和截图可以用 `Reader`，查阅网页和文件可以用 `Researcher`。这两种角色都是只读的。需要运行命令、修改文件或执行测试时，用具备相应 DSH 权限的 `Executor`。
 

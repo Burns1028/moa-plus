@@ -68,7 +68,6 @@ export interface WorkAssignment {
   workspace?: "auto" | "shared" | "isolated";
   reportTo?: string;
   nested?: boolean;
-  constraints?: string;
   effort?: WorkerEffort;
   model?: string;
 }
@@ -356,15 +355,12 @@ export class MoAAgents {
         isolated: descriptor.workspace!.mode === "isolated",
         reportTo: descriptor.reportTo,
       });
-      const task = item.constraints
-        ? `${item.task}\n\nConstraints:\n${item.constraints}`
-        : item.task;
       try {
         const result = await this.workers.spawnMoA(
           agent,
           {
             name: item.name,
-            task,
+            task: item.task,
             childId,
             cwd: descriptor.workspace!.directory,
             identity,

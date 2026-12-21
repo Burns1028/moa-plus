@@ -131,10 +131,9 @@ const assignment = z.object({
   workspace: z.enum(["shared", "isolated"]).optional(),
   reportTo: optionalText,
   nested: z.boolean().optional(),
-  constraints: optionalText,
   effort: z.enum(["low", "medium", "high"]).optional(),
   model: optionalText,
-});
+}).strict();
 const assignmentSchema = z.object({ tasks: z.array(assignment).min(1).max(20) });
 const branchSchema = assignment.extend({ source: z.string().trim().min(1) });
 const assignmentParameters = {
@@ -152,7 +151,6 @@ const assignmentParameters = {
     enum: ["shared", "isolated"],
     description: "Shared by default. Isolated creates a separate Git worktree.",
   },
-  constraints: { type: "string", description: "Scope and restrictions." },
   effort: {
     type: "string",
     enum: ["low", "medium", "high"],

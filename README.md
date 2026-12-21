@@ -26,7 +26,7 @@ MoA+ adds six coordination tools to DSH.
 - **Exchange messages.** `moa_message` connects participants. `moa_send_user_message` lets the Coordinator share an important update with you while work continues.
 - **Follow and stop work.** `moa_observe` reads progress or waits for reports. `moa_stop` stops a Worker and can give it a revised task.
 
-Each Worker has a task name and a role. The name describes the work, such as tracing a request or checking a fix. The role determines which DSH tools it can use.
+Name each assignment for the work it covers, such as tracing a request or checking a fix. Put the goal, scope and evidence you need in `task`. The role determines which DSH tools the Worker can use.
 
 - **Reader** searches local files and reads text and images.
 - **Researcher** searches the web and reads files.
