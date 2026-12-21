@@ -33,11 +33,11 @@ Keep the plugin build, runtime lockfile, and compatibility manifest from the sam
 ## Upgrade from v0.3.x
 
 1. Keep the previous checkout and Web directory together for access to old conversations. Install v0.4.0 in a new directory using the steps above. This creates a separate profile. For Desktop Next, stop the application, back it up and follow the [native profile instructions](native-compatibility.md#preparation-and-verification).
-2. Update custom prompts to use the [six tools](tool-api.md). Pass a `tasks` array to `moa_dispatch`, even for one Worker. Use `moa_message` for follow-ups and `moa_observe` for a report or status. Ask a `Critic` to check a specific claim or an `Executor` to run tests.
+2. Update custom prompts to use the [six tools](tool-api.md). Pass a `tasks` array to `moa_dispatch`, even for one Worker. For both `moa_dispatch` and `moa_branch`, put expected evidence in `task` and any scope limits in `constraints`. Use `moa_message` for follow-ups and `moa_observe` for a report or status. Ask a `Critic` to check a specific claim or an `Executor` to run tests.
 3. Assign one writer per change. Workers share the workspace by default, including parallel writers. Replace `workspace: "auto"` with `"shared"` or `"isolated"`. Review and bring back changes from an isolated worktree with Git before destroying its Worker.
 4. Remove obsolete review settings (`completionVerification`, `maxVerificationReworks`, `verificationTimeoutMs`). The default `thinCoordinator: true` delegates file reads, searches and commands to Workers. Check any custom `coordinatorHeavyTools` list against the [current defaults](tool-api.md#moa_dispatch).
 
-Existing conversations keep their original tool names and records. New projects store oversized reports as needed. For work you want to reuse, continue the original Worker conversation or ask an Executor to save the result in a project file.
+Existing conversations keep their original tool names and records. Workers deliver full reports by default. Remove any saved `workerReportInlineMaxChars` setting to use this default, or keep an explicit threshold for [optional report archiving](tool-api.md#configuration). For work you want to reuse, continue the original Worker conversation or ask an Executor to save the result in a project file.
 
 ## Configure a conversation
 

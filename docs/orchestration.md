@@ -20,10 +20,10 @@
 
 ## 分工与汇报
 
-主助手通过 `moa_dispatch` 的 `tasks` 分配职责。调查员、研究员和核查员适合查阅证据。需要写文件、运行命令或测试时，选择有相应 DSH 权限的执行员。补充问题可以用 `moa_message` 交回原负责人。
+主助手通过 `moa_dispatch` 的 `tasks` 分配职责。每项任务把目标和所需证据写进 `task`，可用 `constraints` 补充工作范围。调查员、研究员和核查员适合查阅证据。需要写文件、运行命令或测试时，选择有相应 DSH 权限的执行员。补充问题可以用 `moa_message` 交回原负责人。
 
 主持人和记录员是任务分工。主助手先创建这名助手，再把它的实际会话 ID 填入其他成员的 `reportTo`。该字段只决定谁接收汇报，各成员仍由原创建者管理。主助手可以用 `moa_observe` 等待直接子助手的进展。
 
-子助手结束一轮工作后，系统自动发送汇报。较长的报告可能只在主会话中提供预览和路径，主助手可通过 `moa_observe` 查看原文。各方案共用现有的[协调工具](tool-api.md)、[角色与权限](moa-architecture.md)。
+子助手结束一轮工作后，系统默认完整投递报告。只有显式设置[归档阈值](tool-api.md#configuration)且成功保存超长文本时，主助手才会收到预览和路径。直接上级可通过 `moa_observe` 查询历史原文。各方案共用现有的[协调工具](tool-api.md)、[角色与权限](moa-architecture.md)。
 
 [方案文本](../packages/project-mode/src/shared/orchestration.ts)由[原生输入菜单](../packages/project-mode/src/client/orchestration-input.ts)按需填入，普通会话和子会话沿用 DSH 原有的输入菜单。

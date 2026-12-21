@@ -132,10 +132,10 @@ reviewed single-workspace policy. Windows still reports `partial` enforcement.
 When Windows runs with full access or extra writable roots, MoA+ does not
 attach its own session record lease to a shell-backed Worker.
 Direct shell access in this configuration lacks OS protection for those
-legacy records. New projects store reports as needed without creating notes
-or archive templates. Use the supported
-single-root workspace policy for native record protection. Restrictions
-explicitly imposed by the host remain in force.
+legacy records. Use the supported single-root workspace policy for native
+record protection. Restrictions explicitly imposed by the host remain in force.
+New projects deliver full reports by default. Archiving requires an explicit
+[threshold](tool-api.md#configuration).
 
 Persistent PowerShell/PTY, PTC's persistent Node owner and the experimental
 worktree/forge command consumers do not acknowledge this new Windows lease

@@ -61,7 +61,7 @@ All names in this table have the `@deepseek-ai/` prefix. Some changes are declar
 
 Read the [background/cancellation contract](native-moa-contract.md), [promptless residency contract](native-moa-residency-contract.md), [Worker attachment contract](native-worker-attachments-contract.md), [protocol presentation contract](native-moa-protocol-presentation-contract.md), and [record ownership contract](native-memory-ownership-contract.md) before altering these seams. Existing batch-local ordering remains native-owned. There is no universal cross-turn tool lease, alternate scheduler, or bypass for model control calls.
 
-New projects only need report storage. For legacy projects with protected notes and archives, rc.3 restricted Bash requires macOS Seatbelt or Linux bubblewrap. Landlock-only, Windows ACL and custom runners cannot enforce these restrictions on rc.3. Hardlinked or symlinked entries also block a restricted call. On Linux, restore any missing protected file before running restricted Bash. See the Windows exceptions below.
+New projects deliver full reports directly. Saving a separate report file requires an explicit [archive threshold](tool-api.md#configuration). For legacy projects with protected notes and archives, rc.3 restricted Bash requires macOS Seatbelt or Linux bubblewrap. Landlock-only, Windows ACL and custom runners cannot enforce these restrictions on rc.3. Hardlinked or symlinked entries also block a restricted call. On Linux, restore any missing protected file before running restricted Bash. See the Windows exceptions below.
 
 ## Desktop Next and Windows scope
 

@@ -159,8 +159,12 @@ it.each(["completed", "aborted"] as const)(
       expect(returned).toHaveLength(1);
       expect(returned[0].data).toMatchObject({ id: delivery.message.id, content: delivery.message.content });
       const resumed = f.adapter.requests.findLast(request => request.sessionId === root.id)!;
+      // DSH resolves the attachment to a file reference when preparing the model request.
+      const modelContent = delivery.message.content.map((block: ContentBlock) =>
+        block.type === "file" ? expect.objectContaining({ text: expect.stringContaining("audit.csv") }) : block,
+      );
       expect(resumed.messages.filter(m => m.source.kind === "project-mode-result").map(m => m.content))
-        .toEqual([delivery.message.content]);
+        .toEqual([modelContent]);
       expect(host.record(root.id).deliveries[0]).toMatchObject({
         completionId: completion.id, state: "consumed", attempts: 0,
       });

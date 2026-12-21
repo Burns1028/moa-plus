@@ -12,7 +12,7 @@ Use the six tools above in new requests. Remove references to the retired notes,
 
 ## moa_dispatch
 
-With the default `thinCoordinator: true`, Workers locate and inspect files and execute commands. `coordinatorHeavyTools` reserves `pwsh`, `bash`, `edit`, `write`, `glob`, `read`, `grep`, `read_image`, `web_search` and `web_fetch` for Workers. Assigning more Workers or receiving reports leaves the Coordinator’s tool list unchanged. Use `moa_observe` to retrieve full reports.
+With the default `thinCoordinator: true`, Workers locate and inspect files and execute commands. `coordinatorHeavyTools` reserves `pwsh`, `bash`, `edit`, `write`, `glob`, `read`, `grep`, `read_image`, `web_search` and `web_fetch` for Workers. Assigning more Workers or receiving reports leaves the Coordinator’s tool list unchanged. Full reports arrive automatically. Use `moa_observe` to inspect progress or reread a direct child's messages.
 
 The required `tasks` array starts one to twenty native Workers with independent histories. Each item specifies a role and assignment, including any relevant context, corrections or attachment references. The result contains admission receipts. Each Worker reports when it finishes.
 
@@ -21,9 +21,9 @@ The required `tasks` array starts one to twenty native Workers with independent 
   "tasks": [
     {
       "name": "implementation",
-      "task": "Implement the requested feature, run its checks, and report the evidence.",
+      "task": "Implement the requested feature, run its tests and report the changed paths, test command and exit code.",
       "role": "Executor",
-      "evidence_required": "Modified file paths and test exit code 0",
+      "constraints": "Keep changes within the CLI package.",
       "effort": "high"
     },
     {
@@ -40,20 +40,21 @@ The required `tasks` array starts one to twenty native Workers with independent 
 | --- | --- |
 | `name`, `task`, `role` | Required label, complete assignment, and role. |
 | `workspace` | `shared` by default. Request `isolated` explicitly for a separate Git worktree. |
-| `evidence_required` | Optional concrete proof the worker must return (paths, commands, exit codes, raw records). |
-| `constraints` | Optional explicit prohibitions and scope boundaries. |
+| `constraints` | Optional scope and restrictions appended to the assignment. DSH enforces tool permissions. |
 | `effort` | Optional per-worker reasoning effort routing (`low`, `medium`, `high`), applied via native `agent.model.select()`. |
 | `model` | Optional model ID override when heterogeneous models are configured. |
 | `reportTo` | Optional actual Coordinator or active Worker session ID; omit it to report to the creator. Role labels such as `creator` are not IDs. |
 | `nested` | Defaults to `false`; explicitly permits this child to create/manage a further team. |
 
-`Investigator` inspects files and web sources. `Critic` checks local files independently. `Researcher` searches documentation and reads files. Choose `Executor` for commands, edits, builds or tests. Use `moa_message` to ask an existing Worker for clarification or send a correction. The legacy labels `Explorer`, `Planner`, `Deep Research` and `General-purpose` remain supported.
+Include the evidence you want returned directly in `task` for both `moa_dispatch` and `moa_branch`.
+
+The read-only roles have different sources. `Investigator` can inspect files, images and the web. `Critic` checks local files and images. `Researcher` searches the web and reads files. Choose `Executor` for commands, edits, builds or tests. Use `moa_message` to ask an existing Worker for clarification or send a correction. The legacy labels `Explorer`, `Planner`, `Deep Research` and `General-purpose` remain supported.
 
 An invalid `reportTo` returns `moa/invalid-report-to`, identifies the item field, and explains how to omit the field or supply an actual session ID. Recipient membership is checked for the entire batch before reserving identities or admitting children. A caller outside the enabled MoA family still receives the separate `moa/not-member` error.
 
 The twenty-item limit applies to one batch. Native capacity can limit the number of resident Agents. Workers share the workspace by default. Assign one writer to each change and order dependent edits explicitly.
 
-Each assignment starts with the Worker's actual ID, working directory and reporting target. This identity appears in the conversation history.
+Each assignment starts with the Worker's actual ID, role, working directory and reporting target. This identity appears in the conversation history.
 
 ## moa_branch
 
@@ -146,7 +147,17 @@ Inspect direct managed children without running a model:
 
 `ids` defaults to all visible direct children. `wait` is `all` or `selected`. Omit it for an immediate query. Successful reports from the selected children stay in the native inbox until the group finishes. A user interruption, peer message, failed report or report outside the selection wakes the caller early. Native cancellation and timeout still apply. The default timeout is 30,000 ms. The waiting caller derives `Waiting` and Request remains `Running`. Explicit next-turn queue input stays queued. Protocol waits own their exit conditions and stay in the foreground.
 
-Results contain `children`, optionally `history`, and a wait `reason` of `done`, `interrupted`, or `timeout`. Each child's view includes native activity, availability, display phase, and derived `lifecycleState`: `Idle`, `Running`, `Waiting`, `Aborting`, or `Zombie`. A cold retained Session can be resumed; cold is not an unavailable/offline permission state.
+Results always include `children`. Request a history window to include `history`. Only a wait returns `reason`, one of `done`, `interrupted` or `timeout`.
+
+| Field on each child | Meaning |
+| --- | --- |
+| `workerId`, `name` | Direct child's session ID and display name. |
+| `status`, `phase` | Activity (`busy`, `idle` or `null` when unknown) and display phase, such as `working`, `waiting-user`, `failed` or `idle`. |
+| `role`, `workspaceBranch` | Role when recorded and branch when the Worker has an isolated worktree. |
+| `progressText` | Available only for a busy Worker with progress text. Completed reports arrive separately. |
+| `hasPendingBackground`, `backgroundJobs` | Present when the foreground run is idle but background work is pending. Job entries contain `id` and `label` when available. |
+
+Use `status` and `phase` to follow a Worker. This tool omits internal lifecycle and residency fields. A retained Session can resume with a new message.
 
 `history_offset` and `history_limit` must be supplied together as nonnegative integers. They index committed visible dialogue from newest to oldest: offset zero is the latest message; offset ten and length twenty reads positions 10–29. Zero length or an offset past the available messages returns an empty window. There is no default hundred-message read or byte clipping.
 
@@ -184,13 +195,15 @@ By default, history and workspace are retained. The Agent is `Aborting` during c
 
 An eligible foreground tool can transfer to a native background job after 180 seconds even without a new message. The placeholder records the transfer. When the job ends, the owning Agent automatically receives a system notice with the actual result. `moa_message` requests and `moa_observe` waits stay in the foreground. DSH handles jobs and cancellation.
 
-`moa_observe` exposes `hasPendingBackground` and `backgroundJobs` on the child view. If an idle Worker still owns a background process, the Coordinator can ask it to inspect the process, use `moa_stop` for cleanup or explain why a long-running service should keep running.
+If an idle Worker still owns a background process, the Coordinator can ask it to inspect the process, use `moa_stop` for cleanup or explain why a long-running service should keep running.
 
 When a result needs independent review, the Coordinator can use `moa_dispatch` to give a `Critic` the specific claim and relevant sources. A check that needs a command goes to an `Executor`. Workers return their findings through the same delivery path as any other assignment. The Coordinator sends its final answer through the native conversation.
 
 ## UI and backend compatibility
 
-A completed Worker turn delivers its result to `reportTo`, with an empty body if the Worker sent no final message. When a long report is saved to disk, the Coordinator can also read the original message through `moa_observe`. A message-driven background handoff is not a completed Worker task. Receipt identity and native committed message evidence prevent recovery from delivering the same result twice.
+A completed Worker turn delivers the full last assistant message to `reportTo` by default. The header identifies the Worker, turn and outcome. If there was no assistant message, the header says so and the report body is empty. A message-driven background handoff is not a completed Worker task. Receipt identity and native committed message evidence prevent recovery from delivering the same result twice.
+
+To shorten reports sent to the Coordinator, explicitly set `workerReportInlineMaxChars` to an integer of at least 500. When the text exceeds that threshold and the archive write succeeds, the Coordinator receives the beginning and end of the text, the file path and any non-text blocks. If the archive cannot be written, the full report is delivered. Reports to another Worker always arrive in full. The direct parent can reread the original visible message through an explicit `moa_observe` history window.
 
 The UI-only `projectMode/timeline(sessionId, workerId, limit, signal)` stream shows newest native turns with original input, final AI reply, and recorded artifacts. Its initial ten-turn UI window is independent of moa_observe's explicit history indices. It renders a two-line preview expandable to original Markdown, and does not call a model. Artifacts come from native deliverables and successful persisted file mutations, not guessed shell side effects.
 
@@ -209,10 +222,10 @@ The Remote service/storage/package identifiers retain their historical `projectM
 | `coordinatorHeavyTools` | [Inspection and execution tools](#moa_dispatch) | DSH tools reserved for Workers while `thinCoordinator` is enabled. |
 | `thinCoordinator` | `true` | Set to `false` to let the Coordinator use native inspection and execution tools allowed by DSH. |
 | `dataDirectory` | `.` | Base directory for stored reports. |
-| `sessionScopedMemory` | `true` | With the default base, store oversized reports in `.moa/sessions/<projectId>/reports/`. |
-| `workerReportInlineMaxChars` | `6000` | Inline report limit. Larger reports can be saved with a preview and a path. |
+| `sessionScopedMemory` | `true` | With the default base, place optional report archives in `.moa/sessions/<projectId>/reports/`. |
+| `workerReportInlineMaxChars` | Unset | Full reports by default. Set an integer ≥ 500 to archive longer text sent to the Coordinator and deliver a preview. |
 | `coordinatorHiddenTools` | Native delegation/workflow entries | Scoped replaced tool names; global preferences are not rewritten. |
-| `progressTextMaxChars` | `100` | UI/activity preview length; does not clip explicit history or automatic final results. |
+| `progressTextMaxChars` | `100` | Limits progress previews only. Explicit history and report delivery are independent. |
 | `retryInitialDelayMs`, `retryMaxDelayMs`, `retryMaxAttempts` | `1000`, `30000`, `5` | Existing result-admission retry policy, not task execution retries. |
 
 The short native judge uses the current model route, requests no-thinking output, and does not create a separate Agent. Route availability and real response latency belong in model acceptance evidence.
