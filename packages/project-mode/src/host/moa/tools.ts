@@ -182,12 +182,12 @@ const assignmentParameters = {
 export function createWorkDispatcher(agents: MoAAgents) {
   return defineTool({
     name: moaToolNames.dispatch,
-    description: "Assign one task per specialist. Group independent tasks in one call to run them in parallel.",
+    description: "Assign complete tasks to specialists. Independent assignments run in parallel.",
     parameters: {
       tasks: {
         type: "array",
         required: true,
-        description: "One focused question per worker with relevant context and attachment references.",
+        description: "The outcome, context and relevant attachments for each worker.",
         items: {
           type: "object",
           properties: assignmentParameters,
