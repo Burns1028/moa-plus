@@ -4406,6 +4406,8 @@ const Config = z$1.object({
 	coordinatorHeavyTools: z$1.array(z$1.string()).default([
 		"pwsh",
 		"bash",
+		"working_directory",
+		"apply_patch",
 		"edit",
 		"write",
 		"read",
@@ -5253,7 +5255,7 @@ let ProjectMode = (() => {
 					workers = null;
 				}
 				signal.throwIfAborted();
-				this.workerInputSnapshots.set(agent.id, `Worker state sampled for this user input (null means unavailable).\n${JSON.stringify({
+				this.workerInputSnapshots.set(agent.id, workers?.length === 0 ? "" : `Worker state sampled for this user input (null means unavailable).\n${JSON.stringify({
 					sampledAt: Date.now(),
 					inputMessageIds,
 					workers: workers?.map(workerInputContext) ?? null

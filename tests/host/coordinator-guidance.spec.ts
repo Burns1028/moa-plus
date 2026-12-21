@@ -200,7 +200,7 @@ it("puts coordinator policy in the actual system message and removes it on plugi
     expect(policyCopies(first)).toBe(1);
     expect(runtimeText(first)).not.toContain(coordinatorPrompt);
     expect(runtimeText(first)).not.toContain(JSON.stringify(join(f.root, "context", "index.md")));
-    expect(runtimeText(first)).toContain("Worker state sampled for this user input");
+    expect(runtimeText(first)).not.toContain("Worker state sampled for this user input");
     expect(system).toContain("independent question");
     expect(system).toContain("one Executor from diagnosis through implementation and verification");
     expect(system).toContain("Answer directly");
@@ -213,7 +213,7 @@ it("puts coordinator policy in the actual system message and removes it on plugi
     expect(runtimeText(continued)).not.toContain(coordinatorPrompt);
     expect(runtimeText(continued)).not.toContain("moa_dispatch");
     expect(runtimeText(continued)).not.toContain(JSON.stringify(join(f.root, "context", "index.md")));
-    expect(runtimeText(continued)).not.toBe(runtimeText(first));
+    expect(runtimeText(continued)).not.toContain("Worker state sampled for this user input");
 
     const snapshot = await f.ctx.projectMode.snapshot(agent.id);
     await expect(
@@ -282,7 +282,7 @@ it("keeps one coordinator policy in required context when the native preset owns
     expect(policyCopies(request)).toBe(1);
     expect(runtimeText(request)).toContain(coordinatorPrompt);
     expect(runtimeText(request)).not.toContain(JSON.stringify(join(f.root, "context", "index.md")));
-    expect(runtimeText(request)).toContain("Worker state sampled for this user input");
+    expect(runtimeText(request)).not.toContain("Worker state sampled for this user input");
     expect(runtimeText(request).split("moa_dispatch")).toHaveLength(2);
 
     // Native history retains previous runtime snapshots. Check the current

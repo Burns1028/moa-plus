@@ -12,7 +12,7 @@ Use the six tools above in new requests. Remove references to the retired notes,
 
 ## moa_dispatch
 
-With the default `thinCoordinator: true`, Workers locate and inspect files and execute commands. `coordinatorHeavyTools` reserves `pwsh`, `bash`, `edit`, `write`, `glob`, `read`, `grep`, `read_image`, `web_search` and `web_fetch` for Workers. Assigning more Workers or receiving reports leaves the Coordinator’s tool list unchanged. Full reports arrive automatically. Use `moa_observe` to inspect progress or reread a direct child's messages.
+With the default `thinCoordinator: true`, Workers locate and inspect files and execute commands. `coordinatorHeavyTools` reserves `pwsh`, `bash`, `working_directory`, `apply_patch`, `edit`, `write`, `glob`, `read`, `grep`, `read_image`, `web_search` and `web_fetch` for Workers. Assigning more Workers or receiving reports leaves the Coordinator’s tool list unchanged. Full reports arrive automatically. Use `moa_observe` to inspect progress or reread a direct child's messages.
 
 The required `tasks` array starts one to twenty native Workers with independent histories. Each item specifies a role and assignment, including any relevant context, corrections or attachment references. The result contains admission receipts. Each Worker reports when it finishes.
 

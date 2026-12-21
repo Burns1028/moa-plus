@@ -777,7 +777,9 @@ export default class ProjectMode extends TypertRemoteService {
       signal.throwIfAborted();
       this.workerInputSnapshots.set(
         agent.id,
-        `Worker state sampled for this user input (null means unavailable).\n${JSON.stringify({ sampledAt: Date.now(), inputMessageIds, workers: workers?.map(workerInputContext) ?? null })}`,
+        workers?.length === 0
+          ? ""
+          : `Worker state sampled for this user input (null means unavailable).\n${JSON.stringify({ sampledAt: Date.now(), inputMessageIds, workers: workers?.map(workerInputContext) ?? null })}`,
       );
     } finally {
       this.listeners.delete(wake);

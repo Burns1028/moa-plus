@@ -1923,7 +1923,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1009,
+						"line": 1011,
 						"column": 9
 					}
 				},
@@ -2201,7 +2201,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1025,
+						"line": 1027,
 						"column": 9
 					}
 				},
@@ -2234,7 +2234,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 972,
+						"line": 974,
 						"column": 10
 					}
 				},
@@ -2290,7 +2290,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 999,
+						"line": 1001,
 						"column": 10
 					}
 				},
@@ -2535,7 +2535,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1037,
+						"line": 1039,
 						"column": 9
 					}
 				},
@@ -2566,7 +2566,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1091,
+						"line": 1093,
 						"column": 3
 					}
 				},
@@ -2647,7 +2647,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1096,
+						"line": 1098,
 						"column": 9
 					}
 				},
@@ -2678,7 +2678,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 947,
+						"line": 949,
 						"column": 9
 					}
 				},
@@ -3105,7 +3105,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1060,
+						"line": 1062,
 						"column": 10
 					}
 				}

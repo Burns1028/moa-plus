@@ -87,12 +87,12 @@ it.each([
 
 it("offers parallel assignments for one answer and consumes both specialists' reports", async () => {
   const { ctx, agent, adapter } = await start();
-  for (const name of ["pwsh", "glob", "read", "web_search", "job_output", "get_goal"]) ctx.tools.register(defineTool({
+  for (const name of ["pwsh", "working_directory", "apply_patch", "glob", "read", "web_search", "job_output", "get_goal"]) ctx.tools.register(defineTool({
     name, description: "Test tool", parameters: {},
     output: { schema: { type: "string" }, render: (_, text: string) => [{ type: "text", text }] },
     execute: async () => "ok",
   }));
-  for (const name of ["pwsh", "glob", "read", "web_search", "jobs", "goal"])
+  for (const name of ["pwsh", "working_directory", "apply_patch", "glob", "read", "web_search", "jobs", "goal"])
     ctx.systemPrompt.section({ name: `tool:${name}`, order: 1200, text: `GUIDE(${name})` });
   const tasks = [
     {
@@ -124,8 +124,9 @@ it("offers parallel assignments for one answer and consumes both specialists' re
   expect(dispatch.parameters).not.toHaveProperty("properties.owner");
   expect(JSON.stringify(parent[0]!.messages)).toContain("independent question");
   for (const request of parent) {
-    expect(request.tools?.map(t => t.name)).not.toContain("pwsh");
-    expect(JSON.stringify(request.messages)).not.toMatch(/GUIDE\((pwsh|glob|read|web_search)\)/);
+    for (const tool of ["pwsh", "working_directory", "apply_patch"])
+      expect(request.tools?.map(t => t.name)).not.toContain(tool);
+    expect(JSON.stringify(request.messages)).not.toMatch(/GUIDE\((pwsh|working_directory|apply_patch|glob|read|web_search)\)/);
     expect(JSON.stringify(request.messages)).toContain("GUIDE(jobs)");
     expect(request.tools).toEqual(parent[0]!.tools);
   }
@@ -136,7 +137,7 @@ it("offers parallel assignments for one answer and consumes both specialists' re
     expect(worker).toBeDefined();
     expect(worker!.tools!.some(t => t.name === "pwsh")).toBe(false);
     const input = JSON.stringify(worker!.messages);
-    expect(input).not.toMatch(/GUIDE\((pwsh|jobs|goal)\)/);
+    expect(input).not.toMatch(/GUIDE\((pwsh|working_directory|apply_patch|jobs|goal)\)/);
     expect(input).toContain("GUIDE(read)");
     expect(input).toContain("GUIDE(glob)");
     expect(input.includes("GUIDE(web_search)")).toBe(role === "Researcher");
@@ -188,6 +189,12 @@ it("sends only the assigned text to a single specialist and returns one native r
   expect(assignment?.type === "text" && assignment.text.slice(assignment.text.indexOf("\n\n") + 2)).toBe(task.task);
   expect(JSON.stringify(adapter.requests.filter(r => r.sessionId === agent.id))).not.toContain("私有笔记标记");
   expect(JSON.stringify(worker.messages)).not.toMatch(/旧指令|私有笔记标记|内部说明/);
+  agent.followup(user("继续使用这个助手。"));
+  await agent.whenIdle();
+  const context = adapter.requests.at(-1)!.messages.findLast(m => m.source.kind === "runtime-context");
+  expect(JSON.stringify(context)).toContain("Worker state sampled for this user input");
+  expect(JSON.stringify(context)).toContain(worker.sessionId);
+  expect(JSON.stringify(context)).not.toContain("报表核对完成");
 });
 
 it.each([
