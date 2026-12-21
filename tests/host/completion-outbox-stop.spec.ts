@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
+import { AttachmentId } from "@deepseek-ai/dsh-attachment";
 import { SessionId } from "@deepseek-ai/dsh-session";
-import { createUserMessage, freezeMessage } from "@deepseek-ai/dsh-llm";
+import { createUserMessage, freezeMessage, type ContentBlock, type StreamChunk } from "@deepseek-ai/dsh-llm";
 import { fixture, response } from "./fixture.ts";
 import type { RecordState } from "../../packages/project-mode/src/host/state.ts";
 
@@ -71,7 +72,11 @@ it.each(["completed", "aborted"] as const)(
     const rootStarted = Promise.withResolvers<void>();
     const workerStarted = Promise.withResolvers<void>();
     const releaseWorker = Promise.withResolvers<void>();
-    const full = "Complete Worker evidence, including the final detail. ".repeat(100);
+    const full: ContentBlock[] = [
+      { type: "text", text: "First section. ".repeat(320) },
+      { type: "file", attachment: { attachmentId: AttachmentId("a".repeat(64)), name: "audit.csv", bytes: 32 } },
+      { type: "text", text: "Decisive evidence in the middle. " + "Last section. ".repeat(320) },
+    ];
     try {
       const { agent: root } = await f.ctx.agents.create({
         sessionId: SessionId(`outbox-stop-${outcome}`), meta: { cwd: f.root },
@@ -90,7 +95,14 @@ it.each(["completed", "aborted"] as const)(
         workerStarted.resolve();
         if (outcome === "aborted") return untilAborted(options.signal!);
         await releaseWorker.promise;
-        return response(full);
+        const chunks: StreamChunk[] = [];
+        full.forEach((block, index) => {
+          chunks.push({ type: "block-start", index, blockType: block.type });
+          if (block.type === "text") chunks.push({ type: "text-delta", index, text: block.text });
+          chunks.push({ type: "block-end", index, block });
+        });
+        chunks.push({ type: "finish", reason: { kind: "stop" } });
+        return chunks;
       };
       const host = f.ctx.projectMode as any;
       root.followup(input("Work on this task; keep the existing assignment."));
@@ -124,9 +136,17 @@ it.each(["completed", "aborted"] as const)(
       expect(rootCalls).toBe(1);
       expect([...root.inbox.nextStep, ...root.inbox.nextTurn]).toHaveLength(0);
       expect(root.session.snapshotEvents().filter(e => e.type === "turn/start")).toHaveLength(1);
-      expect(delivery.message.content.slice(1)).toEqual(
-        outcome === "completed" ? [{ type: "text", text: full }] : [],
-      );
+      expect(completion.reportPath).toBeUndefined();
+      expect(delivery.message.source).toMatchObject({
+        kind: "project-mode-result", completionId: completion.id, workerId: worker.id,
+        senderSessionId: worker.id, senderName: "Worker", workerTurn: 1,
+      });
+      expect(delivery.message.content.slice(1)).toEqual(outcome === "completed" ? full : []);
+      if (outcome === "completed") {
+        expect(delivery.message.content[0]).toEqual({
+          type: "text", text: `Worker Worker (${worker.id}), turn 1, outcome completed.\n`,
+        });
+      }
 
       root.followup(input("Continue the same task and use the existing result."));
       await root.whenIdle();
@@ -138,6 +158,9 @@ it.each(["completed", "aborted"] as const)(
       );
       expect(returned).toHaveLength(1);
       expect(returned[0].data).toMatchObject({ id: delivery.message.id, content: delivery.message.content });
+      const resumed = f.adapter.requests.findLast(request => request.sessionId === root.id)!;
+      expect(resumed.messages.filter(m => m.source.kind === "project-mode-result").map(m => m.content))
+        .toEqual([delivery.message.content]);
       expect(host.record(root.id).deliveries[0]).toMatchObject({
         completionId: completion.id, state: "consumed", attempts: 0,
       });

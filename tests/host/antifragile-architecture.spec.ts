@@ -281,7 +281,6 @@ describe("MoA+ coordination", () => {
             name: "inv",
             task: "Investigate root cause",
             role: "Investigator",
-            evidence_required: "Exact file paths",
             constraints: "Do not mutate files",
           },
           {

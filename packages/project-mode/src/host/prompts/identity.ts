@@ -15,7 +15,8 @@ export function identityMessage(identity: MoAIdentity): string {
   if (!isAbsolute(identity.workdir))
     throw new Error("project-mode/workdir-not-absolute");
   const role = identity.role ? `Role: ${identity.role}\n` : "";
-  return `Agent ID: ${identity.id}\n${role}Workdir: ${identity.workdir} (${identity.isolated ? "Isolated" : "Shared"})\nReport to: ${identity.reportTo}\nReporting instructions: ${identity.reportingInstructions ?? "Report the finding and its evidence."}`;
+  const legacy = identity.reportingInstructions ? `\nReporting instructions: ${identity.reportingInstructions}` : "";
+  return `Agent ID: ${identity.id}\n${role}Workdir: ${identity.workdir} (${identity.isolated ? "Isolated" : "Shared"})\nReport to: ${identity.reportTo}${legacy}`;
 }
 
 /** Match the exact prefix of assignments saved before role-aware identities. */

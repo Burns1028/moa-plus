@@ -25,16 +25,21 @@ function messageBody(message: IncomingAgentMessage): readonly ContentBlock[] {
         ...message.content.slice(1),
       ];
   }
-  if (
-    source.kind === "project-mode-result" &&
-    typeof source.completionId === "string" &&
-    first.text.startsWith("Worker ") &&
-    first.text.includes(
-      ` (${source.workerId}), turn ${source.workerTurn}, outcome `,
-    ) &&
-    first.text.includes(`Completion ${source.completionId}. `)
-  )
-    return message.content.slice(1);
+  if (source.kind === "project-mode-result" && typeof source.completionId === "string") {
+    // Only a standalone header matching this delivery is presentation metadata.
+    const header = /^Worker (.+) \(([^)\n]+)\), turn (\d+), outcome (?:completed|aborted|error|max-tokens|refusal)\.(.*)$/s.exec(first.text);
+    if (!header || header[2] !== source.workerId || Number(header[3]) !== source.workerTurn ||
+        (source.senderName !== undefined && header[1] !== source.senderName)) return message.content;
+    const suffix = header[4];
+    const empty = "No final assistant message in this turn.";
+    if (suffix === "\n" || suffix === ` ${empty}\n`) return message.content.slice(1);
+    const legacy = ` Completion ${source.completionId}. `;
+    if (suffix.startsWith(legacy)) {
+      const receipt = suffix.slice(legacy.length);
+      if (receipt === empty || /^Final assistant \S+ at seq \d+:$/.test(receipt))
+        return message.content.slice(1);
+    }
+  }
   return message.content;
 }
 

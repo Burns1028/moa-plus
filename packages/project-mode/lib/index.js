@@ -1065,7 +1065,8 @@ async function withManagedAgent(host, id, signal, use) {
 function identityMessage(identity) {
 	if (!isAbsolute(identity.workdir)) throw new Error("project-mode/workdir-not-absolute");
 	const role = identity.role ? `Role: ${identity.role}\n` : "";
-	return `Agent ID: ${identity.id}\n${role}Workdir: ${identity.workdir} (${identity.isolated ? "Isolated" : "Shared"})\nReport to: ${identity.reportTo}\nReporting instructions: ${identity.reportingInstructions ?? "Report the finding and its evidence."}`;
+	const legacy = identity.reportingInstructions ? `\nReporting instructions: ${identity.reportingInstructions}` : "";
+	return `Agent ID: ${identity.id}\n${role}Workdir: ${identity.workdir} (${identity.isolated ? "Isolated" : "Shared"})\nReport to: ${identity.reportTo}${legacy}`;
 }
 /** Match the exact prefix of assignments saved before role-aware identities. */
 function legacyReportingInstructions(contextIndex, notes, archived) {
@@ -1897,15 +1898,11 @@ var MoAAgents = class {
 				isolated: descriptor.workspace.mode === "isolated",
 				reportTo: descriptor.reportTo
 			});
-			const taskSections = [
-				item.task,
-				...item.evidence_required ? [`Required evidence:\n${item.evidence_required}`] : [],
-				...item.constraints ? [`Constraints:\n${item.constraints}`] : []
-			];
+			const task = item.constraints ? `${item.task}\n\nConstraints:\n${item.constraints}` : item.task;
 			try {
 				const result = await this.workers.spawnMoA(agent, {
 					name: item.name,
-					task: taskSections.join("\n\n"),
+					task,
 					childId,
 					cwd: descriptor.workspace.directory,
 					identity,
@@ -2151,12 +2148,16 @@ var MoAAgents = class {
 					if (input.ids && input.ids.some((id) => !selected.some((worker) => worker.id === id))) throw new Error("moa/not-direct-child");
 					const children = await Promise.all(selected.map(async (worker) => {
 						const view = await this.host.inspect(worker, signal);
-						const live = this.host.ctx.agents.get(SessionId(worker.id));
 						const lingering = inspectLingeringBackground(this.host.ctx, SessionId(worker.id), worker.name);
 						const acknowledgedLingering = lingering !== void 0 && Boolean(current.reminders[lingeringBackgroundKey(lingering)]);
 						return {
-							...view,
-							lifecycleState: live ? this.lifecycle(live) : worker.lifecycle === "provisioning" ? "Idle" : "Zombie",
+							workerId: view.workerId,
+							name: view.name,
+							role: view.role,
+							status: view.status,
+							phase: view.phase,
+							workspaceBranch: view.workspaceBranch,
+							...view.status === "busy" && view.progressText ? { progressText: view.progressText } : {},
 							...lingering ? {
 								hasPendingBackground: true,
 								backgroundJobs: lingering.runningJobs
@@ -2929,7 +2930,6 @@ const assignment = z.object({
 	workspace: z.enum(["shared", "isolated"]).optional(),
 	reportTo: optionalText,
 	nested: z.boolean().optional(),
-	evidence_required: optionalText,
 	constraints: optionalText,
 	effort: z.enum([
 		"low",
@@ -2953,16 +2953,12 @@ const assignmentParameters = {
 		type: "string",
 		required: true,
 		enum: publicRoleEnum,
-		description: "Investigator traces causes in source material. Critic checks a specific claim against evidence. Researcher searches web and files. Executor runs commands, edits and tests."
+		description: "Executor runs commands, edits and tests. Read-only roles: Investigator (files, images, web), Critic (files, images), Researcher (files, web)."
 	},
 	workspace: {
 		type: "string",
 		enum: ["shared", "isolated"],
 		description: "Shared by default. Isolated creates a separate Git worktree."
-	},
-	evidence_required: {
-		type: "string",
-		description: "Key evidence to cite."
 	},
 	constraints: {
 		type: "string",
@@ -3557,9 +3553,9 @@ var CompletionOutbox = class {
 			const targetId = r.operations[`moa:agent:${workerId}`]?.reportTo ?? parentId;
 			let deliveredContent = finished.lastAssistant?.content ?? [];
 			let reportPath;
-			if (targetId === parentId && deliveredContent.length > 0) {
+			const maxInline = this.host.config.workerReportInlineMaxChars;
+			if (targetId === parentId && maxInline !== void 0 && deliveredContent.length > 0) {
 				const fullText = deliveredContent.filter((b) => b.type === "text").map((b) => String(b.text)).join("\n");
-				const maxInline = this.host.config.workerReportInlineMaxChars;
 				if (fullText.length > maxInline) {
 					const parentAgent = this.host.ctx.agents.get(parentId);
 					const offloadedPath = parentAgent ? await writeOffloadedReport(this.host, parentAgent, r.project, `${workerId}-turn-${finished.turn}.md`, fullText, this.host.closing.signal) : void 0;
@@ -3580,6 +3576,8 @@ var CompletionOutbox = class {
 					}
 				}
 			}
+			const senderName = this.host.worker(r, workerId).name;
+			const header = `Worker ${senderName} (${workerId}), turn ${finished.turn}, outcome ${finished.reason}.`;
 			const message = createUserMessage({
 				source: {
 					kind: "project-mode-result",
@@ -3588,11 +3586,11 @@ var CompletionOutbox = class {
 					workerId,
 					workerTurn: finished.turn,
 					senderSessionId: workerId,
-					senderName: this.host.worker(r, workerId).name
+					senderName
 				},
 				content: [{
 					type: "text",
-					text: `Worker ${this.host.worker(r, workerId).name} (${workerId}), turn ${finished.turn}, outcome ${finished.reason}. Completion ${id}. ${finished.lastAssistant ? `Final assistant ${finished.lastAssistant.messageId} at seq ${finished.lastAssistant.seq}:` : "No final assistant message in this turn."}`
+					text: `${header}${finished.lastAssistant ? "" : " No final assistant message in this turn."}\n`
 				}, ...deliveredContent]
 			});
 			const recordedCompletion = reportPath ? {
@@ -4171,10 +4169,17 @@ function birthIdentity(record, worker) {
 			reportingInstructions
 		}) + "\n\n");
 	}
-	if (typeof descriptor.role === "string") prefixes.push(`${identityMessage({
-		...identity,
-		role: descriptor.role
-	})}\n\n`);
+	if (typeof descriptor.role === "string") {
+		const named = {
+			...identity,
+			role: descriptor.role
+		};
+		prefixes.push(identityMessage(named) + "\n\n");
+		prefixes.push(identityMessage({
+			...named,
+			reportingInstructions: "Report the finding and its evidence."
+		}) + "\n\n");
+	}
 	return {
 		messageId: assignment.messageId,
 		prefixes
@@ -4409,7 +4414,7 @@ const Config = z$1.object({
 		"web_fetch"
 	]),
 	sessionScopedMemory: z$1.boolean().default(true),
-	workerReportInlineMaxChars: z$1.number().min(500).step(1).default(6e3),
+	workerReportInlineMaxChars: z$1.number().min(500).step(1),
 	idleBackgroundGraceMs: z$1.number().min(0).default(9e4),
 	coordinatorHiddenTools: z$1.array(z$1.string()).default([
 		"subagent",

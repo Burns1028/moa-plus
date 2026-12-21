@@ -59,8 +59,11 @@ function birthIdentity(record: RecordState, worker: Worker) {
     );
     prefixes.push(identityMessage({ ...identity, reportingInstructions }) + "\n\n");
   }
-  if (typeof descriptor.role === "string")
-    prefixes.push(`${identityMessage({ ...identity, role: descriptor.role })}\n\n`);
+  if (typeof descriptor.role === "string") {
+    const named = { ...identity, role: descriptor.role };
+    prefixes.push(identityMessage(named) + "\n\n");
+    prefixes.push(identityMessage({ ...named, reportingInstructions: "Report the finding and its evidence." }) + "\n\n");
+  }
   return { messageId: assignment.messageId, prefixes };
 }
 

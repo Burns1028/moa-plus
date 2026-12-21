@@ -119,6 +119,8 @@ it("explains role execution capabilities and explicit reply syntax in native too
       expect(schema).toContain("Critic");
       expect(schema).toContain("Researcher");
       expect(schema).toContain("Executor runs commands");
+      expect(schema).not.toContain("evidence_required");
+      expect(schema).toContain("constraints");
       expect(schema).not.toContain("diagnostic_shell");
     }
     const send = JSON.stringify(request.tools!.find((tool) => tool.name === "moa_message"));

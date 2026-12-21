@@ -73,6 +73,11 @@ it.each([
   expect(answer).toContain("Payment settled");
   if (reason === "stop") {
     expect(answer).toContain("No duplicate charge");
+    const observed = parent[2]!.messages.find(m => m.role === "tool" && m.toolCallId === "moa_observe");
+    expect(observed).toBeDefined();
+    expect(JSON.stringify(observed)).not.toMatch(/Zombie|Payment settled|No duplicate charge|progressText/);
+    expect(answer.match(/Payment settled/g)).toHaveLength(1);
+    expect(answer.match(/No duplicate charge/g)).toHaveLength(1);
     expect(parent).toHaveLength(3);
   } else {
     expect(answer).not.toContain("No duplicate charge");
@@ -92,7 +97,7 @@ it("offers parallel assignments for one answer and consumes both specialists' re
   const tasks = [
     {
       name: "trace", role: "Investigator", task: "Trace the payment status in the ledger.",
-      model: "", reportTo: "", evidence_required: " ", constraints: "",
+      model: "", reportTo: "", constraints: "",
     },
     { name: "check", role: "Critic", task: "Check the duplicate charge claim against the ledger." },
   ];
@@ -178,6 +183,7 @@ it("sends only the assigned text to a single specialist and returns one native r
   expect(roster).toMatchObject([{ workerId: worker.sessionId, name: task.name, role: task.role }]);
   const assignment = worker.messages.flatMap(m => m.content).find(b => b.type === "text" && b.text.startsWith("Agent ID:"));
   expect(assignment?.type === "text" && assignment.text).toContain("Role: Investigator\n");
+  expect(assignment?.type === "text" && assignment.text).not.toContain("Reporting instructions:");
   expect(assignment?.type === "text" && assignment.text.slice(assignment.text.indexOf("\n\n") + 2)).toBe(task.task);
   expect(JSON.stringify(adapter.requests.filter(r => r.sessionId === agent.id))).not.toContain("私有笔记标记");
   expect(JSON.stringify(worker.messages)).not.toMatch(/旧指令|私有笔记标记|内部说明/);

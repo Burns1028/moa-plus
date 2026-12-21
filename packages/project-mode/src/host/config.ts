@@ -11,8 +11,8 @@ export interface Config {
   coordinatorHeavyTools: string[];
   /** Store oversized Worker reports in a per-session directory. */
   sessionScopedMemory: boolean;
-  /** Inline char threshold for Worker final reports delivered to Coordinator; larger reports offload to disk with a pointer. */
-  workerReportInlineMaxChars: number;
+  /** Set a limit to archive oversized Worker reports and deliver a preview. */
+  workerReportInlineMaxChars?: number;
   /** Grace window (ms) before TurnCoordination notifies Coordinator that idle Workers are only held open by lingering background tools. */
   idleBackgroundGraceMs: number;
   coordinatorHiddenTools: string[];
@@ -42,7 +42,7 @@ export const Config: z<Config> = z.object({
       "web_fetch",
     ]),
   sessionScopedMemory: z.boolean().default(true),
-  workerReportInlineMaxChars: z.number().min(500).step(1).default(6000),
+  workerReportInlineMaxChars: z.number().min(500).step(1),
   idleBackgroundGraceMs: z.number().min(0).default(90000),
   coordinatorHiddenTools: z
     .array(z.string())

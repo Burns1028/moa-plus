@@ -87,10 +87,10 @@ export class CompletionOutbox {
       let deliveredContent: readonly ContentBlock[] =
         finished.lastAssistant?.content ?? [];
       let reportPath: string | undefined;
-      if (targetId === parentId && deliveredContent.length > 0) {
+      const maxInline = this.host.config.workerReportInlineMaxChars;
+      if (targetId === parentId && maxInline !== undefined && deliveredContent.length > 0) {
         const textBlocks = deliveredContent.filter((b) => b.type === "text");
         const fullText = textBlocks.map((b) => String(b.text)).join("\n");
-        const maxInline = this.host.config.workerReportInlineMaxChars;
         if (fullText.length > maxInline) {
           const parentAgent = this.host.ctx.agents.get(parentId);
           const offloadedPath = parentAgent
@@ -122,6 +122,8 @@ export class CompletionOutbox {
           }
         }
       }
+      const senderName = this.host.worker(r, workerId).name;
+      const header = `Worker ${senderName} (${workerId}), turn ${finished.turn}, outcome ${finished.reason}.`;
       const message = createUserMessage({
         source: {
           kind: "project-mode-result",
@@ -130,12 +132,12 @@ export class CompletionOutbox {
           workerId,
           workerTurn: finished.turn,
           senderSessionId: workerId,
-          senderName: this.host.worker(r, workerId).name,
+          senderName,
         },
         content: [
           {
             type: "text",
-            text: `Worker ${this.host.worker(r, workerId).name} (${workerId}), turn ${finished.turn}, outcome ${finished.reason}. Completion ${id}. ${finished.lastAssistant ? `Final assistant ${finished.lastAssistant.messageId} at seq ${finished.lastAssistant.seq}:` : "No final assistant message in this turn."}`,
+            text: `${header}${finished.lastAssistant ? "" : " No final assistant message in this turn."}\n`,
           },
           ...deliveredContent,
         ],

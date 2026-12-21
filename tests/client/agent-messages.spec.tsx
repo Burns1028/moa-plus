@@ -153,14 +153,17 @@ it("keeps the Worker capsule in the main chat without duplicating its final repo
   expect(ui.container.querySelectorAll(".pm-capsule")).toHaveLength(1);
 });
 
-it("previews the actual final answer and keeps reasoning separate from the message disclosure", async () => {
+it.each([
+  { format: "legacy", header: "Worker Builder (child), turn 1, outcome completed. Completion reasoned-done. Final assistant answer at seq 11:" },
+  { format: "current", header: "Worker Builder (child), turn 1, outcome completed.\n", senderName: "Builder" },
+])("previews the actual final answer and keeps reasoning separate with a $format receipt", async ({ header, senderName }) => {
   const b = await bench();
   b.assembler.replaceWindow([
     event("turn/start", 1, { turn: 1 }), event("step/start", 2, { turn: 1, step: 1 }),
     event("user/message", 4, { id: "reasoned-result", role: "user", source: {
-      kind: "project-mode-result", form: "relay", workerId: "child", workerTurn: 1, completionId: "reasoned-done",
+      kind: "project-mode-result", form: "relay", workerId: "child", workerTurn: 1, completionId: "reasoned-done", senderName,
     }, content: [
-      { type: "text", text: "Worker Builder (child), turn 1, outcome completed. Completion reasoned-done. Final assistant answer at seq 11:" },
+      { type: "text", text: header },
       { type: "reasoning", text: "Internal comparison of the two approaches." },
       { type: "text", text: "### Deliverable\n\n**Ready**. [View artifact](https://example.invalid/artifact)." },
     ] }),
@@ -169,6 +172,7 @@ it("previews the actual final answer and keeps reasoning separate from the messa
   const ui = b.draw(node, "another-worker");
   const message = ui.container.querySelector<HTMLDetailsElement>("[data-moa-message]")!;
   expect(message.querySelector("summary")?.textContent).toContain("Deliverable Ready");
+  expect(ui.container.textContent).not.toContain("outcome completed");
   expect(ui.container.textContent).not.toContain("Internal comparison");
   expect(ui.container.textContent).not.toContain("Message content");
   expect(screen.getByText("Report")).toBeDefined();
@@ -184,6 +188,26 @@ it("previews the actual final answer and keeps reasoning separate from the messa
   fireEvent.click(reasoning.querySelector("summary")!);
   expect(await screen.findByText("Internal comparison of the two approaches.")).toBeDefined();
   expect(message.open).toBe(true);
+});
+
+it.each([
+  ["Worker Builder (child), turn 1, outcome aborted. No final assistant message in this turn.\n", en.emptyReply],
+  ["Worker Builder (child), turn 1, outcome error. Completion done. No final assistant message in this turn.", en.emptyReply],
+  ["Worker Builder (child), turn 1, outcome completed.\nKeep this paragraph.", "Keep this paragraph."],
+  ["Worker Builder (child), turn 1, outcome completed. Completion done. Keep this sentence.", "Keep this sentence."],
+  ["Worker Builder (other), turn 1, outcome completed.\n", "(other)"],
+  ["Worker Builder (child), turn 2, outcome completed.\n", "turn 2"],
+  ["Worker Someone (child), turn 1, outcome completed.\n", "Someone"],
+])("hides only an exact standalone receipt for this Worker and turn: %s", async (text, expected) => {
+  const b = await bench();
+  b.assembler.replaceWindow([
+    event("turn/start", 1, { turn: 1 }), event("step/start", 2, { turn: 1, step: 1 }),
+    input(3, { kind: "project-mode-result", form: "relay", workerId: "child",
+      senderName: "Builder", workerTurn: 1, completionId: "done" }, text),
+  ], false);
+  const node = [...b.read().nodes.values()].find(n => n.kind === "project-mode-workers-tail") as Chat.ChatNode<"project-mode-workers-tail">;
+  const ui = b.draw(node, "another-worker");
+  expect(ui.container.querySelector(".pm-agent-preview")?.textContent).toContain(expected);
 });
 
 it("shows a loaded MoA message even when its turn boundary is outside the history window", async () => {

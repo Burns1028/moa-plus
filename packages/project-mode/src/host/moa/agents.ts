@@ -75,7 +75,6 @@ export interface WorkAssignment {
   workspace?: "auto" | "shared" | "isolated";
   reportTo?: string;
   nested?: boolean;
-  evidence_required?: string;
   constraints?: string;
   effort?: WorkerEffort;
   model?: string;
@@ -364,21 +363,15 @@ export class MoAAgents {
         isolated: descriptor.workspace!.mode === "isolated",
         reportTo: descriptor.reportTo,
       });
-      const taskSections = [
-        item.task,
-        ...(item.evidence_required
-          ? [`Required evidence:\n${item.evidence_required}`]
-          : []),
-        ...(item.constraints
-          ? [`Constraints:\n${item.constraints}`]
-          : []),
-      ];
+      const task = item.constraints
+        ? `${item.task}\n\nConstraints:\n${item.constraints}`
+        : item.task;
       try {
         const result = await this.workers.spawnMoA(
           agent,
           {
             name: item.name,
-            task: taskSections.join("\n\n"),
+            task,
             childId,
             cwd: descriptor.workspace!.directory,
             identity,
@@ -796,7 +789,6 @@ export class MoAAgents {
           const children = await Promise.all(
             selected.map(async (worker) => {
               const view = await this.host.inspect(worker, signal);
-              const live = this.host.ctx.agents.get(SessionId(worker.id));
               const lingering = inspectLingeringBackground(
                 this.host.ctx,
                 SessionId(worker.id),
@@ -806,12 +798,13 @@ export class MoAAgents {
                 lingering !== undefined &&
                 Boolean(current.reminders[lingeringBackgroundKey(lingering)]);
               return {
-                ...view,
-                lifecycleState: live
-                  ? this.lifecycle(live)
-                  : worker.lifecycle === "provisioning"
-                    ? ("Idle" as const)
-                    : ("Zombie" as const),
+                workerId: view.workerId,
+                name: view.name,
+                role: view.role,
+                status: view.status,
+                phase: view.phase,
+                workspaceBranch: view.workspaceBranch,
+                ...(view.status === "busy" && view.progressText ? { progressText: view.progressText } : {}),
                 ...(lingering
                   ? {
                       hasPendingBackground: true,

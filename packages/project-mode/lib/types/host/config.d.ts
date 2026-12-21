@@ -11,8 +11,8 @@ export interface Config {
     coordinatorHeavyTools: string[];
     /** Store oversized Worker reports in a per-session directory. */
     sessionScopedMemory: boolean;
-    /** Inline char threshold for Worker final reports delivered to Coordinator; larger reports offload to disk with a pointer. */
-    workerReportInlineMaxChars: number;
+    /** Set a limit to archive oversized Worker reports and deliver a preview. */
+    workerReportInlineMaxChars?: number;
     /** Grace window (ms) before TurnCoordination notifies Coordinator that idle Workers are only held open by lingering background tools. */
     idleBackgroundGraceMs: number;
     coordinatorHiddenTools: string[];

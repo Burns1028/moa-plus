@@ -145,7 +145,6 @@ const assignment = z.object({
   workspace: z.enum(["shared", "isolated"]).optional(),
   reportTo: optionalText,
   nested: z.boolean().optional(),
-  evidence_required: optionalText,
   constraints: optionalText,
   effort: z.enum(["low", "medium", "high"]).optional(),
   model: optionalText,
@@ -160,14 +159,13 @@ const assignmentParameters = {
     required: true,
     enum: publicRoleEnum,
     description:
-      "Investigator traces causes in source material. Critic checks a specific claim against evidence. Researcher searches web and files. Executor runs commands, edits and tests.",
+      "Executor runs commands, edits and tests. Read-only roles: Investigator (files, images, web), Critic (files, images), Researcher (files, web).",
   },
   workspace: {
     type: "string",
     enum: ["shared", "isolated"],
     description: "Shared by default. Isolated creates a separate Git worktree.",
   },
-  evidence_required: { type: "string", description: "Key evidence to cite." },
   constraints: { type: "string", description: "Scope and restrictions." },
   effort: {
     type: "string",
