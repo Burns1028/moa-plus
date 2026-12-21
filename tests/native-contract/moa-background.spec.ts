@@ -268,6 +268,7 @@ it.skipIf(!hasBash)("adopts the actual locked Bash producer at native promotion 
   expect(f.ctx.jobs.get(r.jobId,f.agent.id).completionNotice).toBe("producer");
   const delivered=f.adapter.requests.at(-1)?.messages.filter(m=>m.source.kind==="moa-background-result");
   expect(delivered).toHaveLength(1);
+  expect(JSON.stringify(delivered)).toContain("exit code: 0");
   expect(JSON.stringify(delivered)).toContain("begin");expect(JSON.stringify(delivered)).toContain("actual final");
  }finally{
   try{await writeFile(release,"release");}

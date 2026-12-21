@@ -759,6 +759,10 @@ async function bindBackground(ctx, agent, config) {
 		if (!record) {
 			const call = agent.session.eventAt(SessionSeq(receipt.callSeq));
 			const toolName = call?.type === "tool/call" ? call.data.name : void 0;
+			let detail;
+			try {
+				detail = jobs.get(receipt.jobId, agent.id).detail;
+			} catch {}
 			record = {
 				receipt,
 				result,
@@ -774,6 +778,7 @@ async function bindBackground(ctx, agent, config) {
 						type: "text",
 						text: `[系统消息] 后台工具 ${toolName ?? receipt.callId}（${receipt.jobId}）已结束。\n${JSON.stringify({
 							isError: result.isError,
+							detail,
 							error: result.error,
 							meta: result.meta
 						})}`

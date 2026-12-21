@@ -136,6 +136,10 @@ export async function bindBackground(
     if (!record) {
       const call = agent.session.eventAt(SessionSeq(receipt.callSeq));
       const toolName = call?.type === "tool/call" ? call.data.name : undefined;
+      // Native producers can report their exit reason separately from tool output.
+      let detail: string | undefined;
+      try { detail = jobs.get(receipt.jobId, agent.id).detail; }
+      catch { /* Process-local jobs may no longer exist during recovery. */ }
       const delivery = createUserMessage({
         source: {
           kind: "moa-background-result",
@@ -146,7 +150,7 @@ export async function bindBackground(
         content: [
           {
             type: "text",
-            text: `[系统消息] 后台工具 ${toolName ?? receipt.callId}（${receipt.jobId}）已结束。\n${JSON.stringify({ isError: result.isError, error: result.error, meta: result.meta })}`,
+            text: `[系统消息] 后台工具 ${toolName ?? receipt.callId}（${receipt.jobId}）已结束。\n${JSON.stringify({ isError: result.isError, detail, error: result.error, meta: result.meta })}`,
           },
           ...result.content,
         ],
