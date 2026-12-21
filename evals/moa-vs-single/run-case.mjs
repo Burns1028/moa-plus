@@ -6,6 +6,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { cases } from './suite.mjs';
+import { casePaths } from './case-environment.mjs';
 import { countToolErrors, deliveryGap, observeNativeOutcome, stopEvaluation } from './outcome-observation.mjs';
 import { armMode, createCompactionObserver, earlyCompactionPolicy, flushLiveSessions, requestRoutingMetadata, verifyCompactionConfig } from './compaction-control.mjs';
 
@@ -32,8 +33,7 @@ const task = cases.find(row => row.id === entry.caseId);
 assert.ok(task);
 const archive = join(dirname(resolve(manifestPath)), 'runs', runId);
 const directory = resolve(stage);
-const project = join(directory, 'project');
-const home = join(directory, 'home');
+const { project, home, agentsHome } = casePaths(directory, archive);
 const profileDirectory = join(home, 'profiles', 'evaluation');
 await mkdir(project, { recursive: true });
 for (const [name, content] of Object.entries(task.files)) {
@@ -50,7 +50,7 @@ git('add', '.');
 git('commit', '--allow-empty', '-m', 'Frozen evaluation input');
 const runtime = manifest.local.runtime;
 process.env.DSH_HOME = home;
-process.env.DSH_AGENTS_HOME = join(directory, 'agents-home');
+process.env.DSH_AGENTS_HOME = agentsHome;
 process.env.DSH_TELEMETRY_DISABLED = '1';
 await mkdir(process.env.DSH_AGENTS_HOME, { recursive: true });
 process.chdir(project);
