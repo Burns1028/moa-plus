@@ -33,7 +33,7 @@ Keep the plugin build, runtime lockfile, and compatibility manifest from the sam
 ## Upgrade from v0.3.x
 
 1. Keep the previous checkout and Web directory together for access to old conversations. Install v0.4.0 in a new directory using the steps above. This creates a separate profile. For Desktop Next, stop the application, back it up and follow the [native profile instructions](native-compatibility.md#preparation-and-verification).
-2. Update custom prompts to use the [six tools](tool-api.md). Pass a `tasks` array to `moa_dispatch`, even for one Worker. For both `moa_dispatch` and `moa_branch`, put expected evidence in `task` and any scope limits in `constraints`. Use `moa_message` for follow-ups and `moa_observe` for a report or status. Ask a `Critic` to check a specific claim or an `Executor` to run tests.
+2. Update custom prompts to use the [six tools](tool-api.md). Pass a `tasks` array to `moa_dispatch`, even for one Worker. For both `moa_dispatch` and `moa_branch`, put expected evidence in `task` and any scope limits in `constraints`. Use `moa_message` for follow-ups and `moa_observe` for a report or status. Update saved assignments to choose `Reader`, `Researcher` or `Executor` by [the tools needed](tool-api.md#choose-a-role-by-the-tools-needed). Restored Workers retain their original role restrictions.
 3. Assign one writer per change. Workers share the workspace by default, including parallel writers. Replace `workspace: "auto"` with `"shared"` or `"isolated"`. Review and bring back changes from an isolated worktree with Git before destroying its Worker.
 4. Remove obsolete review settings (`completionVerification`, `maxVerificationReworks`, `verificationTimeoutMs`). The default `thinCoordinator: true` delegates file reads, searches and commands to Workers. Check any custom `coordinatorHeavyTools` list against the [current defaults](tool-api.md#moa_dispatch).
 
@@ -72,7 +72,7 @@ The [Note Bundle starter](../examples/note-bundle) is a small task fixture with 
 
 Click a Worker capsule to enter its native conversation, give it instructions directly, and use Back to return to the Coordinator. Each finished Worker turn sends a report to the designated Agent. The conversation remains available for another assignment.
 
-For a second opinion, ask a Worker to check a specific claim against the sources. Give tests and file changes to an `Executor`. See [roles and common flows](moa-architecture.md).
+For an independent check, name the question and the sources. A `Reader` can check local files and images, a `Researcher` can consult web and file sources, and an `Executor` can run a test. See [roles and common flows](moa-architecture.md).
 
 For an optional collaboration prompt, type `@` and choose **并行攻坚**, **多方会审**, **协同探索**, **迭代精修**, or **统筹推进**. Selection inserts editable text; add the actual task and send normally. A simple chat acknowledgement or clarification does not require a team or workspace investigation. See the [orchestration guide](orchestration.md).
 

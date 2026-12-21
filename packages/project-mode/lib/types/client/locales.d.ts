@@ -87,6 +87,7 @@ export declare const en: {
     readonly expand: "Expand {name}";
     readonly collapse: "Collapse {name}";
     readonly retry: "Retry";
+    readonly "role.Reader": "Reader";
     readonly "role.Investigator": "Investigator";
     readonly "role.Executor": "Executor";
     readonly "role.Critic": "Critic";

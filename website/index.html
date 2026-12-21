@@ -123,7 +123,7 @@
             <div
               class="network"
               role="img"
-              aria-label="The Coordinator connects an Investigator, an Executor and a Critic. They share a workspace and report their findings."
+              aria-label="The Coordinator assigns three parallel tasks. The Reader traces the sort in local code, the Executor reproduces the bug and the Researcher checks the online API docs."
               data-i18n-aria="networkDescription"
             >
               <svg
@@ -179,15 +179,15 @@
               <span class="branch-label mono" data-i18n="branchLabel"
                 >INDEPENDENT CONTEXTS</span
               >
-              <div class="worker-node explorer">
+              <div class="worker-node reader">
                 <span class="worker-icon" aria-hidden="true"
                   ><svg viewBox="0 0 24 24" fill="none">
-                    <circle cx="12" cy="12" r="8" />
-                    <path d="m15 9-2 4-4 2 2-4 4-2Z" /></svg></span
-                ><strong>Investigator</strong
+                    <circle cx="10" cy="10" r="7" />
+                    <path d="m15 15 6 6" /></svg></span
+                ><strong>Reader</strong
                 ><small data-worker-status="0">Tracing the sort</small>
               </div>
-              <div class="worker-node implementer">
+              <div class="worker-node executor">
                 <span class="worker-icon" aria-hidden="true"
                   ><svg viewBox="0 0 24 24" fill="none">
                     <path
@@ -196,14 +196,14 @@
                 ><strong>Executor</strong
                 ><small data-worker-status="1">Reproducing it</small>
               </div>
-              <div class="worker-node reviewer">
+              <div class="worker-node researcher">
                 <span class="worker-icon" aria-hidden="true"
                   ><svg viewBox="0 0 24 24" fill="none">
-                    <path
-                      d="m12 3 8 4v5c0 5-8 9-8 9S4 17 4 12V7l8-4Z M8 12l3 3 5-6"
-                    /></svg></span
-                ><strong>Critic</strong
-                ><small data-worker-status="2">Checking samples</small>
+                    <circle cx="12" cy="12" r="9" />
+                    <ellipse cx="12" cy="12" rx="4" ry="9" />
+                    <path d="M3 12h18" /></svg></span
+                ><strong>Researcher</strong
+                ><small data-worker-status="2">Reading API docs</small>
               </div>
               <div class="shared-index mono">
                 <svg viewBox="0 0 18 18" fill="none" aria-hidden="true">
@@ -235,13 +235,13 @@
                   </div>
                   <p id="demo-message">
                     “Why did the export reorder rows? Trace the sort,
-                    reproduce it and compare the samples.”
+                    reproduce the bug and check the API docs.”
                   </p>
                 </div>
               </div>
               <p class="demo-explanation" id="demo-explanation">
-                The Coordinator gives each specialist a different question.
-                All three can start at once.
+                The Coordinator picks a role for each task. All three can
+                start at once.
               </p>
             </div>
             <div class="demo-controls">
@@ -272,9 +272,9 @@
                   type="button"
                   data-demo-step="2"
                   aria-pressed="false"
-                  aria-label="Step 3: Challenge the result"
+                  aria-label="Step 3: Spot a missing case"
                 >
-                  <span>03</span><span data-i18n="step3">Review</span></button
+                  <span>03</span><span data-i18n="step3">Observe</span></button
                 ><button
                   class="demo-step"
                   type="button"
@@ -409,9 +409,9 @@
               Six tools<br />for working<br />together.
             </h2>
             <p class="section-lede" data-i18n="toolkitLede">
-              The Coordinator uses six tools to organize the work. Workers
-              communicate directly, and DSH supplies the tools and permissions
-              for each role.
+              A Reader searches local files and views images. A Researcher
+              searches files and the web. Both are read-only. An Executor
+              edits files, runs commands and tests changes within DSH permissions.
             </p>
             <a
               class="text-link"
@@ -426,8 +426,8 @@
               <div>
                 <h3>moa_dispatch</h3>
                 <p data-i18n="toolDispatch">
-                  Give each specialist a clear assignment and start independent
-                  tasks in parallel.
+                  Name each task and choose a role with the tools it needs.
+                  Independent tasks can run in parallel.
                 </p>
               </div>
               <span class="tool-glyph" aria-hidden="true">+</span>
@@ -437,8 +437,8 @@
               <div>
                 <h3>moa_branch</h3>
                 <p data-i18n="toolBranch">
-                  Branch an agent’s committed history to explore another
-                  direction.
+                  Choose a role and task for a new branch. It starts with the
+                  original conversation’s committed history.
                 </p>
               </div>
               <span class="tool-glyph" aria-hidden="true">⑂</span>
@@ -568,15 +568,15 @@
           <div class="review-symbol" aria-hidden="true">↗<br />↙</div>
           <div class="review-copy">
             <p class="eyebrow" data-i18n="reviewEyebrow">
-              Review on request
+              Review as needed
             </p>
             <h2 id="review-heading" data-i18n="reviewHeading">
               A second opinion,<br />with first-hand evidence.
             </h2>
             <p data-i18n="reviewBody">
-              When a claim needs checking, the Coordinator can ask a Critic to
-              compare the output with the original requirements. If a case is
-              missing, the same Executor can test it and report back.
+              Need another check? The Coordinator can ask a Reader to compare
+              the export with the original sample, or ask an Executor to run a
+              regression test.
             </p>
           </div>
           <a

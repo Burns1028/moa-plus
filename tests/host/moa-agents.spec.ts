@@ -25,7 +25,7 @@ it("rejects an invalid reportTo batch before admission and guides a native retry
         { type: "finish", reason: { kind: "tool-calls" } },
       ];
     };
-    const item = { name: "worker", task: "Return REPORT_TO_CREATOR_OK", role: "Investigator", workspace: "shared" };
+    const item = { name: "worker", task: "Return REPORT_TO_CREATOR_OK", role: "Reader", workspace: "shared" };
     let main = 0;
     f.adapter.handler = async options => {
       if (options.sessionId !== agent.id) return response("REPORT_TO_CREATOR_OK");
@@ -567,7 +567,7 @@ it("runs moa_dispatch as a native model tool and admits a child", async () => {
         {
           name: "worker",
           task: "inspect",
-          role: "Investigator",
+          role: "Reader",
           workspace: "shared",
         },
       ],
@@ -728,7 +728,7 @@ it("runs Fork as a native model tool", async () => {
       source: agent.id,
       name: "fork",
       task: "inspect",
-      role: "Investigator",
+      role: "Reader",
       workspace: "shared",
     });
     f.adapter.handler = async (options) => {

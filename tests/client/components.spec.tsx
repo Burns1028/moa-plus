@@ -10,11 +10,12 @@ import {
   act,
 } from "@testing-library/react";
 import {
+  roleLabel,
   WorkerCapsuleList,
   ProjectToggle,
 } from "../../packages/project-mode/src/client/components.tsx";
 import { ProjectClient } from "../../packages/project-mode/src/client/runtime.ts";
-import { en } from "../../packages/project-mode/src/client/locales.ts";
+import { en, zh } from "../../packages/project-mode/src/client/locales.ts";
 import { snapshot, sid } from "./fixture.ts";
 afterEach(cleanup);
 const t = (key: keyof typeof en, args?: Record<string, unknown>) =>
@@ -109,6 +110,21 @@ it("wordmark stays stable during request, exposes busy without adjacent text and
   expect(check.disabled).toBe(false);
   expect(check.parentElement?.getAttribute("aria-busy")).toBe("false");
   client.dispose();
+});
+
+it.each([
+  ["Reader", "Reader", "本地只读"],
+  ["Investigator", "Investigator", "调查"],
+  ["Executor", "Executor", "执行"],
+  ["Critic", "Critic", "审阅"],
+  ["Researcher", "Researcher", "检索"],
+  ["Explorer", "Investigator", "调查"],
+  ["Planner", "Critic", "审阅"],
+  ["Deep Research", "Researcher", "检索"],
+  ["General-purpose", "Executor", "执行"],
+])("localizes %s for both the Worker timeline and capsule tooltip", (role, english, chinese) => {
+  expect(roleLabel(key => en[key], role)).toBe(english);
+  expect(roleLabel(key => zh[key], role)).toBe(chinese);
 });
 
 it("renders a minimal capsule with only icon and worker name while keeping full details in tooltip", () => {

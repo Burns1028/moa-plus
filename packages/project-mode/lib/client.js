@@ -4057,6 +4057,7 @@ body[data-ds-dark-theme] .pm-mode-button[aria-describedby]:enabled{outline-color
 		});
 		// src/client/components.tsx
 		const ROLE_KEYS = {
+			Reader: "role.Reader",
 			Investigator: "role.Investigator",
 			Executor: "role.Executor",
 			Critic: "role.Critic",
@@ -4935,6 +4936,7 @@ body[data-ds-dark-theme] .pm-mode-button[aria-describedby]:enabled{outline-color
 			expand: "Expand {name}",
 			collapse: "Collapse {name}",
 			retry: "Retry",
+			"role.Reader": "Reader",
 			"role.Investigator": "Investigator",
 			"role.Executor": "Executor",
 			"role.Critic": "Critic",
@@ -5038,6 +5040,7 @@ body[data-ds-dark-theme] .pm-mode-button[aria-describedby]:enabled{outline-color
 			expand: "展开 {name}",
 			collapse: "折叠 {name}",
 			retry: "重试",
+			"role.Reader": "本地只读",
 			"role.Investigator": "调查",
 			"role.Executor": "执行",
 			"role.Critic": "审阅",

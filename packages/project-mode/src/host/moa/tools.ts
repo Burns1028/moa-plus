@@ -3,6 +3,7 @@ import { defineTool } from "@deepseek-ai/dsh-tools";
 import { SessionId } from "@deepseek-ai/dsh-session";
 import { z } from "zod";
 import type { MoAAgents } from "./agents.ts";
+import { acceptedRoleEnum, publicRoleEnum } from "./roles.ts";
 import type { HostAccess } from "../host-access.ts";
 import { toolOperationId } from "../native.ts";
 import { peerMessageSchema, type MoAMessageBroker } from "./messages.ts";
@@ -122,21 +123,6 @@ export function createWorkStopper(agents: MoAAgents) {
   });
 }
 
-const publicRoleEnum = [
-  "Investigator",
-  "Executor",
-  "Critic",
-  "Researcher",
-] as const;
-
-const acceptedRoleEnum = [
-  ...publicRoleEnum,
-  "Explorer",
-  "Planner",
-  "Deep Research",
-  "General-purpose",
-] as const;
-
 const optionalText = z.string().trim().optional().transform(value => value || undefined);
 const assignment = z.object({
   name: z.string().trim().min(1),
@@ -159,7 +145,7 @@ const assignmentParameters = {
     required: true,
     enum: publicRoleEnum,
     description:
-      "Executor runs commands, edits and tests. Read-only roles: Investigator (files, images, web), Critic (files, images), Researcher (files, web).",
+      "Executor runs commands, edits and tests. Reader reads local files and images. Researcher reads files and web sources.",
   },
   workspace: {
     type: "string",

@@ -2212,6 +2212,69 @@ var MoAAgents = class {
 		}
 	}
 };
+// src/host/moa/roles.ts
+const publicRoleEnum = [
+	"Executor",
+	"Reader",
+	"Researcher"
+];
+const acceptedRoleEnum = [
+	...publicRoleEnum,
+	"Investigator",
+	"Critic",
+	"Explorer",
+	"Planner",
+	"Deep Research",
+	"General-purpose"
+];
+/** Restrict inherited tools while keeping the worker's own communication tools. */
+function applyRoleRestrictions(ctx, agent, role) {
+	if (role === "Executor" || role === "General-purpose") return;
+	let names;
+	switch (role) {
+		case "Investigator":
+			names = [
+				"glob",
+				"grep",
+				"read",
+				"read_image",
+				"web_search",
+				"web_fetch"
+			];
+			break;
+		case "Reader":
+		case "Critic":
+			names = [
+				"glob",
+				"grep",
+				"read",
+				"read_image"
+			];
+			break;
+		case "Researcher":
+			names = [
+				"web_search",
+				"web_fetch",
+				"read",
+				"glob",
+				"grep"
+			];
+			break;
+		case "Deep Research":
+			names = ["web_search", "web_fetch"];
+			break;
+		default: names = [
+			"glob",
+			"grep",
+			"read"
+		];
+	}
+	const allow = names.filter((name) => !!ctx.tools.get(name, agent));
+	return {
+		allow,
+		dispose: agent.ctx.tools.restrict({ allow })
+	};
+}
 // src/host/capsule-participation.ts
 /** Handoff preserves a seat; only that seat's real assignments can finish it. */
 function settleContinuedOutcomes(record) {
@@ -2909,19 +2972,6 @@ function createWorkStopper(agents) {
 		}
 	});
 }
-const publicRoleEnum = [
-	"Investigator",
-	"Executor",
-	"Critic",
-	"Researcher"
-];
-const acceptedRoleEnum = [
-	...publicRoleEnum,
-	"Explorer",
-	"Planner",
-	"Deep Research",
-	"General-purpose"
-];
 const optionalText = z.string().trim().optional().transform((value) => value || void 0);
 const assignment = z.object({
 	name: z.string().trim().min(1),
@@ -2953,7 +3003,7 @@ const assignmentParameters = {
 		type: "string",
 		required: true,
 		enum: publicRoleEnum,
-		description: "Executor runs commands, edits and tests. Read-only roles: Investigator (files, images, web), Critic (files, images), Researcher (files, web)."
+		description: "Executor runs commands, edits and tests. Reader reads local files and images. Researcher reads files and web sources."
 	},
 	workspace: {
 		type: "string",
@@ -3091,54 +3141,6 @@ function createPeerMessenger(broker) {
 			return JSON.stringify(await broker.send(exec.agent, peerMessageSchema.parse(args), toolOperationId(exec), exec.signal));
 		}
 	});
-}
-// src/host/moa/roles.ts
-/** Restrict inherited execution tools by cognitive role; own MoA communication tools remain available. */
-function applyRoleRestrictions(ctx, agent, role) {
-	if (role === "Executor" || role === "General-purpose") return;
-	let names;
-	switch (role) {
-		case "Investigator":
-			names = [
-				"glob",
-				"grep",
-				"read",
-				"read_image",
-				"web_search",
-				"web_fetch"
-			];
-			break;
-		case "Critic":
-			names = [
-				"glob",
-				"grep",
-				"read",
-				"read_image"
-			];
-			break;
-		case "Researcher":
-			names = [
-				"web_search",
-				"web_fetch",
-				"read",
-				"glob",
-				"grep"
-			];
-			break;
-		case "Deep Research":
-			names = ["web_search", "web_fetch"];
-			break;
-		default: names = [
-			"glob",
-			"grep",
-			"read"
-		];
-	}
-	const allow = names.filter((name) => !!ctx.tools.get(name, agent));
-	return {
-		allow,
-		dispose: agent.ctx.tools.restrict({ allow })
-	};
 }
 // src/host/moa/worker-memory-policy.ts
 /**

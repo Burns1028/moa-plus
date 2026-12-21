@@ -1,12 +1,23 @@
 import type { Context } from "@deepseek-ai/cordis";
 import type { Agent } from "@deepseek-ai/dsh-agent";
-import type { WorkAssignment } from "./agents.ts";
+export const publicRoleEnum = ["Executor", "Reader", "Researcher"] as const;
+// Earlier assignments and saved sessions retain their original tool permissions.
+export const acceptedRoleEnum = [
+  ...publicRoleEnum,
+  "Investigator",
+  "Critic",
+  "Explorer",
+  "Planner",
+  "Deep Research",
+  "General-purpose",
+] as const;
+export type WorkerRole = (typeof acceptedRoleEnum)[number];
 
-/** Restrict inherited execution tools by cognitive role; own MoA communication tools remain available. */
+/** Restrict inherited tools while keeping the worker's own communication tools. */
 export function applyRoleRestrictions(
   ctx: Context,
   agent: Agent,
-  role: WorkAssignment["role"],
+  role: WorkerRole,
 ) {
   if (role === "Executor" || role === "General-purpose") return;
   let names: readonly string[];
@@ -14,6 +25,7 @@ export function applyRoleRestrictions(
     case "Investigator":
       names = ["glob", "grep", "read", "read_image", "web_search", "web_fetch"];
       break;
+    case "Reader":
     case "Critic":
       names = ["glob", "grep", "read", "read_image"];
       break;

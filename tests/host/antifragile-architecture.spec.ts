@@ -64,8 +64,8 @@ describe("MoA+ coordination", () => {
     "moa_branch", "moa_dispatch", "moa_message", "moa_observe", "moa_send_user_message", "moa_stop",
   ];
   const investigations = [
-    { name: "trace", role: "Investigator", task: "Trace the failure." },
-    { name: "check", role: "Critic", task: "Check the outage claim." },
+    { name: "trace", role: "Reader", task: "Trace the failure." },
+    { name: "check", role: "Reader", task: "Check the outage claim." },
   ];
 
   it.each(["inline", "offload"])("keeps role tools stable through delivery of %s reports", async scenario => {
@@ -683,7 +683,7 @@ describe("MoA+ coordination", () => {
         coordStep++;
         if (coordStep === 1) {
           return call("moa_dispatch", {
-            tasks: [{ name: "done-worker", task: "Quick check", role: "Investigator" }],
+            tasks: [{ name: "done-worker", task: "Quick check", role: "Reader" }],
           });
         }
         if (coordStep === 2) {

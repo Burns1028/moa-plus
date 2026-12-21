@@ -61,8 +61,8 @@ export declare const assignmentSchema: z.ZodObject<{
     segmentStartSeq: z.ZodOptional<z.ZodNumber>;
     participationSeq: z.ZodOptional<z.ZodNumber>;
     participationKind: z.ZodOptional<z.ZodEnum<{
-        send: "send";
         spawn: "spawn";
+        send: "send";
     }>>;
     delivery: z.ZodEnum<{
         steer: "steer";
@@ -142,8 +142,8 @@ export declare const membershipSchema: z.ZodObject<{
     segmentStartSeq: z.ZodOptional<z.ZodNumber>;
     participationSeq: z.ZodOptional<z.ZodNumber>;
     participationKind: z.ZodOptional<z.ZodEnum<{
-        send: "send";
         spawn: "spawn";
+        send: "send";
         result: "result";
     }>>;
     completionIds: z.ZodOptional<z.ZodArray<z.ZodString>>;
@@ -220,8 +220,8 @@ export declare const recordSchema: z.ZodObject<{
         segmentStartSeq: z.ZodOptional<z.ZodNumber>;
         participationSeq: z.ZodOptional<z.ZodNumber>;
         participationKind: z.ZodOptional<z.ZodEnum<{
-            send: "send";
             spawn: "spawn";
+            send: "send";
         }>>;
         delivery: z.ZodEnum<{
             steer: "steer";
@@ -287,8 +287,8 @@ export declare const recordSchema: z.ZodObject<{
         segmentStartSeq: z.ZodOptional<z.ZodNumber>;
         participationSeq: z.ZodOptional<z.ZodNumber>;
         participationKind: z.ZodOptional<z.ZodEnum<{
-            send: "send";
             spawn: "spawn";
+            send: "send";
             result: "result";
         }>>;
         completionIds: z.ZodOptional<z.ZodArray<z.ZodString>>;
@@ -371,7 +371,7 @@ export declare const domainSpec: {
                 admission: "unknown" | "prepared" | "accepted" | "rejected";
                 segmentStartSeq?: number | undefined;
                 participationSeq?: number | undefined;
-                participationKind?: "send" | "spawn" | undefined;
+                participationKind?: "spawn" | "send" | undefined;
                 messageId?: string | undefined;
                 rejection?: {
                     code: string;
@@ -418,7 +418,7 @@ export declare const domainSpec: {
                 order: number;
                 segmentStartSeq?: number | undefined;
                 participationSeq?: number | undefined;
-                participationKind?: "send" | "spawn" | "result" | undefined;
+                participationKind?: "spawn" | "send" | "result" | undefined;
                 completionIds?: string[] | undefined;
             }[];
             outcomes: {

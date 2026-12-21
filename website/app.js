@@ -23,11 +23,11 @@ const translations = {
     branchLabel: "独立的执行上下文",
     sharedWorkspace: "共享工作区",
     networkDescription:
-      "主助手协调调查员、执行员和核查员。三者共用工作区，各自汇报发现。",
+      "主助手同时分派三项任务。Reader 查本地代码中的排序逻辑，Executor 复现问题，Researcher 查阅在线 API 文档。",
     demoSteps: "协作示意步骤",
     step1: "分工",
     step2: "交流",
-    step3: "审阅",
+    step3: "查看",
     step4: "同步",
     replay: "重新播放协作示意",
     heroBottom: "独立思考。共同前进。",
@@ -52,10 +52,10 @@ const translations = {
     toolkitEyebrow: "简洁的工具，开放的协作方式",
     toolkitHeading: "六个工具。\n把协作\n交给主助手。",
     toolkitLede:
-      "主助手用六个工具协调分工，子助手可以直接交流。各角色可用的执行工具和权限由 DSH 提供。",
+      "Reader 只读检索本地文件、查看文本和图片。Researcher 只读检索网页和文件。Executor 在 DSH 授权范围内运行命令、修改文件和测试改动。",
     readToolContract: "阅读工具契约",
-    toolDispatch: "给每位子助手分配明确的任务，让彼此独立的工作同时开始。",
-    toolBranch: "沿用原会话已提交的历史，在新分支中探索另一个方向。",
+    toolDispatch: "用任务名说清要查什么、做什么，再按所需工具选择角色。独立任务可以并行。",
+    toolBranch: "为新分支指定任务，按所需工具选择角色。分支会沿用原会话已提交的历史。",
     toolMessage: "与同伴直接交流。即时引导、排队指令，或请求明确回复。",
     toolUpdate: "任务进行中，主助手可以在主会话里告诉你重要进展。",
     toolObserve: "查看状态和指定的对话历史，或等待协作有新进展。",
@@ -66,7 +66,7 @@ const translations = {
     timelineLede:
       "打开子助手，按轮查看输入、输出和文件。你可以直接给它补充要求，它的新结果默认会自动汇报给主助手。",
     exploreArchitecture: "探索协作架构",
-    timelineWorker: "执行员 · 第 2 轮",
+    timelineWorker: "Executor · 第 2 轮",
     timelineStatus: "已完成",
     inputTitle: "输入",
     timelineInput: "核对导出时是否保留了重复行和它们原来的位置。",
@@ -77,7 +77,7 @@ const translations = {
     reviewEyebrow: "按需独立核查",
     reviewHeading: "另一双眼睛，\n检查真实的证据。",
     reviewBody:
-      "一项结论需要复核时，主助手可以让核查员对照原始要求检查产物。如果发现遗漏，原来的执行员可以接着补测并汇报结果。",
+      "需要复核时，主助手可以把「对照原始样本检查导出结果」交给 Reader，也可以请 Executor 运行回归测试。",
     reviewLink: "了解各角色",
     watchEyebrow: "真实工作，有迹可循",
     watchHeading: "看一场对话，\n如何成为一次交付。",
@@ -126,32 +126,32 @@ const demos = {
       from: "Coordinator → team",
       avatar: "C",
       message:
-        "“Why did the export reorder rows? Trace the sort, reproduce it and compare the samples.”",
+        "“Why did the export reorder rows? Trace the sort, reproduce the bug and check the API docs.”",
       detail:
-        "The Coordinator gives each specialist a different question. All three can start at once.",
-      statuses: ["Tracing the sort", "Reproducing it", "Checking samples"],
+        "The Coordinator picks a role for each task. All three can start at once.",
+      statuses: ["Tracing the sort", "Reproducing it", "Reading API docs"],
     },
     {
       tool: "moa_message",
       title: "Let the team talk.",
-      from: "Executor ↔ Investigator",
+      from: "Executor ↔ Reader",
       avatar: "E",
       message:
-        "“Which order should the export use?” → “Keep the input order, even when rows repeat.”",
+        "“Where does the order change?” → “In export.js, just before it writes the CSV.”",
       detail:
-        "The Executor asks the Investigator directly and applies the answer to the fix.",
-      statuses: ["Confirmed order", "Fixing export", "Comparing rows"],
+        "The Reader points to the extra sort. The Executor removes it and reruns the export.",
+      statuses: ["Found the sort", "Fixing export", "Checking tests"],
     },
     {
       tool: "moa_observe",
-      title: "Challenge the result.",
-      from: "Critic → Coordinator",
-      avatar: "C",
+      title: "Spot a missing case.",
+      from: "Researcher → Coordinator",
+      avatar: "R",
       message:
-        "“The sample now matches the input. The test only covers unique rows.”",
+        "“The API promises input order even for repeated rows. Our test only covers unique rows.”",
       detail:
-        "The Critic’s report reaches the Coordinator automatically. The Coordinator can inspect the full report and ask the Executor to test duplicates.",
-      statuses: ["Source checked", "Fix ready", "Found a gap"],
+        "The Coordinator checks the API requirement in the Researcher’s chat and asks the Executor to test duplicates.",
+      statuses: ["Found the sort", "Fix ready", "Found a gap"],
     },
     {
       tool: "moa_send_user_message",
@@ -162,7 +162,7 @@ const demos = {
         "“The export now preserves row order. We’re checking duplicate rows before handing it back.”",
       detail:
         "The Coordinator shares the finding in the main chat. You can follow the remaining test in the Executor’s conversation.",
-      statuses: ["Source checked", "Testing repeats", "Report sent"],
+      statuses: ["Found the sort", "Testing repeats", "Report sent"],
     },
   ],
   zh: [
@@ -171,27 +171,27 @@ const demos = {
       title: "把问题分开查。",
       from: "主助手 → 团队",
       avatar: "C",
-      message: "“为什么导出后行的顺序变了？分别查排序逻辑、复现问题、对照样本。”",
-      detail: "主助手给每位子助手一个独立的问题，三项工作可以同时开始。",
-      statuses: ["查排序逻辑", "复现问题", "检查样本"],
+      message: "“为什么导出后行的顺序变了？分别查排序逻辑、复现问题、查阅 API 文档。”",
+      detail: "主助手为每项任务选择合适的角色，三项工作可以同时开始。",
+      statuses: ["查排序逻辑", "复现问题", "查 API 文档"],
     },
     {
       tool: "moa_message",
       title: "让子助手直接交流。",
-      from: "执行员 ↔ 调查员",
+      from: "Executor ↔ Reader",
       avatar: "E",
-      message: "“导出时应该按什么顺序？” → “保留输入顺序，重复行也一样。”",
-      detail: "执行员直接向调查员确认要求，拿到答复后继续修复。",
-      statuses: ["已确认顺序", "修复导出", "核对行顺序"],
+      message: "“顺序是在哪儿变的？” → “在 export.js 里，就在写入 CSV 之前。”",
+      detail: "Reader 指出多余的排序操作，Executor 删掉这一步，重新运行导出。",
+      statuses: ["已定位排序", "修复导出", "查测试用例"],
     },
     {
       tool: "moa_observe",
-      title: "检查遗漏的情况。",
-      from: "核查员 → 主助手",
-      avatar: "C",
-      message: "“现在的导出样本与输入一致，但测试只覆盖了没有重复行的情况。”",
-      detail: "核查结果自动回到主助手。它可以查看完整报告，让执行员补测重复行。",
-      statuses: ["已查明原因", "修复就绪", "发现遗漏"],
+      title: "发现漏测的情况。",
+      from: "Researcher → 主助手",
+      avatar: "R",
+      message: "“API 文档要求重复行也保留输入顺序。现有测试只覆盖了没有重复行的情况。”",
+      detail: "主助手在 Researcher 的会话里核对文档要求，请 Executor 补测重复行。",
+      statuses: ["已定位排序", "修复就绪", "发现遗漏"],
     },
     {
       tool: "moa_send_user_message",
@@ -199,8 +199,8 @@ const demos = {
       from: "主助手 → 你",
       avatar: "C",
       message: "“导出已能保留原顺序。我们正在补测重复行，确认后交付。”",
-      detail: "主助手把关键进展发到主会话。想看测试细节，可以打开执行员的子会话。",
-      statuses: ["已查明原因", "补测重复行", "核查已汇报"],
+      detail: "主助手把关键进展发到主会话。想看测试细节，可以打开 Executor 的子会话。",
+      statuses: ["已定位排序", "补测重复行", "已汇报"],
     },
   ],
 };
@@ -263,7 +263,7 @@ function showStep(index, announce = false) {
   });
   if (announce)
     document.getElementById("demo-announcement").textContent =
-      `${index + 1} / 4. ${demo.title} ${demo.message} ${demo.detail}`;
+      `${index + 1} / 4. ${demo.title} ${demo.from}. ${demo.message} ${demo.detail}`;
 }
 
 function stopReplay() {
@@ -294,6 +294,7 @@ function setLanguage(nextLanguage) {
       ? "MoA+ v0.4.0 — DeepSeek Harness 多智能体协作插件"
       : "MoA+ v0.4.0 — Multi-agent collaboration for DeepSeek Harness";
   document.getElementById("copy-status").textContent = "";
+  document.getElementById("demo-announcement").textContent = "";
   window.clearTimeout(copyTimer);
   showStep(currentStep);
   try {

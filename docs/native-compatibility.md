@@ -57,10 +57,10 @@ selects `danger-full-access`. Native policy refusals, read-only mode, protected
 record paths, canonical project containment and owned-resource checks remain in
 force; using a workspace API cannot bypass them.
 
-The Coordinator uses the same native delegation path to request a second
-opinion as it uses for other work. A `Critic` can check a claim against local
-files. When a task requires command execution, the Coordinator delegates it
-to an `Executor` with DSH's existing permissions.
+The Coordinator can request a second opinion through the normal native
+delegation path. `Reader` checks local files and images. `Researcher` looks up
+web and file sources. Neither read-only role has a shell. `Executor` uses
+DSH's permitted tools for commands, edits and tests.
 
 The `project-mode-results` projection uses `stateVersion: 5`. Starting a turn
 removes the prior optional `lastAssistant` field, keeping checkpoints plain JSON

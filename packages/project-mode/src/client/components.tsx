@@ -24,6 +24,7 @@ export interface SharedProps {
 }
 
 const ROLE_KEYS: Record<string, ProjectKey> = {
+  Reader: "role.Reader",
   Investigator: "role.Investigator",
   Executor: "role.Executor",
   Critic: "role.Critic",

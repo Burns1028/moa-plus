@@ -26,7 +26,15 @@ MoA+ adds six coordination tools to DSH.
 - **Exchange messages.** `moa_message` connects participants. `moa_send_user_message` lets the Coordinator share an important update with you while work continues.
 - **Follow and stop work.** `moa_observe` reads progress or waits for reports. `moa_stop` stops a Worker and can give it a revised task.
 
-Workers share the workspace by default. Give each change one writer. Request `workspace: "isolated"` for a separate Git worktree. An `Investigator` gathers evidence, a `Researcher` looks up sources, and an `Executor` edits files or runs tests. When a claim needs a second opinion, the Coordinator can ask a `Critic` to check it. DSH supplies the underlying tools and permissions. By default, Workers handle execution. Set `thinCoordinator: false` to let the Coordinator use DSH's permitted execution tools as well.
+Each Worker has a task name and a role. The name describes the work, such as tracing a request or checking a fix. The role determines which DSH tools it can use.
+
+- **Reader** searches local files and reads text and images.
+- **Researcher** searches the web and reads files.
+- **Executor** can run commands, edit files and test changes within DSH permissions.
+
+Reader and Researcher are read-only and have no shell. A Reader can check a claim against a saved log. Reproducing the failure with a command takes an Executor. The Coordinator can request an independent check when needed.
+
+Workers share the workspace by default. Give each change one writer. Request `workspace: "isolated"` for a separate Git worktree. Set `thinCoordinator: false` to let the Coordinator use DSH's permitted execution tools as well.
 
 Type `@` in the main MoA+ conversation to choose one of five editable prompts (**并行攻坚**, **多方会审**, **协同探索**, **迭代精修**, **统筹推进**). See the [collaboration guide](docs/orchestration.md).
 

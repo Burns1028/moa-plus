@@ -8,7 +8,8 @@ export declare function prepareHistoryBranch(events: readonly SessionEvent[], wa
 import type { Agent } from "@deepseek-ai/dsh-agent";
 import type { HostAccess } from "../host-access.ts";
 import type { WorkerOperations } from "../worker-operations.ts";
-export type WorkerRole = "Investigator" | "Executor" | "Critic" | "Researcher" | "Explorer" | "Planner" | "Deep Research" | "General-purpose";
+import type { WorkerRole } from "./roles.ts";
+export type { WorkerRole } from "./roles.ts";
 export type WorkerEffort = "low" | "medium" | "high";
 export interface WorkAssignment {
     name: string;

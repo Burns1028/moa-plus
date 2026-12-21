@@ -106,7 +106,7 @@ it("recovers from an orphaned accepted assignment on a crashed/idle worker inste
   }
 });
 
-it("reuses the same Investigator after a failed lookup and completes both human turns", async () => {
+it("reuses the same Reader after a failed lookup and completes both human turns", async () => {
   const f = await fixture();
   try {
     const { agent } = await f.ctx.agents.create({
@@ -124,7 +124,7 @@ it("reuses the same Investigator after a failed lookup and completes both human 
         if (++lookups === 1) throw new Error("First lookup failed");
         return response("B found");
       }
-      if (++step === 1) return batch(["moa_dispatch", { tasks: [{ name: "reader", task: "Read A", role: "Investigator" }] }]);
+      if (++step === 1) return batch(["moa_dispatch", { tasks: [{ name: "reader", task: "Read A", role: "Reader" }] }]);
       if (step === 2) return batch(["moa_observe", { wait: "all", timeout_ms: 5000 }]);
       if (step === 4) {
         await f.ctx.projectMode.controlForAgent(agent,

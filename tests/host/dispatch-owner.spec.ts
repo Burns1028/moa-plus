@@ -49,8 +49,8 @@ it.each([
       return chunks;
     }
     if (++steps === 1) return call({ tasks: [
-      { name: "trace", role: "Investigator", task: "Trace the payment" },
-      { name: "check", role: "Critic", task: "Check for duplicates" },
+      { name: "trace", role: "Reader", task: "Trace the payment" },
+      { name: "check", role: "Reader", task: "Check for duplicates" },
     ] });
     if (steps === 2) return call({ wait, timeout_ms: 5000 }, "moa_observe");
     return response("One payment.");
@@ -96,10 +96,10 @@ it("offers parallel assignments for one answer and consumes both specialists' re
     ctx.systemPrompt.section({ name: `tool:${name}`, order: 1200, text: `GUIDE(${name})` });
   const tasks = [
     {
-      name: "trace", role: "Investigator", task: "Trace the payment status in the ledger.",
+      name: "trace", role: "Researcher", task: "Trace the payment status in the ledger.",
       model: "", reportTo: "", constraints: "",
     },
-    { name: "check", role: "Critic", task: "Check the duplicate charge claim against the ledger." },
+    { name: "check", role: "Reader", task: "Check the duplicate charge claim against the ledger." },
   ];
   let dispatched = false;
   adapter.handler = request => {
@@ -139,7 +139,8 @@ it("offers parallel assignments for one answer and consumes both specialists' re
     expect(input).not.toMatch(/GUIDE\((pwsh|jobs|goal)\)/);
     expect(input).toContain("GUIDE(read)");
     expect(input).toContain("GUIDE(glob)");
-    expect(input.includes("GUIDE(web_search)")).toBe(role === "Investigator");
+    expect(input.includes("GUIDE(web_search)")).toBe(role === "Researcher");
+    expect(worker!.tools!.some(t => t.name === "web_search")).toBe(role === "Researcher");
     const identity = worker!.messages.flatMap(m => m.content).find(b => b.type === "text" && b.text.startsWith("Agent ID:"));
     expect(identity?.type === "text" && identity.text.split("\n\n")[0]).toContain(`Role: ${role}\n`);
     expect(roster).toContainEqual(expect.objectContaining({ name, role, workerId: worker!.sessionId }));
@@ -155,7 +156,7 @@ it("sends only the assigned text to a single specialist and returns one native r
   await agent.whenIdle();
   await mkdir(dirname(notes), { recursive: true });
   await writeFile(notes, "私有笔记标记");
-  const task = { name: "分析员", role: "Investigator", task: "核对 inputs/报表.csv 的金额。\n只读检查。" };
+  const task = { name: "分析员", role: "Reader", task: "核对 inputs/报表.csv 的金额。\n只读检查。" };
   let invoked = false;
   adapter.handler = request => {
     if (request.sessionId !== agent.id) return response("报表核对完成");
@@ -182,7 +183,7 @@ it("sends only the assigned text to a single specialist and returns one native r
   const roster = await ctx.projectMode.controlForAgent(agent, { action: "list" }, "list", new AbortController().signal);
   expect(roster).toMatchObject([{ workerId: worker.sessionId, name: task.name, role: task.role }]);
   const assignment = worker.messages.flatMap(m => m.content).find(b => b.type === "text" && b.text.startsWith("Agent ID:"));
-  expect(assignment?.type === "text" && assignment.text).toContain("Role: Investigator\n");
+  expect(assignment?.type === "text" && assignment.text).toContain("Role: Reader\n");
   expect(assignment?.type === "text" && assignment.text).not.toContain("Reporting instructions:");
   expect(assignment?.type === "text" && assignment.text.slice(assignment.text.indexOf("\n\n") + 2)).toBe(task.task);
   expect(JSON.stringify(adapter.requests.filter(r => r.sessionId === agent.id))).not.toContain("私有笔记标记");
@@ -193,7 +194,7 @@ it.each([
   ["missing tasks", {}],
   ["legacy owner without tasks", { owner: "分析员" }],
   ["empty batch", { tasks: [] }],
-  ["empty assignment", { tasks: [{ name: "reader", role: "Investigator", task: "" }] }],
+  ["empty assignment", { tasks: [{ name: "reader", role: "Reader", task: "" }] }],
   ["missing role", { tasks: [{ name: "reader", task: "Read the report." }] }],
 ] as const)("rejects %s before native admission", async (_, args) => {
   const { ctx, agent, adapter } = await start();
@@ -227,7 +228,7 @@ it("passes the corrected assignment after clarification without forwarding the s
   adapter.handler = request => {
     if (request.sessionId !== agent.id) return response("只读检查完成");
     if (++step === 1) return call({ question: "允许覆盖原文件吗？" }, name);
-    if (step === 2) return call({ tasks: [{ name: "reader", role: "Investigator", task: clarification }] });
+    if (step === 2) return call({ tasks: [{ name: "reader", role: "Reader", task: clarification }] });
     return response("已收到");
   };
   agent.followup(user("更新报表并写入原文件。"));

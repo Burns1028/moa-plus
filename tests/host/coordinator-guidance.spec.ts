@@ -114,10 +114,8 @@ it("explains role execution capabilities and explicit reply syntax in native too
     const request = f.adapter.requests.find((entry) => entry.sessionId === agent.id)!;
     for (const name of ["moa_dispatch", "moa_branch"]) {
       const schema = JSON.stringify(request.tools!.find((tool) => tool.name === name));
-      expect(schema).toContain("Investigator");
-      expect(schema).toContain("Executor");
-      expect(schema).toContain("Critic");
-      expect(schema).toContain("Researcher");
+      expect(schema).toContain(JSON.stringify(["Executor", "Reader", "Researcher"]));
+      expect(schema).not.toMatch(/Investigator|Critic/);
       expect(schema).toContain("Executor runs commands");
       expect(schema).not.toContain("evidence_required");
       expect(schema).toContain("constraints");

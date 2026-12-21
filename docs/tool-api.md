@@ -27,9 +27,9 @@ The required `tasks` array starts one to twenty native Workers with independent 
       "effort": "high"
     },
     {
-      "name": "investigation",
-      "task": "Inspect existing specs and verify edge cases without modifying files.",
-      "role": "Investigator",
+      "name": "check edge cases",
+      "task": "Read the existing CLI specification and identify edge cases with file and line references.",
+      "role": "Reader",
       "effort": "medium"
     }
   ]
@@ -38,7 +38,7 @@ The required `tasks` array starts one to twenty native Workers with independent 
 
 | moa_dispatch item | Meaning |
 | --- | --- |
-| `name`, `task`, `role` | Required label, complete assignment, and role. |
+| `name`, `task`, `role` | Required task name, complete assignment and tool access role. |
 | `workspace` | `shared` by default. Request `isolated` explicitly for a separate Git worktree. |
 | `constraints` | Optional scope and restrictions appended to the assignment. DSH enforces tool permissions. |
 | `effort` | Optional per-worker reasoning effort routing (`low`, `medium`, `high`), applied via native `agent.model.select()`. |
@@ -48,7 +48,19 @@ The required `tasks` array starts one to twenty native Workers with independent 
 
 Include the evidence you want returned directly in `task` for both `moa_dispatch` and `moa_branch`.
 
-The read-only roles have different sources. `Investigator` can inspect files, images and the web. `Critic` checks local files and images. `Researcher` searches the web and reads files. Choose `Executor` for commands, edits, builds or tests. Use `moa_message` to ask an existing Worker for clarification or send a correction. The legacy labels `Explorer`, `Planner`, `Deep Research` and `General-purpose` remain supported.
+### Choose a role by the tools needed
+
+Give the assignment a descriptive `name`, such as “trace the request” or “check the fix”. For new `moa_dispatch` and `moa_branch` calls, choose one of the three `role` values below. DSH determines which tools and permissions are available in the current session.
+
+| Role | Tool access |
+| --- | --- |
+| `Executor` | Native execution tools, including commands, edits, builds and tests when permitted. |
+| `Reader` | Read-only local files and images via `glob`, `grep`, `read` and `read_image`. No shell or web access. |
+| `Researcher` | Read-only web and file lookup via `web_search`, `web_fetch`, `glob`, `grep` and `read`. No shell access. |
+
+An investigation or independent check can use any of these roles. For example, use `Reader` to compare a local trace with a screenshot or `Executor` to reproduce the failure with a command. Use `moa_message` to follow up with an existing Worker.
+
+Restored Workers keep their original role restrictions within the current DSH permissions. For example, a legacy `Critic` keeps local file and image access, while an `Investigator` can also look up web sources. Update saved requests to use the new role list before submitting them.
 
 An invalid `reportTo` returns `moa/invalid-report-to`, identifies the item field, and explains how to omit the field or supply an actual session ID. Recipient membership is checked for the entire batch before reserving identities or admitting children. A caller outside the enabled MoA family still receives the separate `moa/not-member` error.
 
@@ -63,10 +75,10 @@ Each assignment starts with the Worker's actual ID, role, working directory and 
 ```json
 {
   "source": "<source-session-id>",
-  "name": "alternative-approach",
-  "task": "Check the alternative explanation against the recorded failures.",
-  "role": "Critic",
-  "reportTo": "<review-leader-id>"
+  "name": "check the alternative explanation",
+  "task": "Compare the proposed explanation with the local failure logs and cite any conflicting entries.",
+  "role": "Reader",
+  "reportTo": "<recipient-session-id>"
 }
 ```
 
@@ -197,7 +209,7 @@ An eligible foreground tool can transfer to a native background job after 180 se
 
 If an idle Worker still owns a background process, the Coordinator can ask it to inspect the process, use `moa_stop` for cleanup or explain why a long-running service should keep running.
 
-When a result needs independent review, the Coordinator can use `moa_dispatch` to give a `Critic` the specific claim and relevant sources. A check that needs a command goes to an `Executor`. Workers return their findings through the same delivery path as any other assignment. The Coordinator sends its final answer through the native conversation.
+If a result needs an independent check, the Coordinator can delegate the specific question and sources through `moa_dispatch`. The Worker reports through the usual delivery path. The Coordinator sends its final answer through the native conversation.
 
 ## UI and backend compatibility
 
