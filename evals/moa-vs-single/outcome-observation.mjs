@@ -31,6 +31,21 @@ export function countToolErrors(agents) {
   return count;
 }
 
+/** Park late reports before draining workers. Plain cancellation only ends the current turn. */
+export async function stopEvaluation(root, subagents) {
+  if (!root) return;
+  async function stopRoot() {
+    const cause = { kind: 'user' };
+    if (typeof root.cancelAndJoin === 'function') await root.cancelAndJoin(cause);
+    else root.cancel(cause); // Single-agent DSH without the MoA extension.
+    await root.whenIdle();
+  }
+  // The parent may be waiting on a child. Start both stops and join both even on failure.
+  const results = await Promise.allSettled([stopRoot(), subagents?.drainDescendants([root])]);
+  const failed = results.find(result => result.status === 'rejected');
+  if (failed) throw failed.reason;
+}
+
 /** A completed native turn can still lack a final reply or leave work running. */
 export function deliveryGap(events, participants) {
   const end = events.findLast(e => e.type === 'turn/end');

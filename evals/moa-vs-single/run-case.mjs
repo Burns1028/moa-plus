@@ -6,7 +6,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { cases } from './suite.mjs';
-import { countToolErrors, deliveryGap, observeNativeOutcome } from './outcome-observation.mjs';
+import { countToolErrors, deliveryGap, observeNativeOutcome, stopEvaluation } from './outcome-observation.mjs';
 import { armMode, createCompactionObserver, earlyCompactionPolicy, flushLiveSessions, requestRoutingMetadata, verifyCompactionConfig } from './compaction-control.mjs';
 
 const [manifestPath, runId, stage, bootOnly] = process.argv.slice(2);
@@ -118,12 +118,8 @@ stopped.catch(() => {});
 function stop(reason) {
   if (stopPromise) return stopPromise;
   result.stopReason = reason;
-  stopPromise = (async () => {
-    compactionObserver.cancelActive();
-    root?.cancel({ kind: 'user' });
-    if (root && ctx.subagents) await ctx.subagents.drainDescendants([root]);
-    if (root) await root.whenIdle();
-  })();
+  compactionObserver.cancelActive();
+  stopPromise = stopEvaluation(root, ctx.subagents);
   stopPromise.catch(error => errors.push({ phase: 'stop', message: errorText(error) }));
   rejectStop(new Error(reason));
   return stopPromise;
@@ -146,6 +142,7 @@ try {
     }
   });
   ctx.on('llm/stream', (options, next) => {
+    if (result.stopReason) throw new Error(`Evaluation stopped: ${result.stopReason}`);
     if (requests.length >= manifest.limits.maxRequests || aggregateUsage().totalTokens >= manifest.limits.maxTotalTokens) {
       void stop('aggregate-budget-exceeded');
       throw new Error('Evaluation aggregate request/token budget reached');
@@ -187,6 +184,7 @@ try {
     await Promise.race([stopped, (async () => {
       while (true) {
         await root.whenIdle();
+        if (result.stopReason) return;
         const seq = root.session.seq;
         const waiting = ctx.subagents ? await ctx.subagents.waitForChildren(root) : false;
         if (!waiting && root.status === 'idle' && root.session.seq === seq) break;
