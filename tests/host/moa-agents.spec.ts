@@ -483,7 +483,7 @@ it("creates a shared moa_dispatch with durable identity and workspace facts befo
   }
 });
 
-it("defaults moa_dispatch to an isolated current-content workspace", async () => {
+it("supports explicit dispatch to an isolated current-content workspace", async () => {
   const { MoAAgents } = await import(
     "../../packages/project-mode/src/host/moa/agents.ts"
   );
@@ -517,7 +517,7 @@ it("defaults moa_dispatch to an isolated current-content workspace", async () =>
     const [receipt] = await controls.dispatch(
       agent,
       [
-        { name: "worker", task: "work", role: "Executor" },
+        { name: "worker", task: "work", role: "Executor", workspace: "isolated" },
         { name: "peer", task: "work peer", role: "Executor" },
       ],
       "isolated-task",
@@ -805,7 +805,7 @@ it("restricts Explorer's native execution tools to read-only capabilities", asyn
       sessionId: SessionId("reader"),
       meta: { cwd: f.root },
     });
-    const dispose = applyRoleRestrictions(f.ctx, agent, "Explorer");
+    const { dispose } = applyRoleRestrictions(f.ctx, agent, "Explorer")!;
     expect(f.ctx.tools.get("read", agent)).toBeDefined();
     expect(f.ctx.tools.get("grep", agent)).toBeDefined();
     expect(f.ctx.tools.get("glob", agent)).toBeDefined();
@@ -813,153 +813,6 @@ it("restricts Explorer's native execution tools to read-only capabilities", asyn
     expect(f.ctx.tools.get("bash", agent)).toBeUndefined();
     dispose();
     expect(f.ctx.tools.get("write", agent)).toBeDefined();
-  } finally {
-    await f.dispose();
-  }
-});
-
-it("moa_context writes only inside the shared context using the acting sandbox policy", async () => {
-  const { MoAAgents } = await import(
-    "../../packages/project-mode/src/host/moa/agents.ts"
-  );
-  const { default: Policy, setSandboxMode } = await import(
-    "@deepseek-ai/dsh-sandbox-policy"
-  );
-  const { default: Loader } = await import("@deepseek-ai/cordis-plugin-loader");
-  const { default: Group } = await import("@deepseek-ai/cordis-plugin-group");
-  const { default: Presets } = await import(
-    "@deepseek-ai/dsh-agent-preset-registry"
-  );
-  const f = await fixture(undefined, { sandboxMode: "workspace-write" });
-  try {
-    f.ctx.baseUrl = new URL("./", import.meta.url).href;
-    await f.ctx.plugin(Loader);
-    f.ctx.loader.builtins.group = Group;
-    await f.ctx.plugin(Presets, { default: "confined" });
-    await f.ctx.agentPresets.register({
-      id: "confined",
-      plugins: [
-        {
-          name: "cordis:group",
-          group: true,
-          isolate: { fs: true },
-          config: [
-            {
-              name: new URL("./fixtures/sandbox-fs.mjs", import.meta.url).href,
-              config: { cwd: f.root },
-            },
-          ],
-        },
-      ],
-    });
-    const { agent } = await f.ctx.agents.create({
-      sessionId: SessionId("parent"),
-      meta: { cwd: f.root },
-      agentOptions: { provider: "test", model: "test" },
-      setup: async (ctx) => {
-        await f.ctx.agentPresets.mount(ctx);
-      },
-    });
-    await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
-    const controls = new MoAAgents(
-      (f.ctx.projectMode as any).access,
-      (f.ctx.projectMode as any).workers,
-    );
-    await controls.sharedContext(
-      agent,
-      { action: "write", path: "fact.md", content: "reusable fact" },
-      new AbortController().signal,
-    );
-    expect(
-      await controls.sharedContext(
-        agent,
-        { action: "read", path: "fact.md" },
-        new AbortController().signal,
-      ),
-    ).toMatchObject({ content: "reusable fact" });
-    await expect(
-      controls.sharedContext(
-        agent,
-        { action: "write", path: "../notes.md", content: "bad" },
-        new AbortController().signal,
-      ),
-    ).rejects.toThrow(/path/);
-    setSandboxMode(agent.session, "read-only");
-    await expect(
-      controls.sharedContext(
-        agent,
-        { action: "write", path: "denied.md", content: "bad" },
-        new AbortController().signal,
-      ),
-    ).rejects.toThrow(/read.only|denied/i);
-  } finally {
-    await f.dispose();
-  }
-});
-
-it("runs moa_context as a native model tool", async () => {
-  const { MoAAgents } = await import(
-    "../../packages/project-mode/src/host/moa/agents.ts"
-  );
-  const { createSharedContextAccess } = await import(
-    "../../packages/project-mode/src/host/moa/tools.ts"
-  );
-  const f = await fixture();
-  try {
-    const { agent } = await f.ctx.agents.create({
-      sessionId: SessionId("parent"),
-      meta: { cwd: f.root },
-      agentOptions: { provider: "test", model: "test" },
-    });
-    await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
-    const controls = new MoAAgents(
-      (f.ctx.projectMode as any).access,
-      (f.ctx.projectMode as any).workers,
-    );
-    let count = 0;
-    const args = JSON.stringify({
-      action: "write",
-      path: "fact.md",
-      content: "persisted",
-    });
-    f.adapter.handler = () =>
-      ++count === 1
-        ? [
-            { type: "block-start", index: 0, blockType: "tool-call" },
-            {
-              type: "tool-call-delta",
-              index: 0,
-              id: "context",
-              name: "moa_context",
-              argumentsDelta: args,
-            },
-            {
-              type: "block-end",
-              index: 0,
-              block: {
-                type: "tool-call",
-                id: "context",
-                name: "moa_context",
-                arguments: args,
-              },
-            },
-            { type: "finish", reason: { kind: "tool-calls" } },
-          ]
-        : response("done");
-    agent.followup(
-      createUserMessage({
-        source: { kind: "user" },
-        content: [{ type: "text", text: "record fact" }],
-      }),
-    );
-    await agent.whenIdle();
-    expect(
-      await controls.sharedContext(
-        agent,
-        { action: "read", path: "fact.md" },
-        new AbortController().signal,
-      ),
-    ).toMatchObject({ content: "persisted" });
   } finally {
     await f.dispose();
   }

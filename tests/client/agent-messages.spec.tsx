@@ -12,7 +12,7 @@ import { segmentTail } from "../../packages/project-mode/src/client/tail.ts";
 import { nativeLoader } from "./native-loader.ts";
 import { snapshot, sid } from "./fixture.ts";
 import { submissionFixture } from "./submission-fixture.ts";
-import { en } from "../../packages/project-mode/src/client/locales.ts";
+import { en, zh } from "../../packages/project-mode/src/client/locales.ts";
 
 const roots: Context[] = [];
 afterEach(async () => {
@@ -26,7 +26,7 @@ const event = (type: string, seq: number, data: unknown) => ({
 const input = (seq: number, source: Record<string, unknown>, text: string) =>
   event("user/message", seq, { id: `input-${seq}`, role: "user", source, content: [{ type: "text", text }] });
 
-async function bench() {
+async function bench(locale: Record<keyof typeof en, string> = en) {
   const capture = nativeLoader();
   capture("@deepseek-ai/dsh-client-modules");
   const renderer = capture<typeof Renderer>("@deepseek-ai/dsh-client-ui-renderer");
@@ -58,7 +58,7 @@ async function bench() {
   const assembler = new conv.ConversationNodeAssembler(conversation.events, conversation.views, conversation.groups);
   assembler.activateTarget("chat");
   const read = () => { assembler.flush(); return assembler.get("chat")!; };
-  const t = (key: keyof typeof en, args?: Record<string, string>) => Object.entries(args ?? {}).reduce((text, [k, v]) => text.replace(`{${k}}`, v), en[key] as string);
+  const t = (key: keyof typeof en, args?: Record<string, string>) => Object.entries(args ?? {}).reduce((text, [k, v]) => text.replace(`{${k}}`, v), locale[key]);
   const draw = (node: Chat.ChatNode<"project-mode-workers-tail">, sessionId: string) => {
     const element = () => React.createElement(entry.component as React.ComponentType<any>, {
     ...entry.inject?.(), sessionId: sid(sessionId), node, t,
@@ -197,6 +197,25 @@ it("shows a loaded MoA message even when its turn boundary is outside the histor
   b.draw(node, "child");
   expect(screen.getByText("From Coordinator")).toBeDefined();
   expect(screen.getByText("Continue the investigation.")).toBeDefined();
+});
+
+it.each([
+  { kind: "moa-message", senderId: "parent", expected: zh.fromCoordinator },
+  { kind: "project-mode-assignment", senderId: "parent", expected: zh.fromCoordinator },
+  { kind: "moa-message", senderId: "child", expected: "Coordinator" },
+])("localizes the $kind sender by identity and keeps a real worker name ($senderId)", async ({ kind, senderId, expected }) => {
+  const b = await bench(zh);
+  const source = {
+    kind, form: "relay", senderSessionId: senderId, senderName: "Coordinator", operationId: "localized",
+    ...(kind === "moa-message" ? { rootId: "parent", senderId } : { coordinatorSessionId: senderId }),
+  };
+  b.assembler.replaceWindow([
+    event("turn/start", 1, { turn: 1 }), event("step/start", 2, { turn: 1, step: 1 }),
+    input(3, source, "核对结论"),
+  ], false);
+  const node = [...b.read().nodes.values()].find(n => n.kind === "project-mode-workers-tail") as Chat.ChatNode<"project-mode-workers-tail">;
+  b.draw(node, "another-worker");
+  expect(screen.getByText(`来自 ${expected}`)).toBeDefined();
 });
 
 it.each([

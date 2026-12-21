@@ -195,13 +195,16 @@ window.__ModuleLoader__.load({
 				"coordinatorSessionId": zod.z.string(),
 				"workspaceId": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
 				"workspacePath": zod.z.string(),
-				"paths": zod.z.object({
+				"paths": zod.z.union([zod.z.object({
+					"root": zod.z.string(),
+					"reports": zod.z.string()
+				}), zod.z.object({
 					"root": zod.z.string(),
 					"context": zod.z.string(),
 					"notes": zod.z.string(),
 					"archived": zod.z.string(),
 					"index": zod.z.union([zod.z.undefined(), zod.z.string()]).optional().describe("New index; older records are resolved without rewriting their documents.")
-				}),
+				})]),
 				"mode": zod.z.union([zod.z.literal("enabled"), zod.z.literal("disabled")]),
 				"modeLocked": zod.z.union([
 					zod.z.undefined(),
@@ -466,20 +469,6 @@ window.__ModuleLoader__.load({
 				"pendingSteerCount": zod.z.number(),
 				"revision": zod.z.number()
 			})]),
-			"verification": zod.z.union([zod.z.undefined(), zod.z.object({
-				"turn": zod.z.number(),
-				"phase": zod.z.union([
-					zod.z.literal("building-rubric"),
-					zod.z.literal("verifying"),
-					zod.z.literal("passed"),
-					zod.z.literal("rework"),
-					zod.z.literal("halted")
-				]),
-				"issuesCount": zod.z.union([zod.z.undefined(), zod.z.number()]).optional(),
-				"issues": zod.z.union([zod.z.undefined(), zod.z.array(zod.z.string())]).optional(),
-				"rubric": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
-				"updatedAt": zod.z.number()
-			})]).optional(),
 			"streamEpoch": zod.z.string(),
 			"revision": zod.z.number()
 		}));
@@ -996,13 +985,16 @@ window.__ModuleLoader__.load({
 					"coordinatorSessionId": zod.z.string(),
 					"workspaceId": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
 					"workspacePath": zod.z.string(),
-					"paths": zod.z.object({
+					"paths": zod.z.union([zod.z.object({
+						"root": zod.z.string(),
+						"reports": zod.z.string()
+					}), zod.z.object({
 						"root": zod.z.string(),
 						"context": zod.z.string(),
 						"notes": zod.z.string(),
 						"archived": zod.z.string(),
 						"index": zod.z.union([zod.z.undefined(), zod.z.string()]).optional().describe("New index; older records are resolved without rewriting their documents.")
-					}),
+					})]),
 					"mode": zod.z.union([zod.z.literal("enabled"), zod.z.literal("disabled")]),
 					"modeLocked": zod.z.union([
 						zod.z.undefined(),
@@ -1267,20 +1259,6 @@ window.__ModuleLoader__.load({
 					"pendingSteerCount": zod.z.number(),
 					"revision": zod.z.number()
 				})]),
-				"verification": zod.z.union([zod.z.undefined(), zod.z.object({
-					"turn": zod.z.number(),
-					"phase": zod.z.union([
-						zod.z.literal("building-rubric"),
-						zod.z.literal("verifying"),
-						zod.z.literal("passed"),
-						zod.z.literal("rework"),
-						zod.z.literal("halted")
-					]),
-					"issuesCount": zod.z.union([zod.z.undefined(), zod.z.number()]).optional(),
-					"issues": zod.z.union([zod.z.undefined(), zod.z.array(zod.z.string())]).optional(),
-					"rubric": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
-					"updatedAt": zod.z.number()
-				})]).optional(),
 				"streamEpoch": zod.z.string(),
 				"revision": zod.z.number()
 			})
@@ -1370,13 +1348,20 @@ window.__ModuleLoader__.load({
 			]).optional(),
 			"projectId": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
 			"coordinatorSessionId": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
-			"paths": zod.z.union([zod.z.undefined(), zod.z.object({
-				"root": zod.z.string(),
-				"context": zod.z.string(),
-				"notes": zod.z.string(),
-				"archived": zod.z.string(),
-				"index": zod.z.union([zod.z.undefined(), zod.z.string()]).optional().describe("New index; older records are resolved without rewriting their documents.")
-			})]).optional(),
+			"paths": zod.z.union([
+				zod.z.undefined(),
+				zod.z.object({
+					"root": zod.z.string(),
+					"reports": zod.z.string()
+				}),
+				zod.z.object({
+					"root": zod.z.string(),
+					"context": zod.z.string(),
+					"notes": zod.z.string(),
+					"archived": zod.z.string(),
+					"index": zod.z.union([zod.z.undefined(), zod.z.string()]).optional().describe("New index; older records are resolved without rewriting their documents.")
+				})
+			]).optional(),
 			"revision": zod.z.number(),
 			"canToggle": zod.z.boolean(),
 			"toggleBlockedReason": zod.z.union([
@@ -1413,13 +1398,20 @@ window.__ModuleLoader__.load({
 			]).optional(),
 			"projectId": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
 			"coordinatorSessionId": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
-			"paths": zod.z.union([zod.z.undefined(), zod.z.object({
-				"root": zod.z.string(),
-				"context": zod.z.string(),
-				"notes": zod.z.string(),
-				"archived": zod.z.string(),
-				"index": zod.z.union([zod.z.undefined(), zod.z.string()]).optional().describe("New index; older records are resolved without rewriting their documents.")
-			})]).optional(),
+			"paths": zod.z.union([
+				zod.z.undefined(),
+				zod.z.object({
+					"root": zod.z.string(),
+					"reports": zod.z.string()
+				}),
+				zod.z.object({
+					"root": zod.z.string(),
+					"context": zod.z.string(),
+					"notes": zod.z.string(),
+					"archived": zod.z.string(),
+					"index": zod.z.union([zod.z.undefined(), zod.z.string()]).optional().describe("New index; older records are resolved without rewriting their documents.")
+				})
+			]).optional(),
 			"revision": zod.z.number(),
 			"canToggle": zod.z.boolean(),
 			"toggleBlockedReason": zod.z.union([
@@ -1442,13 +1434,16 @@ window.__ModuleLoader__.load({
 				"coordinatorSessionId": zod.z.string(),
 				"workspaceId": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
 				"workspacePath": zod.z.string(),
-				"paths": zod.z.object({
+				"paths": zod.z.union([zod.z.object({
+					"root": zod.z.string(),
+					"reports": zod.z.string()
+				}), zod.z.object({
 					"root": zod.z.string(),
 					"context": zod.z.string(),
 					"notes": zod.z.string(),
 					"archived": zod.z.string(),
 					"index": zod.z.union([zod.z.undefined(), zod.z.string()]).optional().describe("New index; older records are resolved without rewriting their documents.")
-				}),
+				})]),
 				"mode": zod.z.union([zod.z.literal("enabled"), zod.z.literal("disabled")]),
 				"modeLocked": zod.z.union([
 					zod.z.undefined(),
@@ -1713,20 +1708,6 @@ window.__ModuleLoader__.load({
 				"pendingSteerCount": zod.z.number(),
 				"revision": zod.z.number()
 			})]),
-			"verification": zod.z.union([zod.z.undefined(), zod.z.object({
-				"turn": zod.z.number(),
-				"phase": zod.z.union([
-					zod.z.literal("building-rubric"),
-					zod.z.literal("verifying"),
-					zod.z.literal("passed"),
-					zod.z.literal("rework"),
-					zod.z.literal("halted")
-				]),
-				"issuesCount": zod.z.union([zod.z.undefined(), zod.z.number()]).optional(),
-				"issues": zod.z.union([zod.z.undefined(), zod.z.array(zod.z.string())]).optional(),
-				"rubric": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
-				"updatedAt": zod.z.number()
-			})]).optional(),
 			"streamEpoch": zod.z.string(),
 			"revision": zod.z.number()
 		})]);
@@ -1938,820 +1919,11 @@ window.__ModuleLoader__.load({
 						mode: "strict",
 						typeSymbol: "dsh-plugin-project-mode#projectMode/catalog:result",
 						create: dsh_plugin_project_mode_projectMode_catalog_result$schema,
-						jsonSchema: {
-							"type": "array",
-							"items": {
-								"type": "object",
-								"properties": {
-									"project": {
-										"type": "object",
-										"properties": {
-											"version": {
-												"type": "number",
-												"const": 1
-											},
-											"id": { "type": "string" },
-											"coordinatorSessionId": { "type": "string" },
-											"workspaceId": { "type": "string" },
-											"workspacePath": { "type": "string" },
-											"paths": {
-												"type": "object",
-												"properties": {
-													"root": { "type": "string" },
-													"context": { "type": "string" },
-													"notes": { "type": "string" },
-													"archived": { "type": "string" },
-													"index": {
-														"type": "string",
-														"description": "New index; older records are resolved without rewriting their documents."
-													}
-												},
-												"required": [
-													"root",
-													"context",
-													"notes",
-													"archived"
-												],
-												"additionalProperties": true
-											},
-											"mode": {
-												"type": "string",
-												"enum": ["enabled", "disabled"]
-											},
-											"modeLocked": {
-												"type": "boolean",
-												"enum": [false, true],
-												"description": "Project identity becomes permanent when this Session starts a turn."
-											},
-											"revision": { "type": "number" },
-											"createdAt": { "type": "number" },
-											"updatedAt": { "type": "number" }
-										},
-										"required": [
-											"version",
-											"id",
-											"coordinatorSessionId",
-											"workspacePath",
-											"paths",
-											"mode",
-											"revision",
-											"createdAt",
-											"updatedAt"
-										],
-										"additionalProperties": true
-									},
-									"workers": {
-										"type": "array",
-										"items": {
-											"type": "object",
-											"properties": {
-												"workerId": { "type": "string" },
-												"parentSessionId": {
-													"type": "string",
-													"description": "Actual native direct parent; older direct-child snapshots omit this field."
-												},
-												"name": { "type": "string" },
-												"role": { "type": "string" },
-												"workspaceMode": {
-													"type": "string",
-													"enum": ["shared", "isolated"]
-												},
-												"workspaceBranch": { "type": "string" },
-												"effort": {
-													"type": "string",
-													"enum": [
-														"low",
-														"medium",
-														"high"
-													]
-												},
-												"model": { "type": "string" },
-												"startedAt": { "type": "number" },
-												"lifecycle": {
-													"type": "string",
-													"enum": [
-														"provisioning",
-														"active",
-														"deleting",
-														"deleted",
-														"provision-failed"
-													]
-												},
-												"status": { "oneOf": [{
-													"type": "null",
-													"const": null
-												}, {
-													"type": "string",
-													"enum": ["busy", "idle"]
-												}] },
-												"availability": {
-													"type": "string",
-													"enum": [
-														"live",
-														"cold",
-														"unavailable"
-													]
-												},
-												"queueLength": { "oneOf": [{
-													"type": "null",
-													"const": null
-												}, { "type": "number" }] },
-												"pendingSteerCount": { "oneOf": [{
-													"type": "null",
-													"const": null
-												}, { "type": "number" }] },
-												"phase": {
-													"type": "string",
-													"enum": [
-														"idle",
-														"starting",
-														"working",
-														"waiting-user",
-														"stopping",
-														"failed",
-														"stopped",
-														"disconnected"
-													]
-												},
-												"progressText": { "type": "string" },
-												"updatedAt": { "type": "number" },
-												"activity": {
-													"oneOf": [{
-														"type": "null",
-														"const": null
-													}, {
-														"type": "object",
-														"properties": {
-															"observedThroughSeq": { "type": "number" },
-															"latestInput": {
-																"type": "object",
-																"properties": {
-																	"messageId": { "type": "string" },
-																	"actor": {
-																		"type": "string",
-																		"enum": [
-																			"user",
-																			"coordinator",
-																			"other"
-																		]
-																	},
-																	"text": { "type": "string" },
-																	"attachments": {
-																		"type": "array",
-																		"items": { "oneOf": [{
-																			"type": "object",
-																			"properties": {
-																				"type": {
-																					"type": "string",
-																					"const": "file"
-																				},
-																				"attachment": {
-																					"type": "object",
-																					"properties": {
-																						"attachmentId": {
-																							"type": "string",
-																							"description": "Opaque content-addressed storage identifier; never a filesystem path or bearer URL."
-																						},
-																						"name": {
-																							"type": "string",
-																							"description": "Sanitized display filename, also the stored object's leaf name."
-																						},
-																						"bytes": {
-																							"type": "number",
-																							"description": "Exact byte length."
-																						}
-																					},
-																					"required": [
-																						"attachmentId",
-																						"name",
-																						"bytes"
-																					],
-																					"additionalProperties": true
-																				},
-																				"path": {
-																					"type": "string",
-																					"description": "Native execution-world read path, when the attachment is locally accessible."
-																				}
-																			},
-																			"required": ["type", "attachment"],
-																			"additionalProperties": true
-																		}, {
-																			"type": "object",
-																			"properties": {
-																				"type": {
-																					"type": "string",
-																					"const": "image"
-																				},
-																				"attachment": {
-																					"type": "object",
-																					"properties": {
-																						"attachmentId": {
-																							"type": "string",
-																							"description": "Opaque storage identifier; never a filesystem path or bearer URL."
-																						},
-																						"mediaType": {
-																							"type": "string",
-																							"enum": [
-																								"image/png",
-																								"image/jpeg",
-																								"image/webp",
-																								"image/gif"
-																							],
-																							"description": "Media type verified from the stored bytes."
-																						},
-																						"bytes": {
-																							"type": "number",
-																							"description": "Exact encoded byte length."
-																						},
-																						"width": {
-																							"type": "number",
-																							"description": "Intrinsic encoded width in pixels."
-																						},
-																						"height": {
-																							"type": "number",
-																							"description": "Intrinsic encoded height in pixels."
-																						},
-																						"name": {
-																							"type": "string",
-																							"description": "Optional display name stripped of local path information."
-																						},
-																						"originalDimensions": {
-																							"type": "object",
-																							"properties": {
-																								"width": { "type": "number" },
-																								"height": { "type": "number" }
-																							},
-																							"required": ["width", "height"],
-																							"additionalProperties": true,
-																							"description": "Input dimensions after applying EXIF orientation and before normalization scaling. Present only when normalization reduced the image."
-																						}
-																					},
-																					"required": [
-																						"attachmentId",
-																						"mediaType",
-																						"bytes",
-																						"width",
-																						"height"
-																					],
-																					"additionalProperties": true
-																				},
-																				"path": {
-																					"type": "string",
-																					"description": "Native execution-world read path, when the attachment is locally accessible."
-																				}
-																			},
-																			"required": ["type", "attachment"],
-																			"additionalProperties": true
-																		}] }
-																	},
-																	"truncated": { "type": "boolean" },
-																	"state": {
-																		"type": "string",
-																		"enum": [
-																			"committed",
-																			"pending-steer",
-																			"pending-queue"
-																		]
-																	},
-																	"seq": {
-																		"type": "number",
-																		"description": "Native admission/edit position, or committed message position."
-																	},
-																	"time": { "type": "number" }
-																},
-																"required": [
-																	"messageId",
-																	"actor",
-																	"text",
-																	"truncated",
-																	"state",
-																	"seq",
-																	"time"
-																],
-																"additionalProperties": true,
-																"description": "Latest committed task/dialogue input, not a guessed task summary."
-															},
-															"lastUserInput": {
-																"type": "object",
-																"properties": {
-																	"messageId": { "type": "string" },
-																	"actor": {
-																		"type": "string",
-																		"enum": [
-																			"user",
-																			"coordinator",
-																			"other"
-																		]
-																	},
-																	"text": { "type": "string" },
-																	"attachments": {
-																		"type": "array",
-																		"items": { "oneOf": [{
-																			"type": "object",
-																			"properties": {
-																				"type": {
-																					"type": "string",
-																					"const": "file"
-																				},
-																				"attachment": {
-																					"type": "object",
-																					"properties": {
-																						"attachmentId": {
-																							"type": "string",
-																							"description": "Opaque content-addressed storage identifier; never a filesystem path or bearer URL."
-																						},
-																						"name": {
-																							"type": "string",
-																							"description": "Sanitized display filename, also the stored object's leaf name."
-																						},
-																						"bytes": {
-																							"type": "number",
-																							"description": "Exact byte length."
-																						}
-																					},
-																					"required": [
-																						"attachmentId",
-																						"name",
-																						"bytes"
-																					],
-																					"additionalProperties": true
-																				},
-																				"path": {
-																					"type": "string",
-																					"description": "Native execution-world read path, when the attachment is locally accessible."
-																				}
-																			},
-																			"required": ["type", "attachment"],
-																			"additionalProperties": true
-																		}, {
-																			"type": "object",
-																			"properties": {
-																				"type": {
-																					"type": "string",
-																					"const": "image"
-																				},
-																				"attachment": {
-																					"type": "object",
-																					"properties": {
-																						"attachmentId": {
-																							"type": "string",
-																							"description": "Opaque storage identifier; never a filesystem path or bearer URL."
-																						},
-																						"mediaType": {
-																							"type": "string",
-																							"enum": [
-																								"image/png",
-																								"image/jpeg",
-																								"image/webp",
-																								"image/gif"
-																							],
-																							"description": "Media type verified from the stored bytes."
-																						},
-																						"bytes": {
-																							"type": "number",
-																							"description": "Exact encoded byte length."
-																						},
-																						"width": {
-																							"type": "number",
-																							"description": "Intrinsic encoded width in pixels."
-																						},
-																						"height": {
-																							"type": "number",
-																							"description": "Intrinsic encoded height in pixels."
-																						},
-																						"name": {
-																							"type": "string",
-																							"description": "Optional display name stripped of local path information."
-																						},
-																						"originalDimensions": {
-																							"type": "object",
-																							"properties": {
-																								"width": { "type": "number" },
-																								"height": { "type": "number" }
-																							},
-																							"required": ["width", "height"],
-																							"additionalProperties": true,
-																							"description": "Input dimensions after applying EXIF orientation and before normalization scaling. Present only when normalization reduced the image."
-																						}
-																					},
-																					"required": [
-																						"attachmentId",
-																						"mediaType",
-																						"bytes",
-																						"width",
-																						"height"
-																					],
-																					"additionalProperties": true
-																				},
-																				"path": {
-																					"type": "string",
-																					"description": "Native execution-world read path, when the attachment is locally accessible."
-																				}
-																			},
-																			"required": ["type", "attachment"],
-																			"additionalProperties": true
-																		}] }
-																	},
-																	"truncated": { "type": "boolean" },
-																	"state": {
-																		"type": "string",
-																		"enum": [
-																			"committed",
-																			"pending-steer",
-																			"pending-queue"
-																		]
-																	},
-																	"seq": {
-																		"type": "number",
-																		"description": "Native admission/edit position, or committed message position."
-																	},
-																	"time": { "type": "number" }
-																},
-																"required": [
-																	"messageId",
-																	"actor",
-																	"text",
-																	"truncated",
-																	"state",
-																	"seq",
-																	"time"
-																],
-																"additionalProperties": true,
-																"description": "Most recent committed or still-pending human input; excludes withdrawn input."
-															},
-															"pendingUserInputs": {
-																"type": "array",
-																"items": {
-																	"type": "object",
-																	"properties": {
-																		"messageId": { "type": "string" },
-																		"actor": {
-																			"type": "string",
-																			"enum": [
-																				"user",
-																				"coordinator",
-																				"other"
-																			]
-																		},
-																		"text": { "type": "string" },
-																		"attachments": {
-																			"type": "array",
-																			"items": { "oneOf": [{
-																				"type": "object",
-																				"properties": {
-																					"type": {
-																						"type": "string",
-																						"const": "file"
-																					},
-																					"attachment": {
-																						"type": "object",
-																						"properties": {
-																							"attachmentId": {
-																								"type": "string",
-																								"description": "Opaque content-addressed storage identifier; never a filesystem path or bearer URL."
-																							},
-																							"name": {
-																								"type": "string",
-																								"description": "Sanitized display filename, also the stored object's leaf name."
-																							},
-																							"bytes": {
-																								"type": "number",
-																								"description": "Exact byte length."
-																							}
-																						},
-																						"required": [
-																							"attachmentId",
-																							"name",
-																							"bytes"
-																						],
-																						"additionalProperties": true
-																					},
-																					"path": {
-																						"type": "string",
-																						"description": "Native execution-world read path, when the attachment is locally accessible."
-																					}
-																				},
-																				"required": ["type", "attachment"],
-																				"additionalProperties": true
-																			}, {
-																				"type": "object",
-																				"properties": {
-																					"type": {
-																						"type": "string",
-																						"const": "image"
-																					},
-																					"attachment": {
-																						"type": "object",
-																						"properties": {
-																							"attachmentId": {
-																								"type": "string",
-																								"description": "Opaque storage identifier; never a filesystem path or bearer URL."
-																							},
-																							"mediaType": {
-																								"type": "string",
-																								"enum": [
-																									"image/png",
-																									"image/jpeg",
-																									"image/webp",
-																									"image/gif"
-																								],
-																								"description": "Media type verified from the stored bytes."
-																							},
-																							"bytes": {
-																								"type": "number",
-																								"description": "Exact encoded byte length."
-																							},
-																							"width": {
-																								"type": "number",
-																								"description": "Intrinsic encoded width in pixels."
-																							},
-																							"height": {
-																								"type": "number",
-																								"description": "Intrinsic encoded height in pixels."
-																							},
-																							"name": {
-																								"type": "string",
-																								"description": "Optional display name stripped of local path information."
-																							},
-																							"originalDimensions": {
-																								"type": "object",
-																								"properties": {
-																									"width": { "type": "number" },
-																									"height": { "type": "number" }
-																								},
-																								"required": ["width", "height"],
-																								"additionalProperties": true,
-																								"description": "Input dimensions after applying EXIF orientation and before normalization scaling. Present only when normalization reduced the image."
-																							}
-																						},
-																						"required": [
-																							"attachmentId",
-																							"mediaType",
-																							"bytes",
-																							"width",
-																							"height"
-																						],
-																						"additionalProperties": true
-																					},
-																					"path": {
-																						"type": "string",
-																						"description": "Native execution-world read path, when the attachment is locally accessible."
-																					}
-																				},
-																				"required": ["type", "attachment"],
-																				"additionalProperties": true
-																			}] }
-																		},
-																		"truncated": { "type": "boolean" },
-																		"state": {
-																			"type": "string",
-																			"enum": [
-																				"committed",
-																				"pending-steer",
-																				"pending-queue"
-																			]
-																		},
-																		"seq": {
-																			"type": "number",
-																			"description": "Native admission/edit position, or committed message position."
-																		},
-																		"time": { "type": "number" }
-																	},
-																	"required": [
-																		"messageId",
-																		"actor",
-																		"text",
-																		"truncated",
-																		"state",
-																		"seq",
-																		"time"
-																	],
-																	"additionalProperties": true
-																}
-															},
-															"pendingUserInputCount": { "type": "number" }
-														},
-														"required": [
-															"observedThroughSeq",
-															"pendingUserInputs",
-															"pendingUserInputCount"
-														],
-														"additionalProperties": true
-													}],
-													"description": "Present on list/get; null means native activity could not be observed."
-												}
-											},
-											"required": [
-												"workerId",
-												"name",
-												"lifecycle",
-												"status",
-												"availability",
-												"queueLength",
-												"pendingSteerCount",
-												"phase",
-												"updatedAt"
-											],
-											"additionalProperties": true
-										}
-									},
-									"turnMemberships": {
-										"type": "array",
-										"items": {
-											"type": "object",
-											"properties": {
-												"projectId": { "type": "string" },
-												"coordinatorSessionId": { "type": "string" },
-												"coordinatorTurn": { "type": "number" },
-												"segmentStartSeq": {
-													"type": "number",
-													"description": "Native human user/message (or turn/start fallback) seq; never a business turn."
-												},
-												"participationSeq": {
-													"type": "number",
-													"description": "Native coordinator evidence at the first accepted assignment/result."
-												},
-												"participationKind": {
-													"type": "string",
-													"enum": [
-														"spawn",
-														"send",
-														"result"
-													]
-												},
-												"completionIds": {
-													"type": "array",
-													"items": { "type": "string" }
-												},
-												"workerId": { "type": "string" },
-												"firstOperationId": { "type": "string" },
-												"firstCallId": { "type": "string" },
-												"order": { "type": "number" }
-											},
-											"required": [
-												"projectId",
-												"coordinatorSessionId",
-												"coordinatorTurn",
-												"workerId",
-												"firstOperationId",
-												"firstCallId",
-												"order"
-											],
-											"additionalProperties": true
-										}
-									},
-									"closedTurnOutcomes": {
-										"type": "array",
-										"items": {
-											"type": "object",
-											"properties": {
-												"coordinatorSessionId": { "type": "string" },
-												"coordinatorTurn": { "type": "number" },
-												"segmentStartSeq": { "type": "number" },
-												"workerId": { "type": "string" },
-												"status": {
-													"type": "string",
-													"enum": [
-														"deleted",
-														"failed",
-														"stopped",
-														"completed",
-														"continued"
-													]
-												},
-												"completionIds": {
-													"type": "array",
-													"items": { "type": "string" }
-												},
-												"lastResultMessageId": { "type": "string" },
-												"lastResultSeq": { "type": "number" },
-												"summary": { "type": "string" }
-											},
-											"required": [
-												"coordinatorSessionId",
-												"coordinatorTurn",
-												"workerId",
-												"status",
-												"completionIds"
-											],
-											"additionalProperties": true
-										}
-									},
-									"coordinatorTurn": { "oneOf": [{
-										"type": "null",
-										"const": null
-									}, {
-										"type": "object",
-										"properties": {
-											"sessionId": { "type": "string" },
-											"turn": { "type": "number" },
-											"phase": {
-												"type": "string",
-												"enum": [
-													"working",
-													"failed",
-													"waiting-workers",
-													"reviewing-results",
-													"closing",
-													"closed",
-													"interrupted"
-												]
-											},
-											"workerIds": {
-												"type": "array",
-												"items": { "type": "string" }
-											},
-											"unresolvedOperationIds": {
-												"type": "array",
-												"items": { "type": "string" }
-											},
-											"pendingAssignmentIds": {
-												"type": "array",
-												"items": { "type": "string" }
-											},
-											"runningWorkerIds": {
-												"type": "array",
-												"items": { "type": "string" }
-											},
-											"queuedWorkerIds": {
-												"type": "array",
-												"items": { "type": "string" }
-											},
-											"undeliveredCompletionIds": {
-												"type": "array",
-												"items": { "type": "string" }
-											},
-											"unconsumedCompletionIds": {
-												"type": "array",
-												"items": { "type": "string" }
-											},
-											"pendingSteerCount": { "type": "number" },
-											"revision": { "type": "number" }
-										},
-										"required": [
-											"sessionId",
-											"turn",
-											"phase",
-											"workerIds",
-											"unresolvedOperationIds",
-											"pendingAssignmentIds",
-											"runningWorkerIds",
-											"queuedWorkerIds",
-											"undeliveredCompletionIds",
-											"unconsumedCompletionIds",
-											"pendingSteerCount",
-											"revision"
-										],
-										"additionalProperties": true
-									}] },
-									"verification": {
-										"type": "object",
-										"properties": {
-											"turn": { "type": "number" },
-											"phase": {
-												"type": "string",
-												"enum": [
-													"building-rubric",
-													"verifying",
-													"passed",
-													"rework",
-													"halted"
-												]
-											},
-											"issuesCount": { "type": "number" },
-											"issues": {
-												"type": "array",
-												"items": { "type": "string" }
-											},
-											"rubric": { "type": "string" },
-											"updatedAt": { "type": "number" }
-										},
-										"required": [
-											"turn",
-											"phase",
-											"updatedAt"
-										],
-										"additionalProperties": true
-									},
-									"streamEpoch": { "type": "string" },
-									"revision": { "type": "number" }
-								},
-								"required": [
-									"project",
-									"workers",
-									"turnMemberships",
-									"closedTurnOutcomes",
-									"coordinatorTurn",
-									"streamEpoch",
-									"revision"
-								],
-								"additionalProperties": true
-							}
-						}
+						jsonSchemaError: "typert tool schema: selected union branches overlap or have no required discriminator"
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1058,
+						"line": 1009,
 						"column": 9
 					}
 				},
@@ -3029,7 +2201,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1074,
+						"line": 1025,
 						"column": 9
 					}
 				},
@@ -3058,828 +2230,11 @@ window.__ModuleLoader__.load({
 						mode: "strict",
 						typeSymbol: "dsh-plugin-project-mode/shared#ProjectFrame",
 						create: dsh_plugin_project_mode_projectMode_follow_result$schema,
-						jsonSchema: {
-							"type": "object",
-							"properties": {
-								"type": {
-									"type": "string",
-									"const": "baseline"
-								},
-								"value": {
-									"type": "object",
-									"properties": {
-										"project": {
-											"type": "object",
-											"properties": {
-												"version": {
-													"type": "number",
-													"const": 1
-												},
-												"id": { "type": "string" },
-												"coordinatorSessionId": { "type": "string" },
-												"workspaceId": { "type": "string" },
-												"workspacePath": { "type": "string" },
-												"paths": {
-													"type": "object",
-													"properties": {
-														"root": { "type": "string" },
-														"context": { "type": "string" },
-														"notes": { "type": "string" },
-														"archived": { "type": "string" },
-														"index": {
-															"type": "string",
-															"description": "New index; older records are resolved without rewriting their documents."
-														}
-													},
-													"required": [
-														"root",
-														"context",
-														"notes",
-														"archived"
-													],
-													"additionalProperties": true
-												},
-												"mode": {
-													"type": "string",
-													"enum": ["enabled", "disabled"]
-												},
-												"modeLocked": {
-													"type": "boolean",
-													"enum": [false, true],
-													"description": "Project identity becomes permanent when this Session starts a turn."
-												},
-												"revision": { "type": "number" },
-												"createdAt": { "type": "number" },
-												"updatedAt": { "type": "number" }
-											},
-											"required": [
-												"version",
-												"id",
-												"coordinatorSessionId",
-												"workspacePath",
-												"paths",
-												"mode",
-												"revision",
-												"createdAt",
-												"updatedAt"
-											],
-											"additionalProperties": true
-										},
-										"workers": {
-											"type": "array",
-											"items": {
-												"type": "object",
-												"properties": {
-													"workerId": { "type": "string" },
-													"parentSessionId": {
-														"type": "string",
-														"description": "Actual native direct parent; older direct-child snapshots omit this field."
-													},
-													"name": { "type": "string" },
-													"role": { "type": "string" },
-													"workspaceMode": {
-														"type": "string",
-														"enum": ["shared", "isolated"]
-													},
-													"workspaceBranch": { "type": "string" },
-													"effort": {
-														"type": "string",
-														"enum": [
-															"low",
-															"medium",
-															"high"
-														]
-													},
-													"model": { "type": "string" },
-													"startedAt": { "type": "number" },
-													"lifecycle": {
-														"type": "string",
-														"enum": [
-															"provisioning",
-															"active",
-															"deleting",
-															"deleted",
-															"provision-failed"
-														]
-													},
-													"status": { "oneOf": [{
-														"type": "null",
-														"const": null
-													}, {
-														"type": "string",
-														"enum": ["busy", "idle"]
-													}] },
-													"availability": {
-														"type": "string",
-														"enum": [
-															"live",
-															"cold",
-															"unavailable"
-														]
-													},
-													"queueLength": { "oneOf": [{
-														"type": "null",
-														"const": null
-													}, { "type": "number" }] },
-													"pendingSteerCount": { "oneOf": [{
-														"type": "null",
-														"const": null
-													}, { "type": "number" }] },
-													"phase": {
-														"type": "string",
-														"enum": [
-															"idle",
-															"starting",
-															"working",
-															"waiting-user",
-															"stopping",
-															"failed",
-															"stopped",
-															"disconnected"
-														]
-													},
-													"progressText": { "type": "string" },
-													"updatedAt": { "type": "number" },
-													"activity": {
-														"oneOf": [{
-															"type": "null",
-															"const": null
-														}, {
-															"type": "object",
-															"properties": {
-																"observedThroughSeq": { "type": "number" },
-																"latestInput": {
-																	"type": "object",
-																	"properties": {
-																		"messageId": { "type": "string" },
-																		"actor": {
-																			"type": "string",
-																			"enum": [
-																				"user",
-																				"coordinator",
-																				"other"
-																			]
-																		},
-																		"text": { "type": "string" },
-																		"attachments": {
-																			"type": "array",
-																			"items": { "oneOf": [{
-																				"type": "object",
-																				"properties": {
-																					"type": {
-																						"type": "string",
-																						"const": "file"
-																					},
-																					"attachment": {
-																						"type": "object",
-																						"properties": {
-																							"attachmentId": {
-																								"type": "string",
-																								"description": "Opaque content-addressed storage identifier; never a filesystem path or bearer URL."
-																							},
-																							"name": {
-																								"type": "string",
-																								"description": "Sanitized display filename, also the stored object's leaf name."
-																							},
-																							"bytes": {
-																								"type": "number",
-																								"description": "Exact byte length."
-																							}
-																						},
-																						"required": [
-																							"attachmentId",
-																							"name",
-																							"bytes"
-																						],
-																						"additionalProperties": true
-																					},
-																					"path": {
-																						"type": "string",
-																						"description": "Native execution-world read path, when the attachment is locally accessible."
-																					}
-																				},
-																				"required": ["type", "attachment"],
-																				"additionalProperties": true
-																			}, {
-																				"type": "object",
-																				"properties": {
-																					"type": {
-																						"type": "string",
-																						"const": "image"
-																					},
-																					"attachment": {
-																						"type": "object",
-																						"properties": {
-																							"attachmentId": {
-																								"type": "string",
-																								"description": "Opaque storage identifier; never a filesystem path or bearer URL."
-																							},
-																							"mediaType": {
-																								"type": "string",
-																								"enum": [
-																									"image/png",
-																									"image/jpeg",
-																									"image/webp",
-																									"image/gif"
-																								],
-																								"description": "Media type verified from the stored bytes."
-																							},
-																							"bytes": {
-																								"type": "number",
-																								"description": "Exact encoded byte length."
-																							},
-																							"width": {
-																								"type": "number",
-																								"description": "Intrinsic encoded width in pixels."
-																							},
-																							"height": {
-																								"type": "number",
-																								"description": "Intrinsic encoded height in pixels."
-																							},
-																							"name": {
-																								"type": "string",
-																								"description": "Optional display name stripped of local path information."
-																							},
-																							"originalDimensions": {
-																								"type": "object",
-																								"properties": {
-																									"width": { "type": "number" },
-																									"height": { "type": "number" }
-																								},
-																								"required": ["width", "height"],
-																								"additionalProperties": true,
-																								"description": "Input dimensions after applying EXIF orientation and before normalization scaling. Present only when normalization reduced the image."
-																							}
-																						},
-																						"required": [
-																							"attachmentId",
-																							"mediaType",
-																							"bytes",
-																							"width",
-																							"height"
-																						],
-																						"additionalProperties": true
-																					},
-																					"path": {
-																						"type": "string",
-																						"description": "Native execution-world read path, when the attachment is locally accessible."
-																					}
-																				},
-																				"required": ["type", "attachment"],
-																				"additionalProperties": true
-																			}] }
-																		},
-																		"truncated": { "type": "boolean" },
-																		"state": {
-																			"type": "string",
-																			"enum": [
-																				"committed",
-																				"pending-steer",
-																				"pending-queue"
-																			]
-																		},
-																		"seq": {
-																			"type": "number",
-																			"description": "Native admission/edit position, or committed message position."
-																		},
-																		"time": { "type": "number" }
-																	},
-																	"required": [
-																		"messageId",
-																		"actor",
-																		"text",
-																		"truncated",
-																		"state",
-																		"seq",
-																		"time"
-																	],
-																	"additionalProperties": true,
-																	"description": "Latest committed task/dialogue input, not a guessed task summary."
-																},
-																"lastUserInput": {
-																	"type": "object",
-																	"properties": {
-																		"messageId": { "type": "string" },
-																		"actor": {
-																			"type": "string",
-																			"enum": [
-																				"user",
-																				"coordinator",
-																				"other"
-																			]
-																		},
-																		"text": { "type": "string" },
-																		"attachments": {
-																			"type": "array",
-																			"items": { "oneOf": [{
-																				"type": "object",
-																				"properties": {
-																					"type": {
-																						"type": "string",
-																						"const": "file"
-																					},
-																					"attachment": {
-																						"type": "object",
-																						"properties": {
-																							"attachmentId": {
-																								"type": "string",
-																								"description": "Opaque content-addressed storage identifier; never a filesystem path or bearer URL."
-																							},
-																							"name": {
-																								"type": "string",
-																								"description": "Sanitized display filename, also the stored object's leaf name."
-																							},
-																							"bytes": {
-																								"type": "number",
-																								"description": "Exact byte length."
-																							}
-																						},
-																						"required": [
-																							"attachmentId",
-																							"name",
-																							"bytes"
-																						],
-																						"additionalProperties": true
-																					},
-																					"path": {
-																						"type": "string",
-																						"description": "Native execution-world read path, when the attachment is locally accessible."
-																					}
-																				},
-																				"required": ["type", "attachment"],
-																				"additionalProperties": true
-																			}, {
-																				"type": "object",
-																				"properties": {
-																					"type": {
-																						"type": "string",
-																						"const": "image"
-																					},
-																					"attachment": {
-																						"type": "object",
-																						"properties": {
-																							"attachmentId": {
-																								"type": "string",
-																								"description": "Opaque storage identifier; never a filesystem path or bearer URL."
-																							},
-																							"mediaType": {
-																								"type": "string",
-																								"enum": [
-																									"image/png",
-																									"image/jpeg",
-																									"image/webp",
-																									"image/gif"
-																								],
-																								"description": "Media type verified from the stored bytes."
-																							},
-																							"bytes": {
-																								"type": "number",
-																								"description": "Exact encoded byte length."
-																							},
-																							"width": {
-																								"type": "number",
-																								"description": "Intrinsic encoded width in pixels."
-																							},
-																							"height": {
-																								"type": "number",
-																								"description": "Intrinsic encoded height in pixels."
-																							},
-																							"name": {
-																								"type": "string",
-																								"description": "Optional display name stripped of local path information."
-																							},
-																							"originalDimensions": {
-																								"type": "object",
-																								"properties": {
-																									"width": { "type": "number" },
-																									"height": { "type": "number" }
-																								},
-																								"required": ["width", "height"],
-																								"additionalProperties": true,
-																								"description": "Input dimensions after applying EXIF orientation and before normalization scaling. Present only when normalization reduced the image."
-																							}
-																						},
-																						"required": [
-																							"attachmentId",
-																							"mediaType",
-																							"bytes",
-																							"width",
-																							"height"
-																						],
-																						"additionalProperties": true
-																					},
-																					"path": {
-																						"type": "string",
-																						"description": "Native execution-world read path, when the attachment is locally accessible."
-																					}
-																				},
-																				"required": ["type", "attachment"],
-																				"additionalProperties": true
-																			}] }
-																		},
-																		"truncated": { "type": "boolean" },
-																		"state": {
-																			"type": "string",
-																			"enum": [
-																				"committed",
-																				"pending-steer",
-																				"pending-queue"
-																			]
-																		},
-																		"seq": {
-																			"type": "number",
-																			"description": "Native admission/edit position, or committed message position."
-																		},
-																		"time": { "type": "number" }
-																	},
-																	"required": [
-																		"messageId",
-																		"actor",
-																		"text",
-																		"truncated",
-																		"state",
-																		"seq",
-																		"time"
-																	],
-																	"additionalProperties": true,
-																	"description": "Most recent committed or still-pending human input; excludes withdrawn input."
-																},
-																"pendingUserInputs": {
-																	"type": "array",
-																	"items": {
-																		"type": "object",
-																		"properties": {
-																			"messageId": { "type": "string" },
-																			"actor": {
-																				"type": "string",
-																				"enum": [
-																					"user",
-																					"coordinator",
-																					"other"
-																				]
-																			},
-																			"text": { "type": "string" },
-																			"attachments": {
-																				"type": "array",
-																				"items": { "oneOf": [{
-																					"type": "object",
-																					"properties": {
-																						"type": {
-																							"type": "string",
-																							"const": "file"
-																						},
-																						"attachment": {
-																							"type": "object",
-																							"properties": {
-																								"attachmentId": {
-																									"type": "string",
-																									"description": "Opaque content-addressed storage identifier; never a filesystem path or bearer URL."
-																								},
-																								"name": {
-																									"type": "string",
-																									"description": "Sanitized display filename, also the stored object's leaf name."
-																								},
-																								"bytes": {
-																									"type": "number",
-																									"description": "Exact byte length."
-																								}
-																							},
-																							"required": [
-																								"attachmentId",
-																								"name",
-																								"bytes"
-																							],
-																							"additionalProperties": true
-																						},
-																						"path": {
-																							"type": "string",
-																							"description": "Native execution-world read path, when the attachment is locally accessible."
-																						}
-																					},
-																					"required": ["type", "attachment"],
-																					"additionalProperties": true
-																				}, {
-																					"type": "object",
-																					"properties": {
-																						"type": {
-																							"type": "string",
-																							"const": "image"
-																						},
-																						"attachment": {
-																							"type": "object",
-																							"properties": {
-																								"attachmentId": {
-																									"type": "string",
-																									"description": "Opaque storage identifier; never a filesystem path or bearer URL."
-																								},
-																								"mediaType": {
-																									"type": "string",
-																									"enum": [
-																										"image/png",
-																										"image/jpeg",
-																										"image/webp",
-																										"image/gif"
-																									],
-																									"description": "Media type verified from the stored bytes."
-																								},
-																								"bytes": {
-																									"type": "number",
-																									"description": "Exact encoded byte length."
-																								},
-																								"width": {
-																									"type": "number",
-																									"description": "Intrinsic encoded width in pixels."
-																								},
-																								"height": {
-																									"type": "number",
-																									"description": "Intrinsic encoded height in pixels."
-																								},
-																								"name": {
-																									"type": "string",
-																									"description": "Optional display name stripped of local path information."
-																								},
-																								"originalDimensions": {
-																									"type": "object",
-																									"properties": {
-																										"width": { "type": "number" },
-																										"height": { "type": "number" }
-																									},
-																									"required": ["width", "height"],
-																									"additionalProperties": true,
-																									"description": "Input dimensions after applying EXIF orientation and before normalization scaling. Present only when normalization reduced the image."
-																								}
-																							},
-																							"required": [
-																								"attachmentId",
-																								"mediaType",
-																								"bytes",
-																								"width",
-																								"height"
-																							],
-																							"additionalProperties": true
-																						},
-																						"path": {
-																							"type": "string",
-																							"description": "Native execution-world read path, when the attachment is locally accessible."
-																						}
-																					},
-																					"required": ["type", "attachment"],
-																					"additionalProperties": true
-																				}] }
-																			},
-																			"truncated": { "type": "boolean" },
-																			"state": {
-																				"type": "string",
-																				"enum": [
-																					"committed",
-																					"pending-steer",
-																					"pending-queue"
-																				]
-																			},
-																			"seq": {
-																				"type": "number",
-																				"description": "Native admission/edit position, or committed message position."
-																			},
-																			"time": { "type": "number" }
-																		},
-																		"required": [
-																			"messageId",
-																			"actor",
-																			"text",
-																			"truncated",
-																			"state",
-																			"seq",
-																			"time"
-																		],
-																		"additionalProperties": true
-																	}
-																},
-																"pendingUserInputCount": { "type": "number" }
-															},
-															"required": [
-																"observedThroughSeq",
-																"pendingUserInputs",
-																"pendingUserInputCount"
-															],
-															"additionalProperties": true
-														}],
-														"description": "Present on list/get; null means native activity could not be observed."
-													}
-												},
-												"required": [
-													"workerId",
-													"name",
-													"lifecycle",
-													"status",
-													"availability",
-													"queueLength",
-													"pendingSteerCount",
-													"phase",
-													"updatedAt"
-												],
-												"additionalProperties": true
-											}
-										},
-										"turnMemberships": {
-											"type": "array",
-											"items": {
-												"type": "object",
-												"properties": {
-													"projectId": { "type": "string" },
-													"coordinatorSessionId": { "type": "string" },
-													"coordinatorTurn": { "type": "number" },
-													"segmentStartSeq": {
-														"type": "number",
-														"description": "Native human user/message (or turn/start fallback) seq; never a business turn."
-													},
-													"participationSeq": {
-														"type": "number",
-														"description": "Native coordinator evidence at the first accepted assignment/result."
-													},
-													"participationKind": {
-														"type": "string",
-														"enum": [
-															"spawn",
-															"send",
-															"result"
-														]
-													},
-													"completionIds": {
-														"type": "array",
-														"items": { "type": "string" }
-													},
-													"workerId": { "type": "string" },
-													"firstOperationId": { "type": "string" },
-													"firstCallId": { "type": "string" },
-													"order": { "type": "number" }
-												},
-												"required": [
-													"projectId",
-													"coordinatorSessionId",
-													"coordinatorTurn",
-													"workerId",
-													"firstOperationId",
-													"firstCallId",
-													"order"
-												],
-												"additionalProperties": true
-											}
-										},
-										"closedTurnOutcomes": {
-											"type": "array",
-											"items": {
-												"type": "object",
-												"properties": {
-													"coordinatorSessionId": { "type": "string" },
-													"coordinatorTurn": { "type": "number" },
-													"segmentStartSeq": { "type": "number" },
-													"workerId": { "type": "string" },
-													"status": {
-														"type": "string",
-														"enum": [
-															"deleted",
-															"failed",
-															"stopped",
-															"completed",
-															"continued"
-														]
-													},
-													"completionIds": {
-														"type": "array",
-														"items": { "type": "string" }
-													},
-													"lastResultMessageId": { "type": "string" },
-													"lastResultSeq": { "type": "number" },
-													"summary": { "type": "string" }
-												},
-												"required": [
-													"coordinatorSessionId",
-													"coordinatorTurn",
-													"workerId",
-													"status",
-													"completionIds"
-												],
-												"additionalProperties": true
-											}
-										},
-										"coordinatorTurn": { "oneOf": [{
-											"type": "null",
-											"const": null
-										}, {
-											"type": "object",
-											"properties": {
-												"sessionId": { "type": "string" },
-												"turn": { "type": "number" },
-												"phase": {
-													"type": "string",
-													"enum": [
-														"working",
-														"failed",
-														"waiting-workers",
-														"reviewing-results",
-														"closing",
-														"closed",
-														"interrupted"
-													]
-												},
-												"workerIds": {
-													"type": "array",
-													"items": { "type": "string" }
-												},
-												"unresolvedOperationIds": {
-													"type": "array",
-													"items": { "type": "string" }
-												},
-												"pendingAssignmentIds": {
-													"type": "array",
-													"items": { "type": "string" }
-												},
-												"runningWorkerIds": {
-													"type": "array",
-													"items": { "type": "string" }
-												},
-												"queuedWorkerIds": {
-													"type": "array",
-													"items": { "type": "string" }
-												},
-												"undeliveredCompletionIds": {
-													"type": "array",
-													"items": { "type": "string" }
-												},
-												"unconsumedCompletionIds": {
-													"type": "array",
-													"items": { "type": "string" }
-												},
-												"pendingSteerCount": { "type": "number" },
-												"revision": { "type": "number" }
-											},
-											"required": [
-												"sessionId",
-												"turn",
-												"phase",
-												"workerIds",
-												"unresolvedOperationIds",
-												"pendingAssignmentIds",
-												"runningWorkerIds",
-												"queuedWorkerIds",
-												"undeliveredCompletionIds",
-												"unconsumedCompletionIds",
-												"pendingSteerCount",
-												"revision"
-											],
-											"additionalProperties": true
-										}] },
-										"verification": {
-											"type": "object",
-											"properties": {
-												"turn": { "type": "number" },
-												"phase": {
-													"type": "string",
-													"enum": [
-														"building-rubric",
-														"verifying",
-														"passed",
-														"rework",
-														"halted"
-													]
-												},
-												"issuesCount": { "type": "number" },
-												"issues": {
-													"type": "array",
-													"items": { "type": "string" }
-												},
-												"rubric": { "type": "string" },
-												"updatedAt": { "type": "number" }
-											},
-											"required": [
-												"turn",
-												"phase",
-												"updatedAt"
-											],
-											"additionalProperties": true
-										},
-										"streamEpoch": { "type": "string" },
-										"revision": { "type": "number" }
-									},
-									"required": [
-										"project",
-										"workers",
-										"turnMemberships",
-										"closedTurnOutcomes",
-										"coordinatorTurn",
-										"streamEpoch",
-										"revision"
-									],
-									"additionalProperties": true
-								}
-							},
-							"required": ["type", "value"],
-							"additionalProperties": true
-						}
+						jsonSchemaError: "typert tool schema: selected union branches overlap or have no required discriminator"
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1021,
+						"line": 972,
 						"column": 10
 					}
 				},
@@ -3935,7 +2290,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1048,
+						"line": 999,
 						"column": 10
 					}
 				},
@@ -4180,7 +2535,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1086,
+						"line": 1037,
 						"column": 9
 					}
 				},
@@ -4207,72 +2562,11 @@ window.__ModuleLoader__.load({
 						mode: "strict",
 						typeSymbol: "dsh-plugin-project-mode/shared#SessionModeView",
 						create: dsh_plugin_project_mode_projectMode_mode_result$schema,
-						jsonSchema: {
-							"type": "object",
-							"properties": {
-								"sessionId": { "type": "string" },
-								"role": {
-									"type": "string",
-									"enum": [
-										"coordinator",
-										"ordinary",
-										"worker"
-									]
-								},
-								"enabled": { "type": "boolean" },
-								"modeLocked": {
-									"type": "boolean",
-									"enum": [false, true]
-								},
-								"projectId": { "type": "string" },
-								"coordinatorSessionId": { "type": "string" },
-								"paths": {
-									"type": "object",
-									"properties": {
-										"root": { "type": "string" },
-										"context": { "type": "string" },
-										"notes": { "type": "string" },
-										"archived": { "type": "string" },
-										"index": {
-											"type": "string",
-											"description": "New index; older records are resolved without rewriting their documents."
-										}
-									},
-									"required": [
-										"root",
-										"context",
-										"notes",
-										"archived"
-									],
-									"additionalProperties": true
-								},
-								"revision": { "type": "number" },
-								"canToggle": { "type": "boolean" },
-								"toggleBlockedReason": {
-									"type": "string",
-									"enum": [
-										"session-mode-locked",
-										"agent-running",
-										"workers-active",
-										"results-pending",
-										"worker-session",
-										"runtime-unavailable"
-									]
-								}
-							},
-							"required": [
-								"sessionId",
-								"role",
-								"enabled",
-								"revision",
-								"canToggle"
-							],
-							"additionalProperties": true
-						}
+						jsonSchemaError: "typert tool schema: selected union branches overlap or have no required discriminator"
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1140,
+						"line": 1091,
 						"column": 3
 					}
 				},
@@ -4349,72 +2643,11 @@ window.__ModuleLoader__.load({
 						mode: "strict",
 						typeSymbol: "dsh-plugin-project-mode/shared#SessionModeView",
 						create: dsh_plugin_project_mode_projectMode_setEnabled_result$schema,
-						jsonSchema: {
-							"type": "object",
-							"properties": {
-								"sessionId": { "type": "string" },
-								"role": {
-									"type": "string",
-									"enum": [
-										"coordinator",
-										"ordinary",
-										"worker"
-									]
-								},
-								"enabled": { "type": "boolean" },
-								"modeLocked": {
-									"type": "boolean",
-									"enum": [false, true]
-								},
-								"projectId": { "type": "string" },
-								"coordinatorSessionId": { "type": "string" },
-								"paths": {
-									"type": "object",
-									"properties": {
-										"root": { "type": "string" },
-										"context": { "type": "string" },
-										"notes": { "type": "string" },
-										"archived": { "type": "string" },
-										"index": {
-											"type": "string",
-											"description": "New index; older records are resolved without rewriting their documents."
-										}
-									},
-									"required": [
-										"root",
-										"context",
-										"notes",
-										"archived"
-									],
-									"additionalProperties": true
-								},
-								"revision": { "type": "number" },
-								"canToggle": { "type": "boolean" },
-								"toggleBlockedReason": {
-									"type": "string",
-									"enum": [
-										"session-mode-locked",
-										"agent-running",
-										"workers-active",
-										"results-pending",
-										"worker-session",
-										"runtime-unavailable"
-									]
-								}
-							},
-							"required": [
-								"sessionId",
-								"role",
-								"enabled",
-								"revision",
-								"canToggle"
-							],
-							"additionalProperties": true
-						}
+						jsonSchemaError: "typert tool schema: selected union branches overlap or have no required discriminator"
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1145,
+						"line": 1096,
 						"column": 9
 					}
 				},
@@ -4441,820 +2674,11 @@ window.__ModuleLoader__.load({
 						mode: "strict",
 						typeSymbol: "dsh-plugin-project-mode#projectMode/snapshot:result",
 						create: dsh_plugin_project_mode_projectMode_snapshot_result$schema,
-						jsonSchema: { "oneOf": [{
-							"type": "null",
-							"const": null
-						}, {
-							"type": "object",
-							"properties": {
-								"project": {
-									"type": "object",
-									"properties": {
-										"version": {
-											"type": "number",
-											"const": 1
-										},
-										"id": { "type": "string" },
-										"coordinatorSessionId": { "type": "string" },
-										"workspaceId": { "type": "string" },
-										"workspacePath": { "type": "string" },
-										"paths": {
-											"type": "object",
-											"properties": {
-												"root": { "type": "string" },
-												"context": { "type": "string" },
-												"notes": { "type": "string" },
-												"archived": { "type": "string" },
-												"index": {
-													"type": "string",
-													"description": "New index; older records are resolved without rewriting their documents."
-												}
-											},
-											"required": [
-												"root",
-												"context",
-												"notes",
-												"archived"
-											],
-											"additionalProperties": true
-										},
-										"mode": {
-											"type": "string",
-											"enum": ["enabled", "disabled"]
-										},
-										"modeLocked": {
-											"type": "boolean",
-											"enum": [false, true],
-											"description": "Project identity becomes permanent when this Session starts a turn."
-										},
-										"revision": { "type": "number" },
-										"createdAt": { "type": "number" },
-										"updatedAt": { "type": "number" }
-									},
-									"required": [
-										"version",
-										"id",
-										"coordinatorSessionId",
-										"workspacePath",
-										"paths",
-										"mode",
-										"revision",
-										"createdAt",
-										"updatedAt"
-									],
-									"additionalProperties": true
-								},
-								"workers": {
-									"type": "array",
-									"items": {
-										"type": "object",
-										"properties": {
-											"workerId": { "type": "string" },
-											"parentSessionId": {
-												"type": "string",
-												"description": "Actual native direct parent; older direct-child snapshots omit this field."
-											},
-											"name": { "type": "string" },
-											"role": { "type": "string" },
-											"workspaceMode": {
-												"type": "string",
-												"enum": ["shared", "isolated"]
-											},
-											"workspaceBranch": { "type": "string" },
-											"effort": {
-												"type": "string",
-												"enum": [
-													"low",
-													"medium",
-													"high"
-												]
-											},
-											"model": { "type": "string" },
-											"startedAt": { "type": "number" },
-											"lifecycle": {
-												"type": "string",
-												"enum": [
-													"provisioning",
-													"active",
-													"deleting",
-													"deleted",
-													"provision-failed"
-												]
-											},
-											"status": { "oneOf": [{
-												"type": "null",
-												"const": null
-											}, {
-												"type": "string",
-												"enum": ["busy", "idle"]
-											}] },
-											"availability": {
-												"type": "string",
-												"enum": [
-													"live",
-													"cold",
-													"unavailable"
-												]
-											},
-											"queueLength": { "oneOf": [{
-												"type": "null",
-												"const": null
-											}, { "type": "number" }] },
-											"pendingSteerCount": { "oneOf": [{
-												"type": "null",
-												"const": null
-											}, { "type": "number" }] },
-											"phase": {
-												"type": "string",
-												"enum": [
-													"idle",
-													"starting",
-													"working",
-													"waiting-user",
-													"stopping",
-													"failed",
-													"stopped",
-													"disconnected"
-												]
-											},
-											"progressText": { "type": "string" },
-											"updatedAt": { "type": "number" },
-											"activity": {
-												"oneOf": [{
-													"type": "null",
-													"const": null
-												}, {
-													"type": "object",
-													"properties": {
-														"observedThroughSeq": { "type": "number" },
-														"latestInput": {
-															"type": "object",
-															"properties": {
-																"messageId": { "type": "string" },
-																"actor": {
-																	"type": "string",
-																	"enum": [
-																		"user",
-																		"coordinator",
-																		"other"
-																	]
-																},
-																"text": { "type": "string" },
-																"attachments": {
-																	"type": "array",
-																	"items": { "oneOf": [{
-																		"type": "object",
-																		"properties": {
-																			"type": {
-																				"type": "string",
-																				"const": "file"
-																			},
-																			"attachment": {
-																				"type": "object",
-																				"properties": {
-																					"attachmentId": {
-																						"type": "string",
-																						"description": "Opaque content-addressed storage identifier; never a filesystem path or bearer URL."
-																					},
-																					"name": {
-																						"type": "string",
-																						"description": "Sanitized display filename, also the stored object's leaf name."
-																					},
-																					"bytes": {
-																						"type": "number",
-																						"description": "Exact byte length."
-																					}
-																				},
-																				"required": [
-																					"attachmentId",
-																					"name",
-																					"bytes"
-																				],
-																				"additionalProperties": true
-																			},
-																			"path": {
-																				"type": "string",
-																				"description": "Native execution-world read path, when the attachment is locally accessible."
-																			}
-																		},
-																		"required": ["type", "attachment"],
-																		"additionalProperties": true
-																	}, {
-																		"type": "object",
-																		"properties": {
-																			"type": {
-																				"type": "string",
-																				"const": "image"
-																			},
-																			"attachment": {
-																				"type": "object",
-																				"properties": {
-																					"attachmentId": {
-																						"type": "string",
-																						"description": "Opaque storage identifier; never a filesystem path or bearer URL."
-																					},
-																					"mediaType": {
-																						"type": "string",
-																						"enum": [
-																							"image/png",
-																							"image/jpeg",
-																							"image/webp",
-																							"image/gif"
-																						],
-																						"description": "Media type verified from the stored bytes."
-																					},
-																					"bytes": {
-																						"type": "number",
-																						"description": "Exact encoded byte length."
-																					},
-																					"width": {
-																						"type": "number",
-																						"description": "Intrinsic encoded width in pixels."
-																					},
-																					"height": {
-																						"type": "number",
-																						"description": "Intrinsic encoded height in pixels."
-																					},
-																					"name": {
-																						"type": "string",
-																						"description": "Optional display name stripped of local path information."
-																					},
-																					"originalDimensions": {
-																						"type": "object",
-																						"properties": {
-																							"width": { "type": "number" },
-																							"height": { "type": "number" }
-																						},
-																						"required": ["width", "height"],
-																						"additionalProperties": true,
-																						"description": "Input dimensions after applying EXIF orientation and before normalization scaling. Present only when normalization reduced the image."
-																					}
-																				},
-																				"required": [
-																					"attachmentId",
-																					"mediaType",
-																					"bytes",
-																					"width",
-																					"height"
-																				],
-																				"additionalProperties": true
-																			},
-																			"path": {
-																				"type": "string",
-																				"description": "Native execution-world read path, when the attachment is locally accessible."
-																			}
-																		},
-																		"required": ["type", "attachment"],
-																		"additionalProperties": true
-																	}] }
-																},
-																"truncated": { "type": "boolean" },
-																"state": {
-																	"type": "string",
-																	"enum": [
-																		"committed",
-																		"pending-steer",
-																		"pending-queue"
-																	]
-																},
-																"seq": {
-																	"type": "number",
-																	"description": "Native admission/edit position, or committed message position."
-																},
-																"time": { "type": "number" }
-															},
-															"required": [
-																"messageId",
-																"actor",
-																"text",
-																"truncated",
-																"state",
-																"seq",
-																"time"
-															],
-															"additionalProperties": true,
-															"description": "Latest committed task/dialogue input, not a guessed task summary."
-														},
-														"lastUserInput": {
-															"type": "object",
-															"properties": {
-																"messageId": { "type": "string" },
-																"actor": {
-																	"type": "string",
-																	"enum": [
-																		"user",
-																		"coordinator",
-																		"other"
-																	]
-																},
-																"text": { "type": "string" },
-																"attachments": {
-																	"type": "array",
-																	"items": { "oneOf": [{
-																		"type": "object",
-																		"properties": {
-																			"type": {
-																				"type": "string",
-																				"const": "file"
-																			},
-																			"attachment": {
-																				"type": "object",
-																				"properties": {
-																					"attachmentId": {
-																						"type": "string",
-																						"description": "Opaque content-addressed storage identifier; never a filesystem path or bearer URL."
-																					},
-																					"name": {
-																						"type": "string",
-																						"description": "Sanitized display filename, also the stored object's leaf name."
-																					},
-																					"bytes": {
-																						"type": "number",
-																						"description": "Exact byte length."
-																					}
-																				},
-																				"required": [
-																					"attachmentId",
-																					"name",
-																					"bytes"
-																				],
-																				"additionalProperties": true
-																			},
-																			"path": {
-																				"type": "string",
-																				"description": "Native execution-world read path, when the attachment is locally accessible."
-																			}
-																		},
-																		"required": ["type", "attachment"],
-																		"additionalProperties": true
-																	}, {
-																		"type": "object",
-																		"properties": {
-																			"type": {
-																				"type": "string",
-																				"const": "image"
-																			},
-																			"attachment": {
-																				"type": "object",
-																				"properties": {
-																					"attachmentId": {
-																						"type": "string",
-																						"description": "Opaque storage identifier; never a filesystem path or bearer URL."
-																					},
-																					"mediaType": {
-																						"type": "string",
-																						"enum": [
-																							"image/png",
-																							"image/jpeg",
-																							"image/webp",
-																							"image/gif"
-																						],
-																						"description": "Media type verified from the stored bytes."
-																					},
-																					"bytes": {
-																						"type": "number",
-																						"description": "Exact encoded byte length."
-																					},
-																					"width": {
-																						"type": "number",
-																						"description": "Intrinsic encoded width in pixels."
-																					},
-																					"height": {
-																						"type": "number",
-																						"description": "Intrinsic encoded height in pixels."
-																					},
-																					"name": {
-																						"type": "string",
-																						"description": "Optional display name stripped of local path information."
-																					},
-																					"originalDimensions": {
-																						"type": "object",
-																						"properties": {
-																							"width": { "type": "number" },
-																							"height": { "type": "number" }
-																						},
-																						"required": ["width", "height"],
-																						"additionalProperties": true,
-																						"description": "Input dimensions after applying EXIF orientation and before normalization scaling. Present only when normalization reduced the image."
-																					}
-																				},
-																				"required": [
-																					"attachmentId",
-																					"mediaType",
-																					"bytes",
-																					"width",
-																					"height"
-																				],
-																				"additionalProperties": true
-																			},
-																			"path": {
-																				"type": "string",
-																				"description": "Native execution-world read path, when the attachment is locally accessible."
-																			}
-																		},
-																		"required": ["type", "attachment"],
-																		"additionalProperties": true
-																	}] }
-																},
-																"truncated": { "type": "boolean" },
-																"state": {
-																	"type": "string",
-																	"enum": [
-																		"committed",
-																		"pending-steer",
-																		"pending-queue"
-																	]
-																},
-																"seq": {
-																	"type": "number",
-																	"description": "Native admission/edit position, or committed message position."
-																},
-																"time": { "type": "number" }
-															},
-															"required": [
-																"messageId",
-																"actor",
-																"text",
-																"truncated",
-																"state",
-																"seq",
-																"time"
-															],
-															"additionalProperties": true,
-															"description": "Most recent committed or still-pending human input; excludes withdrawn input."
-														},
-														"pendingUserInputs": {
-															"type": "array",
-															"items": {
-																"type": "object",
-																"properties": {
-																	"messageId": { "type": "string" },
-																	"actor": {
-																		"type": "string",
-																		"enum": [
-																			"user",
-																			"coordinator",
-																			"other"
-																		]
-																	},
-																	"text": { "type": "string" },
-																	"attachments": {
-																		"type": "array",
-																		"items": { "oneOf": [{
-																			"type": "object",
-																			"properties": {
-																				"type": {
-																					"type": "string",
-																					"const": "file"
-																				},
-																				"attachment": {
-																					"type": "object",
-																					"properties": {
-																						"attachmentId": {
-																							"type": "string",
-																							"description": "Opaque content-addressed storage identifier; never a filesystem path or bearer URL."
-																						},
-																						"name": {
-																							"type": "string",
-																							"description": "Sanitized display filename, also the stored object's leaf name."
-																						},
-																						"bytes": {
-																							"type": "number",
-																							"description": "Exact byte length."
-																						}
-																					},
-																					"required": [
-																						"attachmentId",
-																						"name",
-																						"bytes"
-																					],
-																					"additionalProperties": true
-																				},
-																				"path": {
-																					"type": "string",
-																					"description": "Native execution-world read path, when the attachment is locally accessible."
-																				}
-																			},
-																			"required": ["type", "attachment"],
-																			"additionalProperties": true
-																		}, {
-																			"type": "object",
-																			"properties": {
-																				"type": {
-																					"type": "string",
-																					"const": "image"
-																				},
-																				"attachment": {
-																					"type": "object",
-																					"properties": {
-																						"attachmentId": {
-																							"type": "string",
-																							"description": "Opaque storage identifier; never a filesystem path or bearer URL."
-																						},
-																						"mediaType": {
-																							"type": "string",
-																							"enum": [
-																								"image/png",
-																								"image/jpeg",
-																								"image/webp",
-																								"image/gif"
-																							],
-																							"description": "Media type verified from the stored bytes."
-																						},
-																						"bytes": {
-																							"type": "number",
-																							"description": "Exact encoded byte length."
-																						},
-																						"width": {
-																							"type": "number",
-																							"description": "Intrinsic encoded width in pixels."
-																						},
-																						"height": {
-																							"type": "number",
-																							"description": "Intrinsic encoded height in pixels."
-																						},
-																						"name": {
-																							"type": "string",
-																							"description": "Optional display name stripped of local path information."
-																						},
-																						"originalDimensions": {
-																							"type": "object",
-																							"properties": {
-																								"width": { "type": "number" },
-																								"height": { "type": "number" }
-																							},
-																							"required": ["width", "height"],
-																							"additionalProperties": true,
-																							"description": "Input dimensions after applying EXIF orientation and before normalization scaling. Present only when normalization reduced the image."
-																						}
-																					},
-																					"required": [
-																						"attachmentId",
-																						"mediaType",
-																						"bytes",
-																						"width",
-																						"height"
-																					],
-																					"additionalProperties": true
-																				},
-																				"path": {
-																					"type": "string",
-																					"description": "Native execution-world read path, when the attachment is locally accessible."
-																				}
-																			},
-																			"required": ["type", "attachment"],
-																			"additionalProperties": true
-																		}] }
-																	},
-																	"truncated": { "type": "boolean" },
-																	"state": {
-																		"type": "string",
-																		"enum": [
-																			"committed",
-																			"pending-steer",
-																			"pending-queue"
-																		]
-																	},
-																	"seq": {
-																		"type": "number",
-																		"description": "Native admission/edit position, or committed message position."
-																	},
-																	"time": { "type": "number" }
-																},
-																"required": [
-																	"messageId",
-																	"actor",
-																	"text",
-																	"truncated",
-																	"state",
-																	"seq",
-																	"time"
-																],
-																"additionalProperties": true
-															}
-														},
-														"pendingUserInputCount": { "type": "number" }
-													},
-													"required": [
-														"observedThroughSeq",
-														"pendingUserInputs",
-														"pendingUserInputCount"
-													],
-													"additionalProperties": true
-												}],
-												"description": "Present on list/get; null means native activity could not be observed."
-											}
-										},
-										"required": [
-											"workerId",
-											"name",
-											"lifecycle",
-											"status",
-											"availability",
-											"queueLength",
-											"pendingSteerCount",
-											"phase",
-											"updatedAt"
-										],
-										"additionalProperties": true
-									}
-								},
-								"turnMemberships": {
-									"type": "array",
-									"items": {
-										"type": "object",
-										"properties": {
-											"projectId": { "type": "string" },
-											"coordinatorSessionId": { "type": "string" },
-											"coordinatorTurn": { "type": "number" },
-											"segmentStartSeq": {
-												"type": "number",
-												"description": "Native human user/message (or turn/start fallback) seq; never a business turn."
-											},
-											"participationSeq": {
-												"type": "number",
-												"description": "Native coordinator evidence at the first accepted assignment/result."
-											},
-											"participationKind": {
-												"type": "string",
-												"enum": [
-													"spawn",
-													"send",
-													"result"
-												]
-											},
-											"completionIds": {
-												"type": "array",
-												"items": { "type": "string" }
-											},
-											"workerId": { "type": "string" },
-											"firstOperationId": { "type": "string" },
-											"firstCallId": { "type": "string" },
-											"order": { "type": "number" }
-										},
-										"required": [
-											"projectId",
-											"coordinatorSessionId",
-											"coordinatorTurn",
-											"workerId",
-											"firstOperationId",
-											"firstCallId",
-											"order"
-										],
-										"additionalProperties": true
-									}
-								},
-								"closedTurnOutcomes": {
-									"type": "array",
-									"items": {
-										"type": "object",
-										"properties": {
-											"coordinatorSessionId": { "type": "string" },
-											"coordinatorTurn": { "type": "number" },
-											"segmentStartSeq": { "type": "number" },
-											"workerId": { "type": "string" },
-											"status": {
-												"type": "string",
-												"enum": [
-													"deleted",
-													"failed",
-													"stopped",
-													"completed",
-													"continued"
-												]
-											},
-											"completionIds": {
-												"type": "array",
-												"items": { "type": "string" }
-											},
-											"lastResultMessageId": { "type": "string" },
-											"lastResultSeq": { "type": "number" },
-											"summary": { "type": "string" }
-										},
-										"required": [
-											"coordinatorSessionId",
-											"coordinatorTurn",
-											"workerId",
-											"status",
-											"completionIds"
-										],
-										"additionalProperties": true
-									}
-								},
-								"coordinatorTurn": { "oneOf": [{
-									"type": "null",
-									"const": null
-								}, {
-									"type": "object",
-									"properties": {
-										"sessionId": { "type": "string" },
-										"turn": { "type": "number" },
-										"phase": {
-											"type": "string",
-											"enum": [
-												"working",
-												"failed",
-												"waiting-workers",
-												"reviewing-results",
-												"closing",
-												"closed",
-												"interrupted"
-											]
-										},
-										"workerIds": {
-											"type": "array",
-											"items": { "type": "string" }
-										},
-										"unresolvedOperationIds": {
-											"type": "array",
-											"items": { "type": "string" }
-										},
-										"pendingAssignmentIds": {
-											"type": "array",
-											"items": { "type": "string" }
-										},
-										"runningWorkerIds": {
-											"type": "array",
-											"items": { "type": "string" }
-										},
-										"queuedWorkerIds": {
-											"type": "array",
-											"items": { "type": "string" }
-										},
-										"undeliveredCompletionIds": {
-											"type": "array",
-											"items": { "type": "string" }
-										},
-										"unconsumedCompletionIds": {
-											"type": "array",
-											"items": { "type": "string" }
-										},
-										"pendingSteerCount": { "type": "number" },
-										"revision": { "type": "number" }
-									},
-									"required": [
-										"sessionId",
-										"turn",
-										"phase",
-										"workerIds",
-										"unresolvedOperationIds",
-										"pendingAssignmentIds",
-										"runningWorkerIds",
-										"queuedWorkerIds",
-										"undeliveredCompletionIds",
-										"unconsumedCompletionIds",
-										"pendingSteerCount",
-										"revision"
-									],
-									"additionalProperties": true
-								}] },
-								"verification": {
-									"type": "object",
-									"properties": {
-										"turn": { "type": "number" },
-										"phase": {
-											"type": "string",
-											"enum": [
-												"building-rubric",
-												"verifying",
-												"passed",
-												"rework",
-												"halted"
-											]
-										},
-										"issuesCount": { "type": "number" },
-										"issues": {
-											"type": "array",
-											"items": { "type": "string" }
-										},
-										"rubric": { "type": "string" },
-										"updatedAt": { "type": "number" }
-									},
-									"required": [
-										"turn",
-										"phase",
-										"updatedAt"
-									],
-									"additionalProperties": true
-								},
-								"streamEpoch": { "type": "string" },
-								"revision": { "type": "number" }
-							},
-							"required": [
-								"project",
-								"workers",
-								"turnMemberships",
-								"closedTurnOutcomes",
-								"coordinatorTurn",
-								"streamEpoch",
-								"revision"
-							],
-							"additionalProperties": true
-						}] }
+						jsonSchemaError: "typert tool schema: selected union branches overlap or have no required discriminator"
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 995,
+						"line": 947,
 						"column": 9
 					}
 				},
@@ -5681,7 +3105,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1109,
+						"line": 1060,
 						"column": 10
 					}
 				}
@@ -6055,141 +3479,43 @@ window.__ModuleLoader__.load({
 		const orchestrationPacks = {
 			"fan-out": {
 				title: "并行攻坚",
-				description: "独立拆分、并行推进，严格集成并独立验收。",
+				description: "把独立任务同时交给不同助手，合并成一份结果。",
 				prompt: `# MoA+ 协作方案：并行攻坚
 
-将任务拆成相互独立的部分并行完成，再集成并验收整体结果。通过 moa_dispatch 的 task 字段，只向每名执行者传递其职责、约束、证据或共享文件引用、预期产物及汇报要求。根据实际需要的工具选择现有原生角色预设。
-
-## 初步探查
-探明任务边界和重要未知项。对于非简单任务，先通过 moa_dispatch 创建独立的 Investigator 检查真实文件和状态，再决定如何拆分。Investigator 可读文件、联网与执行诊断命令（不修改业务文件）；需要写文件或构建测试时选择 Executor。确认修改其中一部分不会使另一部分失效，不要强行把紧密耦合的工作拆成独立部分。
-
-## 并行分工
-选择一个清晰的拆分维度，例如文件或模块、信息来源、候选方案或风险类别。各部分必须互不重叠，并共同覆盖完整任务；明确检查各部分之间是否存在遗漏。每名执行者负责自己的部分，不与其他执行者相互协调，也不共享各部分内的可变状态。独立修改使用隔离工作区，传递接收方实际能够访问的产物位置。
-
-使用 moa_dispatch 的 tasks 数组和现有原生容量，并行启动已具备条件的执行者；每次 moa_dispatch 调用最多接受 20 项。等待时使用 moa_observe，并设置 wait="all" 或 wait="selected"、ids 和 timeout_ms。新消息可以中断等待。执行者一轮工作真正结束后，会自动把完整的最后一条 AI 消息交给 reportTo。收到所有部分后再进行最终集成。
-
-## 严格汇总
-逐一对照分配的范围检查每份返回结果，检查重叠、冲突、覆盖缺口，以及组装后整体的一致性。集成实际产物和证据，不能只依赖“已经完成”的声明。
-
-## 独立盲验与改进
-对于主观判断，或没有测试、构建、结构校验、对账等客观验收关卡的部分，通过全新的 moa_dispatch 创建独立验收者（role 选 Critic）。只给验收者集成后的产物和待核查的主张，不提供你的推理或预期答案。根据实际风险选择检查方式：覆盖缺口、整体一致性或盲比可能需要不同的检查。
-
-若验收发现失败，通过 moa_message(mode="notify") 把具体问题发给原执行者，让它利用保留的上下文改进同一部分。重新集成并验收受影响的结果，直到满足标准。对尚未解决的失败如实汇报，不能把部分覆盖当作成功。`
+把可以独立完成的工作一次分派给不同助手并行处理。相互依赖的改动由同一人负责，每个文件只安排一人修改。
+汇总各自的结果和证据，检查衔接处。发现缺口时请原负责人补齐，最后交付一份完整结果。`
 			},
 			"panel-team": {
 				title: "多方会审",
-				description: "从独立视角审视证据，明确共识、分歧与取舍。",
+				description: "从不同角度评估同一个选择，说明取舍。",
 				prompt: `# MoA+ 协作方案：多方会审
 
-针对存在争议、风险较高且没有唯一明显答案的决策，组建会审团队。你负责组建团队并与会审主持人对接，不担任评议者，也不以自己的判断替代团队评议。产出应是有理由和证据支撑的决策依据，而非若干产物分片。
-
-## 探查并组建团队
-明确争议问题、主要风险视角，以及足够支持判断的最小证据集。对于重要未知项，安排独立的 Investigator 探查。确定 3–5 个互补的评议视角，覆盖决策的主要风险。
-
-先用 moa_dispatch 创建会审主持人，取得其真实 Agent ID。然后批量创建评议者，把每人的 reportTo 设为这个已存在的主持人 ID。主持人和评议者是写在 name 和 task 中的职责，不是新的角色预设；根据每项职责需要的工具选择现有原生角色。创建完成后，把评议者的真实 ID 和各自视角交给主持人。给每名评议者相同的问题和最小证据集，以及其独立视角、主持人 ID 和沟通边界。不要把整份协作模板转发给每位成员。
-
-你仍是这些成员的原生创建者。moa_observe 和 moa_stop 管理你的直接子成员；改变 reportTo 不会让主持人获得管理同级评议者的权限。主持人通过 moa_message 协调，不再创建其他成员。等待子成员时使用 moa_observe(wait="all" 或 wait="selected", timeout_ms=...)，新输入可以中断等待。
-
-## 独立评议
-每名评议者从自己的视角审视整个决策，不能一人只评一个候选方案。保持以主持人为中心的沟通结构，评议者之间不得相互沟通。在独立评议完成前，不向其透露你的偏好答案或其他评议者的结论。
-
-每份评议必须包含：判断或排序、关键证据，以及反驳自身判断的最有力论点。完整的最后一条 AI 消息会自动汇报给主持人。
-
-## 主持人：区分误解与真实取舍
-取得成员名单和全部必需评议后再综合。当分歧源于信息缺失或信息不对称时，通过 moa_message 向相关评议者提供争议点及双方的事实证据，不暗示偏好答案；复用这些评议者重新评议。当分歧属于真实的价值冲突时，明确保留，不能将其压平成折中意见。
-
-当每项分歧都已被识别为得到澄清的误解，或需要保留的真实取舍，而且再评议也不会改变这一分类时，结束会审。主持人只负责主持和综合，不能替用户选择价值立场。
-
-主持人的最终结果应包含有条件的建议，即不同偏好适合哪个选项，以及共识、保留的分歧和各方最有力的论点、重要风险或未解决的矛盾。完整最终消息会自动回传给你。交付这份决策依据时保留其不确定性。`
+先指定一名助手主持会审，再把同一问题和证据交给不同视角的评议者，以主持人的会话 ID 作为 reportTo。
+请每位评议者独立给出判断、依据和最强反例。主持人汇总共识与分歧，区分可以查证的事实和需要权衡的偏好。最后说明各选项适合什么情况。`
 			},
 			"blackboard-team": {
 				title: "协同探索",
-				description: "专家自主探索，通过共享事实板汇集证据与线索。",
+				description: "沿不同线索探索，彼此分享能改变方向的发现。",
 				prompt: `# MoA+ 协作方案：协同探索
 
-为过于复杂、无法事先规划清楚的问题组建团队：3–6 名自主探索的专家围绕共享事实板开展工作，由一名记录员把发现汇总为持续更新的事实全景。你负责搭建团队：确立任务和协作契约后，不再分派探索路线或转发探索消息。
-
-## 建立共享事实板
-研究任务的各个角度，明确一条探索路线的含义、什么证据算经过验证，以及如何识别进展或路线停滞。选择所有成员在实际权限下均可访问的独立共享任务目录，放在私有隔离 worktree 之外；必要时使用共享工作区。把解析后的事实板路径传给每位成员。
-
-划分三个单一写入者区域：
-- charter.md：由你一次性写入，所有成员读取。包括目标、协作契约、内容结构、验证标准和停滞标准，以及初始候选方向清单，让尚未尝试的工作从一开始就清晰可见。
-- findings/<peer>/：仅由对应专家写入，记录员和其他专家读取。
-- board.md：仅由记录员写入，所有成员读取。
-
-先用 moa_dispatch 创建记录员，取得其真实 Agent ID。然后批量创建 3–6 名专家，提供各自的初始探索角度、事实板路径，并把 reportTo 设为已存在的记录员 ID。记录员和专家是写在 name/task 中的逻辑职责；选择支持实际工作的现有角色，需要写文件或运行命令时使用 Executor。把真实专家名单交给记录员，通过 moa_dispatch 的 task 字段向每人传递其专属契约。
-
-## 专家：深入、探索与转向
-初始角度用于形成起步覆盖。选择下一方向前，读取 board.md 和其他专家的发现，复用已验证的结果。深入有希望的工作，包括同伴尚未完成的线索，并探索未尝试的方向；原路线停滞时及时转向。
-
-只通过共享文件协调，不得向其他专家发送消息。开展成本较高的工作前，检查同伴尚未关闭的 CLAIM，并在自己的发现目录下写入 CLAIM；完成或放弃时将其关闭。这是一项公开协调约定，不是原子锁。
-
-只在自己的 findings/<peer>/ 下写入。依据契约中的证据标准，将发现标为已验证或初步发现。每次写入后，用 moa_message(mode="notify") 向记录员说明变更路径和更新内容，让其把证据汇入事实板。一轮工作结束后，最终 AI 消息会自动发送给 reportTo。
-
-## 记录员：汇总事实，不指挥探索
-只维护 board.md。收到专家通知后，读取发现并汇总当前全景：已验证的结果、已验证的死路、停滞路线、有希望但尚未深入的线索、未尝试方向，以及尚未关闭的 CLAIM。始终区分初步证据与已验证证据。
-
-记录员在收到真实更新通知后整理事实板，探索路线由专家自主选择。
-
-## 搭建者：退出日常协调
-团队搭建完成后，将“协同探索团队已建立”作为阶段进展汇报，然后让专家自行选择路线，让记录员汇总。保持原生轮次结束语义，使用 moa_observe(wait="all", timeout_ms=...) 等待并接收真实结果，不接管探索。建立团队不等于完成任务；只有真正满足契约目标后才交付结果，否则如实报告仍待探索的范围和阻塞。`
+先指定一名记录员，再让其他助手从不同线索出发，以记录员的会话 ID 作为 reportTo。
+记录员汇总已验证的事实、排除的方向和待查问题，把影响其他路线的发现及时发给相关助手。各助手据此调整路线。最后说明哪些证据支持结论，哪些问题仍待解决。`
 			},
 			"critique-loop": {
 				title: "迭代精修",
-				description: "由同一创作者持续改进，每轮接受全新独立盲审。",
+				description: "按目标改进同一份作品，必要时请另一位助手复核。",
 				prompt: `# MoA+ 协作方案：迭代精修
 
-安排一名创作者产出成果，由独立评审者按固定验收标准评议。你只负责编排，不担任创作者或评审者。适用于需要判断和迭代才能提高质量的代码、分析、报告或设计等产物。如果普通测试、构建或结构校验已经足以判断正确性，或低风险工作可以直接重做，就采用更简单的验证，不要刻意制造评审循环。
-
-## 产出前先固定标准
-启动循环前定义通过条件。保持验收标准固定，绝不为适应创作者当前的产出而降低标准。通过 moa_dispatch 将任务、标准、约束和预期产物交给一名持续工作的创作者。创作者使用 Executor（负责实现与修改），评审者使用 Critic（独立盲审与核查，不改产物）。
-
-通过现有自动汇报路径接收创作者的完整产物和最终 AI 结果。等待时使用 moa_observe，并设置 wait="all" 或 wait="selected"、ids 和 timeout_ms。确保每位评审者能够访问完整产物，必要时提供实际 worktree 或产物路径。
-
-## 每轮启用全新盲审
-每名评审者都必须用全新的 moa_dispatch 创建，不得使用 moa_branch，也不得复用上一轮评审者。绝不让创作者审阅自己的产物。只向评审者提供完整产物和固定验收标准，不提供创作者的推理、自我辩护、质量自评、你的预期结论或暗示其关注方向的线索。
-
-要求评审者只给出一种明确结论：APPROVED；或 NEEDS_REVISION，并附上具体、可定位的问题清单，解释产物在何处、为何不满足标准。完整的最后一条 AI 消息会自动回传给你。
-
-## 由同一创作者修改，再更换评审者
-收到 NEEDS_REVISION 时，通过 moa_message(mode="notify") 将问题清单原文传给同一名创作者，不得改写、筛选或弱化评审意见。创作者保留工作上下文并修改产物。新版本返回后，再通过全新的 moa_dispatch 创建另一名评审者，只提供该版本和最初标准，进行新一轮盲审。
-
-收到 APPROVED 后立即停止。本方案最多进行 3 轮评审；第 3 轮仍未通过时，停止循环并如实报告未解决的问题。若发现根本方向错误或需求自相矛盾，应提前结束循环并上报，重新定义任务，不能无休止地打磨。`
+先明确成果要达到的标准，由同一位作者负责初稿和修改。优先用已有证据和测试判断，仍有疑问时请另一位助手独立复核具体问题。
+把有依据的问题交回原作者修改。达到标准或缺少进一步改进的依据时，交付当前版本，说明改动和遗留问题。`
 			},
 			"auto-orchestration": {
 				title: "统筹推进",
-				description: "先诊断任务，再组合协作阶段，依据证据调整计划。",
+				description: "按依赖关系安排先后，根据新证据调整计划。",
 				prompt: `# MoA+ 协作方案：统筹推进
 
-担任本任务的统筹者，负责诊断任务、组建团队、衔接阶段和验收结果。将执行、实质分析和决策评估交给执行者，依据任务诊断选择协作结构。
-
-## 先做诊断
-对于非简单工作，先安排独立的 Investigator 检查实际情况（Investigator 可读文件、联网与执行诊断命令，但不改文件）；需要写文件、构建或修改系统状态时选择 Executor。随后回答三个结构性问题：
-1. 任务能否预先拆解，还是新发现会不断使计划失效？前者采用明确的阶段结构，后者采用自主探索。
-2. 各部分是相互独立、可以并行，还是依次依赖、受新发现耦合，或从独立视角审视同一问题？
-3. 需要交付的是有待改进的产物，还是必须保留真实分歧的判断？
-
-用这些答案辅助制定计划，不把任务强塞进固定菜单。
-
-## 持续维护协作计划
-记录每个阶段的目标、协作形式和完成标准。独立阶段可以并行，依赖阶段按顺序推进；一个阶段也可以包含整个团队。选择足够完成工作的最小协作形式：
-- 简单阶段只安排一名执行者，不为一次清晰操作刻意组建团队。
-- 并行攻坚：适用于真正独立、互不重叠的部分，要求完整覆盖、严格集成，并在需要判断时独立验收。
-- 协同探索：适用于复杂交织的探索。专家分别维护各自发现，仅由记录员汇总共享事实板；停滞路线必须放弃，记录员不得指挥探索方向。
-- 多方会审：从独立视角审视同一决策，由主持人保留真实的价值冲突，不能虚构共识。
-- 迭代精修：适用于需要判断的产物。保持标准固定，复用同一创作者，每轮启用全新独立盲审，原文传递修改要求，最多进行 3 轮评审。
-- 独立核查已有产物或主张，不提供作者的推理或预期答案。
-
-通过现有 moa_dispatch、moa_branch、moa_message、moa_observe 和 moa_stop 组合执行这些协作形式。把职责和边界写进每位成员的 name/task，role 使用现有原生预设。向每位成员提供其专属指令、输入引用、共享路径和真实汇报 Agent ID。
-
-## 组建、衔接与调整
-某个阶段需要主持人或记录员时，先创建这名汇报接收者，取得真实 ID，再批量创建成员，将 reportTo 设为该 ID。改变 reportTo 不改变原生创建者，moa_observe/moa_stop 只能管理直接子成员。用 moa_message 进行同伴协调；只有计划确实要求负责人创建自己的子成员时，才启用下级派生。
-
-用 moa_message 复用合适执行者保留的上下文；需要分支时用 moa_branch 继承有用的已提交历史；需要独立性时用干净的 moa_dispatch 创建成员。用 moa_observe(wait="all" 或 wait="selected", 必要时提供 ids, timeout_ms=...) 等待，并处理收到的结果或问题。最终 AI 结果自动交给 reportTo。
-
-将一个阶段的结果用于后续阶段前，先按其标准验收。只传递下一阶段所需的证据、产物和上下文引用。结果揭示新信息或推翻假设时，立即调整后续阶段，不能强行沿用过时计划。
-
-所有阶段达到标准后，整合产出，并对照用户最初目标验收整体结果再交付。最终结果中保留真实分歧、缺失证据和未解决的阻塞。`
+从最终目标倒推关键步骤。能直接回答的就直接回答，可以并行的同时分派，有依赖的等前一步给出证据再推进。
+让原负责人接着处理相关工作，根据新证据调整后续安排。最后对照最初目标交付结果，说明仍需用户决定的事项。`
 			}
 		};
 		// src/client/orchestration-input.ts
@@ -6313,67 +3639,6 @@ window.__ModuleLoader__.load({
 				resident.clear();
 			};
 		}
-		// ../../node_modules/@deepseek-ai/dsh-util-workspace-path/lib/index.js
-		/**
-		* The `dsh-resource://file/…` address grammar: how a file is named across the
-		* Sidebar and the resource model, built and parsed without touching a
-		* filesystem.
-		* @module
-		*/
-		/** The scheme and type every file address opens with. */
-		const FILE_ADDRESS_PREFIX = "dsh-resource://file/";
-		/** Component-encode one id or path segment, keeping `:` literal for drive letters. */
-		function encodeSegment(segment) {
-			return encodeURIComponent(segment).replace(/%3A/gi, ":");
-		}
-		/** Encode a `/`-separated path segment by segment. */
-		function encodePath(path) {
-			return path.split("/").map(encodeSegment).join("/");
-		}
-		/**
-		* Build the address of a file read through one Session.
-		* @param sessionId - the Session whose Host workspace resolves the path.
-		* @param path - absolute or workspace-relative path; backslashes are normalized to `/`, and leading `./` prefixes are dropped.
-		* @returns the `dsh-resource://file/session/<sessionId>/<path>` address.
-		*/
-		function sessionFileAddress(sessionId, path) {
-			const normalized = path.replace(/\\/g, "/").replace(/^(?:\.\/)+/, "");
-			return `${FILE_ADDRESS_PREFIX}session/${encodeSegment(sessionId)}/${encodePath(normalized)}`;
-		}
-		/**
-		* Browser-safe Workspace path and display helpers.
-		* @module @deepseek-ai/dsh-util-workspace-path
-		*/
-		/** Whether a path uses a Windows drive or UNC prefix. */
-		function isWindowsStylePath(value) {
-			return /^[A-Za-z]:[/\\]/.test(value) || value.startsWith("\\\\");
-		}
-		/**
-		* Whether a path is absolute in either spelling the Host accepts: POSIX (`/a/b`) or Windows drive or UNC.
-		* @param path - the path to classify.
-		* @returns `true` for an absolute path; `false` for a Workspace-relative one.
-		*/
-		function isAbsoluteWorkspacePath(path) {
-			return path.startsWith("/") || isWindowsStylePath(path);
-		}
-		/**
-		* The address for a path as a caller holds it: a relative path, or an absolute
-		* path inside the Session's workspace, becomes a `session`-scoped address; an
-		* absolute path outside it, or one whose workspace root is unknown, keeps its
-		* absolute path in that Session's address.
-		* @param sessionId - the Session the path is read in.
-		* @param cwd - that Session's workspace root, when known.
-		* @param path - absolute or workspace-relative path, in either separator spelling.
-		* @returns the `dsh-resource://file/…` address.
-		*/
-		function fileAddressFor(sessionId, cwd, path) {
-			const normalized = path.replace(/\\/g, "/");
-			if (!isAbsoluteWorkspacePath(normalized)) return sessionFileAddress(sessionId, normalized);
-			const root = cwd === void 0 ? "" : cwd.replace(/\\/g, "/").replace(/\/+$/, "");
-			if (root !== "" && normalized === root) return sessionFileAddress(sessionId, "");
-			if (root !== "" && normalized.startsWith(`${root}/`)) return sessionFileAddress(sessionId, normalized.slice(root.length + 1));
-			return sessionFileAddress(sessionId, normalized);
-		}
 		// src/client/hooks.ts
 		/** Stable selected snapshot prevents unrelated token frames from rendering a row. */
 		function useSelected(subscribe, select) {
@@ -6471,10 +3736,71 @@ window.__ModuleLoader__.load({
 		function isVisibleWorker(worker) {
 			return worker.lifecycle !== "deleted" && worker.lifecycle !== "provision-failed";
 		}
+		// ../../node_modules/@deepseek-ai/dsh-util-workspace-path/lib/index.js
+		/**
+		* The `dsh-resource://file/…` address grammar: how a file is named across the
+		* Sidebar and the resource model, built and parsed without touching a
+		* filesystem.
+		* @module
+		*/
+		/** The scheme and type every file address opens with. */
+		const FILE_ADDRESS_PREFIX = "dsh-resource://file/";
+		/** Component-encode one id or path segment, keeping `:` literal for drive letters. */
+		function encodeSegment(segment) {
+			return encodeURIComponent(segment).replace(/%3A/gi, ":");
+		}
+		/** Encode a `/`-separated path segment by segment. */
+		function encodePath(path) {
+			return path.split("/").map(encodeSegment).join("/");
+		}
+		/**
+		* Build the address of a file read through one Session.
+		* @param sessionId - the Session whose Host workspace resolves the path.
+		* @param path - absolute or workspace-relative path; backslashes are normalized to `/`, and leading `./` prefixes are dropped.
+		* @returns the `dsh-resource://file/session/<sessionId>/<path>` address.
+		*/
+		function sessionFileAddress(sessionId, path) {
+			const normalized = path.replace(/\\/g, "/").replace(/^(?:\.\/)+/, "");
+			return `${FILE_ADDRESS_PREFIX}session/${encodeSegment(sessionId)}/${encodePath(normalized)}`;
+		}
+		/**
+		* Browser-safe Workspace path and display helpers.
+		* @module @deepseek-ai/dsh-util-workspace-path
+		*/
+		/** Whether a path uses a Windows drive or UNC prefix. */
+		function isWindowsStylePath(value) {
+			return /^[A-Za-z]:[/\\]/.test(value) || value.startsWith("\\\\");
+		}
+		/**
+		* Whether a path is absolute in either spelling the Host accepts: POSIX (`/a/b`) or Windows drive or UNC.
+		* @param path - the path to classify.
+		* @returns `true` for an absolute path; `false` for a Workspace-relative one.
+		*/
+		function isAbsoluteWorkspacePath(path) {
+			return path.startsWith("/") || isWindowsStylePath(path);
+		}
+		/**
+		* The address for a path as a caller holds it: a relative path, or an absolute
+		* path inside the Session's workspace, becomes a `session`-scoped address; an
+		* absolute path outside it, or one whose workspace root is unknown, keeps its
+		* absolute path in that Session's address.
+		* @param sessionId - the Session the path is read in.
+		* @param cwd - that Session's workspace root, when known.
+		* @param path - absolute or workspace-relative path, in either separator spelling.
+		* @returns the `dsh-resource://file/…` address.
+		*/
+		function fileAddressFor(sessionId, cwd, path) {
+			const normalized = path.replace(/\\/g, "/");
+			if (!isAbsoluteWorkspacePath(normalized)) return sessionFileAddress(sessionId, normalized);
+			const root = cwd === void 0 ? "" : cwd.replace(/\\/g, "/").replace(/\/+$/, "");
+			if (root !== "" && normalized === root) return sessionFileAddress(sessionId, "");
+			if (root !== "" && normalized.startsWith(`${root}/`)) return sessionFileAddress(sessionId, normalized.slice(root.length + 1));
+			return sessionFileAddress(sessionId, normalized);
+		}
 		// src/client/styles.ts
 		/** Only Project-owned controls; native sidebar rows keep all native styling. */
 		const styles = `
-.pm-toggle,.pm-capsules,.pm-readonly,.pm-verification{color:var(--dsw-alias-label-primary);font:inherit;font-size:13px}
+.pm-toggle,.pm-capsules,.pm-readonly{color:var(--dsw-alias-label-primary);font:inherit;font-size:13px}
 .pm-capsule,.pm-readonly button,.pm-parent{font:inherit;color:inherit;border:0;background:transparent;border-radius:6px;padding:5px 7px;cursor:pointer}
 .pm-capsule:hover,.pm-readonly button:hover,.pm-parent:hover{background:var(--dsw-alias-interactive-bg-hover)}
 .pm-capsule:focus-visible,.pm-mode-button:focus-visible,.pm-parent:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
@@ -6498,21 +3824,6 @@ body[data-ds-dark-theme] .pm-wordmark-plus{fill:#cbff45}
 .pm-capsule strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
 .pm-worker-icon{display:block;flex:0 0 auto;width:24px;height:24px}
 .pm-capsule .pm-worker-icon{width:16px;height:16px}
-.pm-verification{display:inline-flex;align-items:center;gap:7px;margin:6px 0 2px;padding:4px 10px;border-radius:999px;border:1px solid var(--dsw-alias-border-l4);font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
-.pm-verification[data-phase=passed]{color:var(--dsw-alias-label-tertiary)}
-.pm-verification[data-phase=rework],.pm-verification[data-phase=halted]{border-color:var(--dsw-alias-state-warning-primary,#c87d1a);color:var(--dsw-alias-state-warning-primary,#c87d1a)}
-.pm-verification-details{margin:6px 0 2px;border:1px solid var(--dsw-alias-border-l4);border-radius:10px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);max-width:100%}
-.pm-verification-details[data-phase=passed]{color:var(--dsw-alias-label-tertiary)}
-.pm-verification-details[data-phase=rework],.pm-verification-details[data-phase=halted]{border-color:var(--dsw-alias-state-warning-primary,#c87d1a);color:var(--dsw-alias-state-warning-primary,#c87d1a)}
-.pm-verification-details>summary{display:flex;align-items:center;gap:7px;list-style:none;cursor:pointer;padding:5px 10px;border-radius:10px}
-.pm-verification-details>summary::-webkit-details-marker{display:none}
-.pm-verification-details>summary:hover{background:var(--dsw-alias-interactive-bg-hover)}
-.pm-verification-details[open]>summary .pm-agent-chevron{transform:rotate(90deg)}
-.pm-verification-body{padding:8px 12px;border-top:1px solid var(--dsw-alias-border-l4);color:var(--dsw-alias-label-primary);font-size:12px;line-height:1.55}
-.pm-verification-body h5{margin:0 0 4px;font-size:11px;font-weight:600;color:var(--dsw-alias-label-secondary)}
-.pm-verification-body ul{margin:0 0 8px;padding-left:16px}
-.pm-verification-body pre{margin:0;white-space:pre-wrap;font:inherit;color:var(--dsw-alias-label-secondary)}
-.pm-verification-dot{display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;flex:none}
 .pm-agent-message{box-sizing:border-box;width:100%;max-width:100%;min-width:0;margin:10px 0;border:1px solid var(--dsw-alias-border-l4);border-radius:10px;color:var(--dsw-alias-label-primary);font:inherit;text-align:left;overflow-wrap:anywhere}
 .pm-agent-message>summary{list-style:none;cursor:pointer;padding:10px 12px;border-radius:10px}.pm-agent-message>summary::-webkit-details-marker{display:none}.pm-agent-message>summary:hover{background:var(--dsw-alias-interactive-bg-hover)}.pm-agent-message>summary:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
 .pm-agent-message[data-settled]>summary{padding:8px 12px}
@@ -6785,84 +4096,6 @@ body[data-ds-dark-theme] .pm-mode-button[aria-describedby]:enabled{outline-color
 						d: "M38.6 3.2h1.9v2.9h2.9V8h-2.9v2.9h-1.9V8h-2.9V6.1h2.9z"
 					})
 				]
-			});
-		}
-		function VerificationStrip({ client, sessionId, turn, t }) {
-			useStylesheet("moa-core", styles);
-			const verification = useSelected(client.store.subscribe, () => {
-				const status = client.store.project(sessionId)?.verification;
-				return status?.turn === turn ? status : void 0;
-			});
-			if (!verification) return null;
-			const active = verification.phase === "building-rubric" || verification.phase === "verifying";
-			const label = verification.phase === "rework" && verification.issuesCount ? t("verification.reworkCount", { count: verification.issuesCount }) : verification.phase === "halted" && verification.issuesCount ? t("verification.haltedCount", { count: verification.issuesCount }) : t(`verification.${verification.phase}`);
-			const icon = active ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, {
-				state: "ongoing",
-				size: 14
-			}) : verification.phase === "passed" ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("svg", {
-				width: "12",
-				height: "12",
-				viewBox: "0 0 12 12",
-				fill: "none",
-				children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("path", {
-					d: "M2.5 6.2 4.9 8.6 9.6 3.5",
-					stroke: "currentColor",
-					strokeWidth: "1.5",
-					strokeLinecap: "round",
-					strokeLinejoin: "round"
-				})
-			}) : /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("svg", {
-				width: "12",
-				height: "12",
-				viewBox: "0 0 12 12",
-				fill: "none",
-				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("circle", {
-					cx: "6",
-					cy: "6",
-					r: "4.5",
-					stroke: "currentColor",
-					strokeWidth: "1.4"
-				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("path", {
-					d: "M6 3.7v2.7M6 8.3h.01",
-					stroke: "currentColor",
-					strokeWidth: "1.4",
-					strokeLinecap: "round"
-				})]
-			});
-			if (!(Boolean(verification.issues?.length) || Boolean(verification.rubric))) return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-				className: "pm-verification",
-				"data-phase": verification.phase,
-				role: "status",
-				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-					className: "pm-verification-dot",
-					"aria-hidden": "true",
-					children: icon
-				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: label })]
-			});
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("details", {
-				className: "pm-verification-details",
-				"data-phase": verification.phase,
-				open: verification.phase === "rework" || verification.phase === "halted",
-				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("summary", {
-					role: "status",
-					children: [
-						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-							className: "pm-verification-dot",
-							"aria-hidden": "true",
-							children: icon
-						}),
-						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: label }),
-						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("svg", {
-							className: "pm-agent-chevron",
-							viewBox: "0 0 16 16",
-							"aria-hidden": "true",
-							children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("path", { d: "m6 4 4 4-4 4" })
-						})
-					]
-				}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-					className: "pm-verification-body",
-					children: [verification.issues && verification.issues.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("h5", { children: t("verificationIssues") }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", { children: verification.issues.map((issue, idx) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("li", { children: issue }, idx)) })] }), verification.rubric && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("h5", { children: t("verificationRubric") }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("pre", { children: verification.rubric })] })]
-				})]
 			});
 		}
 		function WorkerCapsuleItem({ c, open, t }) {
@@ -7363,19 +4596,13 @@ body[data-ds-dark-theme] .pm-mode-button[aria-describedby]:enabled{outline-color
 				const sessionId = useSelected(ctx.sidebarRight.mounted.subscribe, ctx.sidebarRight.mounted.getSnapshot);
 				const project = useSelected(client.store.subscribe, () => sessionId ? projectForSession(client, sessionId) : void 0);
 				if (!sessionId || project?.project.mode !== "enabled") return null;
-				return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.MenuItemButton, {
+				return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.MenuItemButton, {
 					onSelect: () => {
 						onDismiss();
 						ctx.sidebarRight.openTabIn(sessionId, WORKERS);
 					},
 					children: t("workers")
-				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.MenuItemButton, {
-					onSelect: () => {
-						onDismiss();
-						ctx.sidebarRight.openResourceIn(sessionId, fileAddressFor(project.project.coordinatorSessionId, project.project.workspacePath, project.project.paths.notes));
-					},
-					children: t("notesPanel")
-				})] });
+				});
 			}));
 		}
 		// src/client/tail.ts
@@ -7646,8 +4873,6 @@ body[data-ds-dark-theme] .pm-mode-button[aria-describedby]:enabled{outline-color
 			teamSummaryIdle: "{total} workers",
 			toggleHint: "Enable MoA+ multi-agent mode (upgrade any idle conversation)",
 			toggleEnabledHint: "MoA+ multi-agent mode enabled (locks after first turn)",
-			verificationIssues: "Gaps found",
-			verificationRubric: "Checklist",
 			loadingTimeline: "Loading timeline…",
 			timelineTurn: "Turn {turn}",
 			timelineInputs: "Input",
@@ -7707,7 +4932,6 @@ body[data-ds-dark-theme] .pm-mode-button[aria-describedby]:enabled{outline-color
 			queued: "Queued: {count}",
 			openWorker: "Open worker: {name}",
 			workers: "Workers",
-			notesPanel: "notes.md",
 			expand: "Expand {name}",
 			collapse: "Collapse {name}",
 			retry: "Retry",
@@ -7723,14 +4947,7 @@ body[data-ds-dark-theme] .pm-mode-button[aria-describedby]:enabled{outline-color
 			"workspace.shared": "Shared workspace",
 			"effort.low": "Low effort",
 			"effort.medium": "Medium effort",
-			"effort.high": "High effort",
-			"verification.building-rubric": "Independent blind review · building checklist",
-			"verification.verifying": "Independent blind review · verifying artifacts",
-			"verification.passed": "Independent blind review passed",
-			"verification.rework": "Blind review found gaps · revising",
-			"verification.reworkCount": "Blind review found {count} gap(s) · revising",
-			"verification.halted": "Blind review found unresolved gaps",
-			"verification.haltedCount": "Blind review found {count} unresolved gap(s)"
+			"effort.high": "High effort"
 		};
 		const zh = {
 			guideEnable: "点 MoA+，试试让多个助手分工。",
@@ -7759,8 +4976,6 @@ body[data-ds-dark-theme] .pm-mode-button[aria-describedby]:enabled{outline-color
 			teamSummaryIdle: "共 {total} 个子智能体",
 			toggleHint: "开启 MoA+ 多智能体模式（空闲时可随时升级当前会话）",
 			toggleEnabledHint: "MoA+ 多智能体模式已开启（发送消息后锁定）",
-			verificationIssues: "发现缺口",
-			verificationRubric: "验收标准",
 			loadingTimeline: "正在加载工作轴…",
 			timelineTurn: "第 {turn} 轮",
 			timelineInputs: "输入",
@@ -7820,7 +5035,6 @@ body[data-ds-dark-theme] .pm-mode-button[aria-describedby]:enabled{outline-color
 			queued: "排队：{count}",
 			openWorker: "打开子智能体：{name}",
 			workers: "子智能体",
-			notesPanel: "notes.md",
 			expand: "展开 {name}",
 			collapse: "折叠 {name}",
 			retry: "重试",
@@ -7836,14 +5050,7 @@ body[data-ds-dark-theme] .pm-mode-button[aria-describedby]:enabled{outline-color
 			"workspace.shared": "共享工作区",
 			"effort.low": "低推理",
 			"effort.medium": "中推理",
-			"effort.high": "高推理",
-			"verification.building-rubric": "独立盲检中 · 正在制定验收标准",
-			"verification.verifying": "独立盲检中 · 正在核验产物与约束",
-			"verification.passed": "独立盲检已通过",
-			"verification.rework": "盲检发现缺口 · 主协调器正在返工",
-			"verification.reworkCount": "盲检发现 {count} 处缺口 · 主协调器正在返工",
-			"verification.halted": "盲检发现未解决缺口",
-			"verification.haltedCount": "盲检发现 {count} 处未解决缺口"
+			"effort.high": "高推理"
 		};
 		// src/client/agent-message.tsx
 		/** Remove only the transport wrapper we authored; the delivered message stays unchanged. */
@@ -7898,13 +5105,13 @@ body[data-ds-dark-theme] .pm-mode-button[aria-describedby]:enabled{outline-color
 				source.coordinatorSessionId
 			].find((value) => typeof value === "string" && value !== "");
 			const name = useSelected(client.store.subscribe, () => {
+				if (id && (id === source.rootId || client.store.project(id))) return t("fromCoordinator");
 				if (typeof source.senderName === "string" && source.senderName) return source.senderName;
 				for (const project of client.store.projects()) {
 					const worker = project.workers.find((worker) => worker.workerId === id);
 					if (worker) return worker.name;
-					if (project.project.coordinatorSessionId === id) return t("fromCoordinator");
 				}
-				return id === source.rootId || source.kind === "project-mode-assignment" ? t("fromCoordinator") : t("fromAgent");
+				return source.kind === "project-mode-assignment" ? t("fromCoordinator") : t("fromAgent");
 			});
 			const labels = react.useMemo(() => ({
 				code: {
@@ -8045,17 +5252,7 @@ body[data-ds-dark-theme] .pm-mode-button[aria-describedby]:enabled{outline-color
 			message: "moa_message",
 			sendUserMessage: "moa_send_user_message",
 			observe: "moa_observe",
-			stop: "moa_stop",
-			context: "moa_context",
-			notes: "moa_notes",
-			workspace: "moa_workspace",
-			review: "moa_review",
-			jobStatus: "moa_job_status",
-			jobStop: "moa_job_stop",
-			publishChecklist: "moa_publish_checklist",
-			readChecklist: "moa_read_checklist",
-			readDelivery: "moa_read_delivery",
-			submitReview: "moa_submit_review"
+			stop: "moa_stop"
 		};
 		// src/client/first-run-guide.tsx
 		const progressKey = "project-mode.first-run-guide";
@@ -8415,17 +5612,12 @@ body[data-ds-dark-theme] .pm-mode-button[aria-describedby]:enabled{outline-color
 					message: p.node.data.incoming,
 					settled,
 					opening: p.node.data.openingInput
-				}), selected && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(WorkerCapsuleList, {
+				}), selected && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(WorkerCapsuleList, {
 					...p,
 					turn: p.node.data.turn,
 					segmentStartSeq: p.node.data.segmentStartSeq,
 					closed
-				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(VerificationStrip, {
-					client: p.client,
-					sessionId: p.sessionId,
-					turn: p.node.data.turn,
-					t: p.t
-				})] })] });
+				})] });
 			}));
 			ctx.slots.inject("sidebar.workspaces.session.branch", () => bindProjectBranches(ctx, client, open));
 			ctx.slots.inject("conversation.composer", () => {

@@ -194,7 +194,30 @@
       {
         "file": "lib/pipeline.js",
         "before": "f6c850cefce30831c4c5f160e831856b105935331bacd1ae0823129001614bc6",
-        "after": "9c41beec32f77ee71a5db3e61d39b8c07ab86561f8bece456dc00be3447d6279"
+        "after": "83f2c81fbd11526fd02d04933b3aae37b4651614e89ce2fe7f00b9e4cbe115b2"
+      }
+    ],
+    "runtimeFingerprint": {
+      "package": "d4fed716d62532c83018a0f578354bc77333f8724550a5da5876d8c33ea8f79c",
+      "files": []
+    }
+  },
+  {
+    "package": "@deepseek-ai/dsh-tools",
+    "version": "0.2.2-rc.1",
+    "variant": "desktop-next-installed",
+    "patch": "dsh-tools-notice-upgrade.patch",
+    "runtimePatch": "dsh-tools-notice-upgrade.patch",
+    "files": [
+      {
+        "file": "lib/index.js",
+        "before": "66ecc9c1b40516ed8dd28e48e32dd60380b2d3c35ce4bc9c4dece33bb96f07b5",
+        "after": "66ecc9c1b40516ed8dd28e48e32dd60380b2d3c35ce4bc9c4dece33bb96f07b5"
+      },
+      {
+        "file": "lib/pipeline.js",
+        "before": "9c41beec32f77ee71a5db3e61d39b8c07ab86561f8bece456dc00be3447d6279",
+        "after": "83f2c81fbd11526fd02d04933b3aae37b4651614e89ce2fe7f00b9e4cbe115b2"
       }
     ],
     "runtimeFingerprint": {

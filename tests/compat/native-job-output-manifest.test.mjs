@@ -11,6 +11,23 @@ const targets = [{ name: 'SDK', modules: resolve(repository, 'node_modules') }];
 if (process.env.MOA_COMPAT_MODULES && resolve(process.env.MOA_COMPAT_MODULES) !== targets[0].modules)
   targets.push({ name: 'prepared runtime', modules: resolve(process.env.MOA_COMPAT_MODULES) });
 
+for (const [profile, pkg, file] of [
+  ['rc2', '@deepseek-ai/dsh-tools', 'lib/pipeline.js'],
+  ['rc3', '@deepseek-ai/dsh-agent-loop', 'lib/index.js'],
+]) test(`${profile}: new and upgraded background notices rely on automatic delivery`, async () => {
+  const directory = join(repository, 'compat', profile);
+  const manifest = JSON.parse(await readFile(join(directory, 'manifest.json'), 'utf8'));
+  const [stock, installed] = manifest.filter(entry => entry.package === pkg);
+  const upgrade = installed.files.find(item => item.file === file);
+  assert.notEqual(upgrade.before, upgrade.after);
+  assert.equal(upgrade.after, stock.files.find(item => item.file === file).after);
+  for (const patch of new Set([stock.patch, stock.runtimePatch, installed.patch, installed.runtimePatch])) {
+    const diff = await readFile(join(directory, patch), 'utf8');
+    assert.match(diff, /^\+.*Tool running in background.*delivered automatically/m);
+    assert.doesNotMatch(diff, /^\+.*(?:query_background_tool|cancel_background_tool|moa_job_status|moa_job_stop)/m);
+  }
+});
+
 for (const target of targets) test(`${target.name}: stock, previous patched and final job-output bytes pass exact helper preflight`, async () => {
   const implementation = await loadJobOutput(target.modules);
   const directory = await mkdtemp(join(tmpdir(), 'job-output-manifest-'));

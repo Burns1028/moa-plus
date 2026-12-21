@@ -21,7 +21,7 @@ it.each([
       setup: async ctx => { await f.ctx.agentPresets.mount(ctx); },
     });
     expect(f.ctx.tools.get(expected[0])).toBeUndefined();
-    const dispose = applyRoleRestrictions(f.ctx, agent, role);
+    const { dispose } = applyRoleRestrictions(f.ctx, agent, role)!;
     let names: string[] | undefined;
     f.adapter.handler = options => {
       names = (options.tools ?? []).map(tool => tool.name);

@@ -1,26 +1,32 @@
 import { z } from "zod";
 import { type ContentBlock, type UserMessage } from "@deepseek-ai/dsh-llm";
 import type { ProjectionDefinition } from "@deepseek-ai/dsh-session-projection";
-export declare const pathsSchema: z.ZodObject<{
+export declare const pathsSchema: z.ZodUnion<readonly [z.ZodObject<{
     root: z.ZodString;
     context: z.ZodString;
     notes: z.ZodString;
     archived: z.ZodString;
     index: z.ZodOptional<z.ZodString>;
-}, z.core.$strip>;
+}, z.core.$strip>, z.ZodObject<{
+    root: z.ZodString;
+    reports: z.ZodString;
+}, z.core.$strip>]>;
 export declare const projectSchema: z.ZodObject<{
     version: z.ZodLiteral<1>;
     id: z.ZodString;
     coordinatorSessionId: z.ZodString;
     workspaceId: z.ZodOptional<z.ZodString>;
     workspacePath: z.ZodString;
-    paths: z.ZodObject<{
+    paths: z.ZodUnion<readonly [z.ZodObject<{
         root: z.ZodString;
         context: z.ZodString;
         notes: z.ZodString;
         archived: z.ZodString;
         index: z.ZodOptional<z.ZodString>;
-    }, z.core.$strip>;
+    }, z.core.$strip>, z.ZodObject<{
+        root: z.ZodString;
+        reports: z.ZodString;
+    }, z.core.$strip>]>;
     mode: z.ZodEnum<{
         enabled: "enabled";
         disabled: "disabled";
@@ -115,9 +121,9 @@ export declare const deliverySchema: z.ZodObject<{
     targetId: z.ZodOptional<z.ZodString>;
     message: z.ZodPipe<z.ZodUnknown, z.ZodTransform<UserMessage, unknown>>;
     state: z.ZodEnum<{
-        consumed: "consumed";
         pending: "pending";
         admitted: "admitted";
+        consumed: "consumed";
         suppressed: "suppressed";
     }>;
     attempts: z.ZodNumber;
@@ -152,10 +158,10 @@ export declare const outcomeSchema: z.ZodObject<{
     segmentStartSeq: z.ZodOptional<z.ZodNumber>;
     workerId: z.ZodString;
     status: z.ZodEnum<{
-        completed: "completed";
         deleted: "deleted";
         failed: "failed";
         stopped: "stopped";
+        completed: "completed";
         continued: "continued";
     }>;
     completionIds: z.ZodArray<z.ZodString>;
@@ -170,13 +176,16 @@ export declare const recordSchema: z.ZodObject<{
         coordinatorSessionId: z.ZodString;
         workspaceId: z.ZodOptional<z.ZodString>;
         workspacePath: z.ZodString;
-        paths: z.ZodObject<{
+        paths: z.ZodUnion<readonly [z.ZodObject<{
             root: z.ZodString;
             context: z.ZodString;
             notes: z.ZodString;
             archived: z.ZodString;
             index: z.ZodOptional<z.ZodString>;
-        }, z.core.$strip>;
+        }, z.core.$strip>, z.ZodObject<{
+            root: z.ZodString;
+            reports: z.ZodString;
+        }, z.core.$strip>]>;
         mode: z.ZodEnum<{
             enabled: "enabled";
             disabled: "disabled";
@@ -257,9 +266,9 @@ export declare const recordSchema: z.ZodObject<{
         targetId: z.ZodOptional<z.ZodString>;
         message: z.ZodPipe<z.ZodUnknown, z.ZodTransform<UserMessage, unknown>>;
         state: z.ZodEnum<{
-            consumed: "consumed";
             pending: "pending";
             admitted: "admitted";
+            consumed: "consumed";
             suppressed: "suppressed";
         }>;
         attempts: z.ZodNumber;
@@ -294,10 +303,10 @@ export declare const recordSchema: z.ZodObject<{
         segmentStartSeq: z.ZodOptional<z.ZodNumber>;
         workerId: z.ZodString;
         status: z.ZodEnum<{
-            completed: "completed";
             deleted: "deleted";
             failed: "failed";
             stopped: "stopped";
+            completed: "completed";
             continued: "continued";
         }>;
         completionIds: z.ZodArray<z.ZodString>;
@@ -331,6 +340,9 @@ export declare const domainSpec: {
                     notes: string;
                     archived: string;
                     index?: string | undefined;
+                } | {
+                    root: string;
+                    reports: string;
                 };
                 mode: "enabled" | "disabled";
                 revision: number;
@@ -385,7 +397,7 @@ export declare const domainSpec: {
             deliveries: {
                 completionId: string;
                 message: UserMessage;
-                state: "consumed" | "pending" | "admitted" | "suppressed";
+                state: "pending" | "admitted" | "consumed" | "suppressed";
                 attempts: number;
                 targetId?: string | undefined;
                 lastError?: string | undefined;
@@ -413,7 +425,7 @@ export declare const domainSpec: {
                 coordinatorSessionId: string;
                 coordinatorTurn: number;
                 workerId: string;
-                status: "completed" | "deleted" | "failed" | "stopped" | "continued";
+                status: "deleted" | "failed" | "stopped" | "completed" | "continued";
                 completionIds: string[];
                 segmentStartSeq?: number | undefined;
                 lastResultMessageId?: string | undefined;

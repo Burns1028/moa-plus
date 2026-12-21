@@ -1,89 +1,29 @@
-# 自适应协调与可选编排
+# MoA+ 协作方案
 
-This guide covers **MoA+ v0.3.4**. MoA+ uses **自适应协调** as its default Coordinator policy and five optional bundled prompt texts with Chinese display names, all over the existing [native collaboration tools](tool-api.md).
+开启 MoA+ 后，主助手会根据任务安排分工。已有信息足够时可以直接回答。遇到可以同时推进的独立问题，主助手会分派给不同助手，收到结果后再汇总。需要第二种判断时，可以单独请核查员复核具体问题。
 
-## 默认自适应协调
+## 手选方案
 
-The Coordinator keeps simple work direct. When delegation helps, it first considers reusing a suitable Worker's retained context with `moa_message`, then `moa_branch` when committed history is useful to a new branch, then a clean `moa_dispatch` when the history is irrelevant or an independent judgment matters. These choices depend on the responsibility and available context.
+在已开启 MoA+ 的主会话里输入 `@`，点击方案名或按回车、Tab 选择。方案会展开成可编辑的文字。补上实际任务、材料和限制，按平常的方式发送。选择方案本身只会填写草稿。
 
-When no actionable goal or unfinished concrete work exists, a brief acknowledgement or an ordinary chat clarification is a complete response. Tools, memory changes, worker checks, and structured user questions should advance an actual goal rather than become a ritual for every message. A necessary decision within a concrete task can still use the native question tool. Independent acceptance continues to judge the actual requested deliverable.
-
-The Coordinator starts independent ready branches within native capacity, keeps work with unmet dependencies pending, and updates the plan as results or questions arrive. It can advance another useful responsibility while Workers run. When waiting is the useful next step, it uses `moa_observe` rather than repeatedly querying unchanged state. A timeout prompts a progress assessment; it is not by itself evidence that a Worker has failed. A substantially overdue or unclear run can be asked for its blocker and ETA through `moa_message` in request mode before deciding whether it must be stopped.
-
-## Use a bundled `@` prompt
-
-Only an enabled MoA+ Coordinator offers the five packs. Workers and ordinary conversations do not offer them.
-
-1. Type `@` and choose a pack by clicking it or pressing Enter or Tab.
-2. The pack expands into editable composer text. Add the task, constraints, and relevant references; review or edit the text as needed.
-3. Send through the native composer as usual.
-
-For example, type `@`, select **并行攻坚**, then add: “Review these independent adapters, report findings for each, and check the combined coverage.”
-
-Selecting or expanding a pack does not create a team. It inserts instructions for the Coordinator to act on after sending. Native Send is not intercepted. Ordinary file references, uploads, queue, and steer keep their native behavior.
-
-## Choose a pattern
-
-| Prompt | Use it for | Collaboration contract |
+| 方案 | 适合的工作 | 协作方式 |
 | --- | --- | --- |
-| **并行攻坚** | Work that can be divided into genuinely independent slices. | Scout actual boundaries, give each Worker a disjoint slice, gather every result, integrate strictly, and independently verify judgments or results without an objective gate. |
-| **多方会审** | A disputed decision with several defensible perspectives. | A Lead hosts 3–5 independent Panelists assessing the same question through different lenses, resolves information gaps, and preserves genuine value conflicts. |
-| **协同探索** | Exploration whose findings keep changing the useful next steps. | A Builder establishes a shared charter and team, 3–6 Specialists choose their own routes, and a Keeper synthesizes a factual board without steering them. |
-| **迭代精修** | An artifact that needs judgment and iterative improvement. | One retained Actor works against fixed criteria; every round uses a fresh blind Critic. Relay revision issues verbatim and stop on approval or after at most three critique rounds. |
-| **统筹推进** | A compound task needing different collaboration forms across phases. | Diagnose the structure, keep a living phase plan with completion criteria, assemble the smallest useful form for each phase, and revise downstream work when evidence changes. |
+| **并行攻坚** | 同时完成几件互相独立的事 | 分别处理，最后检查各部分如何衔接。同一个文件由一人修改。 |
+| **多方会审** | 比较几种各有利弊的选择 | 评议者依据同一份材料独立判断。主持人归纳共识和分歧，说明各方案的适用条件。 |
+| **协同探索** | 问题暂时没有明确的排查路径 | 记录员汇总已确认的事实、已排除的方向和待查问题。各助手共享关键发现，随时调整路线。 |
+| **迭代精修** | 按明确的目标改进一份作品 | 原作者负责修改。有疑问时请另一位助手复核，达到标准或缺少继续改进的依据时交付当前版本。 |
+| **统筹推进** | 不同步骤之间存在依赖 | 先做能独立推进的部分，拿到关键证据后再决定后续工作。 |
 
-### Independent slices and reviews
+例如，选 **并行攻坚** 后可以补上这段请求。
 
-并行攻坚 requires slices whose changes do not invalidate one another. Confirm this from real files and state, cover the whole responsibility without gaps, and keep mutable slice work separate. Gather actual artifacts and evidence before integrating. Give an independent verifier the integrated artifact and claims to check, without the Coordinator's reasoning or expected answer. Return concrete failures to the original Worker through `moa_message` so it can refine its retained work.
+> 首页发布后打不开了。请根据客户端日志和配置追踪失败的请求，同时用健康检查日志核实服务是否宕机。最后给出结论、关键记录和修复建议。只读排查。
 
-In 迭代精修, each fresh Critic receives only the full current artifact and fixed acceptance criteria. It returns `APPROVED` or `NEEDS_REVISION` with locatable issues. Reuse the Actor, pass issues unchanged, and create a new Critic for the next version. Ordinary objective checks remain appropriate when they settle the task without a critique cycle. After the third failed review, report the unresolved issues; a fundamental direction error or contradictory requirement ends the loop earlier.
+## 分工与汇报
 
-### 多方会审 preserves real disagreement
+主助手通过 `moa_dispatch` 的 `tasks` 分配职责。调查员、研究员和核查员适合查阅证据。需要写文件、运行命令或测试时，选择有相应 DSH 权限的执行员。补充问题可以用 `moa_message` 交回原负责人。
 
-Each Panelist judges the whole decision through its own lens, using the same minimal evidence and no preferred answer from the Coordinator. Panelists do not communicate with each other. Each returns a judgment or ranking, key evidence, and the strongest counterargument to its own position. The Lead uses `moa_message` to resolve missing information with the relevant Panelists, then returns conditional recommendations, consensus, retained disagreements, and important risks. The Lead does not choose the user's values.
+主持人和记录员是任务分工。主助手先创建这名助手，再把它的实际会话 ID 填入其他成员的 `reportTo`。该字段只决定谁接收汇报，各成员仍由原创建者管理。主助手可以用 `moa_observe` 等待直接子助手的进展。
 
-### 协同探索 keeps findings visible
+子助手结束一轮工作后，系统自动发送汇报。较长的报告可能只在主会话中提供预览和路径，主助手可通过 `moa_observe` 查看原文。各方案共用现有的[协调工具](tool-api.md)、[角色与权限](moa-architecture.md)。
 
-Use a shared task directory that all members can access under their actual permissions, outside private isolated worktrees. The Builder writes `charter.md` once with the goal, evidence standard, stall criteria, and initial candidate directions. Each Specialist writes only its own `findings/<peer>/`; only the Keeper writes `board.md`.
-
-Specialists read the board and peer findings, record visible `CLAIM`s before costly work, close claims when finished or abandoned, and change route when a line stalls. Claims are a coordination convention, not atomic locks. Specialists mark findings preliminary or validated and notify the Keeper of changed paths; they do not message one another. The Keeper reads findings and records validated results, dead ends, stalled lines, open claims, and unexplored directions without assigning work. The Builder stops route coordination after setup and leaves synthesis to the Keeper. Setup progress is distinct from completing the task.
-
-### Compose phases from evidence
-
-统筹推进 first asks whether work can be decomposed, how its parts relate, and whether the result is an artifact or a judgment. Each phase records its goal, collaboration form, and completion criterion. The selected prompt makes the Coordinator responsible for diagnosis, assembly, handoffs, and acceptance, with execution and substantive assessments assigned to Workers. That boundary belongs to this selected pattern; the default Coordinator can still do simple work directly.
-
-## Use the actual tool contracts
-
-Patterns do not add tools or role presets. Lead, Keeper, Panelist, Specialist, Actor, and Critic are responsibilities expressed in `name` and `task`. The `role` field remains one of `Explorer`, `Planner`, `Deep Research`, or `General-purpose`. Explorer and Planner have no Bash; file writes, commands, builds, and tests require an appropriate execution role such as General-purpose, with the existing native permissions.
-
-`moa_dispatch` takes a `tasks` array of up to 20 items. Put each member's own assignment in `tasks[].task`, including boundaries, accessible artifact paths, and reporting instructions. Give it only the context it needs. For a panel, first create its Lead:
-
-```json
-{"tasks":[{"name":"Lead","task":"Host the panel and synthesize its evidence and retained disagreements; await the member roster.","role":"General-purpose","workspace":"shared"}]}
-```
-
-After obtaining the Lead's actual accepted Agent ID, create Panelists with that ID in `reportTo`, then send the actual roster to the Lead:
-
-```json
-{"tasks":[{"name":"Correctness Panelist","task":"Assess the entire decision through correctness; return judgment, evidence, and the strongest counterargument. Do not contact other Panelists.","role":"General-purpose","workspace":"shared","reportTo":"<actual-lead-id>"}]}
-```
-
-Use the same ordering for a Keeper and its Specialists. A reporting target must already exist; do not invent an ID while creating all members in one batch. `reportTo` routes final results and does not change the native creator. `moa_observe` and `moa_stop` manage the caller's direct children; sibling Lead/Panelist or Keeper/Specialist communication uses `moa_message`. Enable `nested` only when a member must create and manage its own children.
-
-Wait with the actual `moa_observe` fields:
-
-```json
-{"wait":"all","timeout_ms":30000}
-```
-
-```json
-{"ids":["<actual-worker-id>"],"wait":"selected","timeout_ms":30000}
-```
-
-Omitting `wait` makes an immediate query. A native wait can return for completion, eligible incoming input, cancellation, or timeout. A finished Worker turn already delivers its complete final AI message to `reportTo`; do not send a duplicate full-result notification. See the [Tool API](tool-api.md) for history windows, request/reply matching, workspace choices, and Stop semantics.
-
-## Implementation boundary
-
-The catalog in [`shared/orchestration.ts`](../packages/project-mode/src/shared/orchestration.ts) contains local titles, descriptions, and prompt text. [`client/orchestration-input.ts`](../packages/project-mode/src/client/orchestration-input.ts) contributes candidates and editable expansions through the native input-trigger source. [`host/prompts/coordinator.ts`](../packages/project-mode/src/host/prompts/coordinator.ts) supplies the default Coordinator guidance.
-
-The catalog is text, not a workflow engine, Skill, network service, or runtime enforcement layer. The selected instructions guide model behavior; DSH continues to own Agent execution, capacity, inbox admission, delivery, permissions, resource cleanup, and Stop. No separate scheduler or task-specific delegation gate is added. See the [architecture guide](architecture.md) for those ownership boundaries.
+[方案文本](../packages/project-mode/src/shared/orchestration.ts)由[原生输入菜单](../packages/project-mode/src/client/orchestration-input.ts)按需填入，普通会话和子会话沿用 DSH 原有的输入菜单。

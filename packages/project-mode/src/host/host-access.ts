@@ -9,7 +9,6 @@ import type {
   ControlWorkersRequest,
   ControlResult,
   ControlReceipt,
-  VerificationStatusView,
 } from "../shared/index.ts";
 
 /** Dependencies shared by coordination components. Native Agent owns execution. */
@@ -41,12 +40,8 @@ export interface HostAccess {
   ): Promise<WorkerHistoryPage>;
   enqueue(parentId: SessionId, work: () => Promise<void>): void;
   notify(): void;
-  getVerification?(sessionId: SessionId): VerificationStatusView | undefined;
-  setVerification?(
-    sessionId: SessionId,
-    status: VerificationStatusView | undefined,
-  ): void;
   ingest(id: SessionId): Promise<void>;
+  latestWorkerEnd(id: SessionId): number | undefined;
   settledJobs(parentId: SessionId): Promise<void>;
   pendingOperations(id: SessionId): number;
   admitWorkerMessage(

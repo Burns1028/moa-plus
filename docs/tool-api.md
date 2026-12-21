@@ -2,23 +2,15 @@
 
 This describes the MoA+ runtime in this checkout. DSH owns execution, permissions, inboxes and session history. Historical records can still contain the v0.1.23 preview name `control_workers`.
 
-The Coordinator receives `moa_dispatch`, `moa_branch`, `moa_message`, `moa_observe`, `moa_stop`, and `moa_notes`. It can use the execution tools allowed by DSH. Every managed participant receives `moa_message` and `moa_context`. A Worker gets the creation/query/kill controls only when its creator explicitly enabled `nested`. Alternative native delegation entries are suppressed in the participating scope. Ordinary conversations are unaffected.
+MoA+ adds six tools for the Coordinator. Workers can communicate through `moa_message`. A Worker with `nested` enabled also gets `moa_dispatch`, `moa_branch`, `moa_observe` and `moa_stop` for its own team. Only the Coordinator can use `moa_send_user_message` to update the user. DSH continues to supply native tools within each role's permissions. Ordinary conversations are unaffected.
 
 Fresh model schemas use only the `moa_*` names. Existing Session call names remain unchanged for history. Native interrupted-turn closers complete an old pending call during recovery without dispatching it again; historical message receipts recognize both generations. A second alias tool set is not mounted.
 
 ## moa_dispatch
 
-With `thinCoordinator: true`, the Coordinator delegates execution. Its default deny list covers `pwsh`, `bash`, `edit`, `write`, `grep`, `read_image`, `web_search` and `web_fetch`. Native `read` and `glob` remain subject to normal permissions.
+With the default `thinCoordinator: true`, Workers locate and inspect files and execute commands. `coordinatorHeavyTools` reserves `pwsh`, `bash`, `edit`, `write`, `glob`, `read`, `grep`, `read_image`, `web_search` and `web_fetch` for Workers. Assigning more Workers or receiving reports leaves the Coordinator’s tool list unchanged. Use `moa_observe` to retrieve full reports.
 
-Start one to twenty native Workers with independent histories. The result contains admission receipts. Each Worker reports when it finishes.
-
-For a standalone execution request, the Coordinator can name one Executor to receive the user's text directly.
-
-```json
-{"owner":"implementation"}
-```
-
-This form requires one visible, text-only human message in a new task. Resumed tasks and turns with interactive answers require explicit assignments. It forwards the message without copying earlier turns, notes or internal messages. The Executor uses the same permissions, workspace selection and result delivery as an explicit assignment. Use `tasks` for a task that depends on prior discussion, attachments, corrections, or a particular role. Sending both forms fails before creating a Worker.
+The required `tasks` array starts one to twenty native Workers with independent histories. Each item specifies a role and assignment, including any relevant context, corrections or attachment references. The result contains admission receipts. Each Worker reports when it finishes.
 
 ```json
 {
@@ -27,7 +19,6 @@ This form requires one visible, text-only human message in a new task. Resumed t
       "name": "implementation",
       "task": "Implement the requested feature, run its checks, and report the evidence.",
       "role": "Executor",
-      "workspace": "auto",
       "evidence_required": "Modified file paths and test exit code 0",
       "effort": "high"
     },
@@ -35,7 +26,6 @@ This form requires one visible, text-only human message in a new task. Resumed t
       "name": "investigation",
       "task": "Inspect existing specs and verify edge cases without modifying files.",
       "role": "Investigator",
-      "workspace": "auto",
       "effort": "medium"
     }
   ]
@@ -45,7 +35,7 @@ This form requires one visible, text-only human message in a new task. Resumed t
 | moa_dispatch item | Meaning |
 | --- | --- |
 | `name`, `task`, `role` | Required label, complete assignment, and role. |
-| `workspace` | `auto` shares the workspace for read-only roles, a single writer and non-Git directories. Concurrent writers in Git repositories get isolated worktrees. Explicit `isolated` stays strict. `shared` uses the creator's cwd. |
+| `workspace` | `shared` by default. Request `isolated` explicitly for a separate Git worktree. |
 | `evidence_required` | Optional concrete proof the worker must return (paths, commands, exit codes, raw records). |
 | `constraints` | Optional explicit prohibitions and scope boundaries. |
 | `effort` | Optional per-worker reasoning effort routing (`low`, `medium`, `high`), applied via native `agent.model.select()`. |
@@ -53,30 +43,29 @@ This form requires one visible, text-only human message in a new task. Resumed t
 | `reportTo` | Optional actual Coordinator or active Worker session ID; omit it to report to the creator. Role labels such as `creator` are not IDs. |
 | `nested` | Defaults to `false`; explicitly permits this child to create/manage a further team. |
 
-Public role names are `Investigator`, `Executor`, `Critic`, and `Researcher` (legacy role labels `Explorer`, `Planner`, `Deep Research`, and `General-purpose` remain accepted at runtime for compatibility). `Investigator` retains read/inspect/web/shell diagnostic tools without file edit/write; `Executor` retains full native execution tools; `Critic` retains read/inspect/shell verification tools without file edit/write; `Researcher` retains web and file reading tools. Communication and shared-context tools remain available in each role; role selection does not grant extra filesystem authority.
+`Investigator` inspects files and web sources. `Critic` checks local files independently. `Researcher` searches documentation and reads files. Choose `Executor` for commands, edits, builds or tests. Use `moa_message` to ask an existing Worker for clarification or send a correction. The legacy labels `Explorer`, `Planner`, `Deep Research` and `General-purpose` remain supported.
 
-An invalid `reportTo` returns `moa/invalid-report-to`, identifies the item field, and explains how to omit the field or supply an actual session ID. Recipient membership is checked for the entire batch before reserving identities, workspaces, or admitting children; this parameter error leaves no partially admitted batch. A caller outside the enabled MoA family still receives the separate `moa/not-member` error.
+An invalid `reportTo` returns `moa/invalid-report-to`, identifies the item field, and explains how to omit the field or supply an actual session ID. Recipient membership is checked for the entire batch before reserving identities or admitting children. A caller outside the enabled MoA family still receives the separate `moa/not-member` error.
 
-The twenty-item limit is a tool batch limit. Native runtime capacity is a separate limit and can reject additional resident Agents. Isolated execution needs a Git worktree-capable source and permitted Git resources. It snapshots staged, unstaged, and untracked current content without changing the source index. Shared execution is the explicit alternative when isolation is unsuitable.
+The twenty-item limit applies to one batch. Native capacity can limit the number of resident Agents. Workers share the workspace by default. Assign one writer to each change and order dependent edits explicitly.
 
-Identity is injected into conversation history before the moa_dispatch assignment. It states the child's real ID, cwd/isolation, reporting target, and reporting/shared-memory instructions. It is not a per-child System Prompt rewrite.
+Each assignment starts with the Worker's actual ID, working directory and reporting target. This identity appears in the conversation history.
 
 ## moa_branch
 
-moa_branch a selected member's committed native history into a fresh child identity. The source, native creator, and reporting target are separate facts.
+`moa_branch` starts a Worker with a copy of a member's committed native conversation. It uses the creator's workspace unless the assignment explicitly requests a separate Git worktree. The history source, creator and reporting target can be different members.
 
 ```json
 {
   "source": "<source-session-id>",
   "name": "alternative-approach",
-  "task": "Try the alternate implementation and compare its evidence.",
-  "role": "General-purpose",
-  "workspace": "isolated",
+  "task": "Check the alternative explanation against the recorded failures.",
+  "role": "Critic",
   "reportTo": "<review-leader-id>"
 }
 ```
 
-moa_branch accepts the same item fields as moa_dispatch, plus required `source`. Its single result is an accepted receipt. Native fork-seed preparation repairs open history tails; the new identity follows the inherited history and precedes the new assignment. Pending native admission retains the seed for recovery; confirmed admission leaves the copied history in the child Session and removes that temporary duplicate.
+`moa_branch` accepts the same item fields as `moa_dispatch`, plus required `source`. Its single result is an accepted receipt. Native fork-seed preparation repairs open history tails; the new identity follows the inherited history and precedes the new assignment. Pending native admission retains the seed for recovery; confirmed admission leaves the copied history in the child Session and removes that temporary duplicate.
 
 ## moa_message
 
@@ -151,7 +140,7 @@ Inspect direct managed children without running a model:
 {"ids":["<worker-id>"],"wait":"selected","timeout_ms":30000}
 ```
 
-`ids` defaults to all visible direct children. `wait` is `all` or `selected`; omitted means an immediate query. A waiting query returns on selected completion, eligible incoming next-step input, native cancellation, or timeout. Its default timeout is 30,000 ms. The waiting caller derives `Waiting`; Request remains `Running`. Explicit next-turn queue input does not interrupt this wait. Protocol waits own their exit conditions and are not transferred by the generic slow-tool background policy.
+`ids` defaults to all visible direct children. `wait` is `all` or `selected`. Omit it for an immediate query. Successful reports from the selected children stay in the native inbox until the group finishes. A user interruption, peer message, failed report or report outside the selection wakes the caller early. Native cancellation and timeout still apply. The default timeout is 30,000 ms. The waiting caller derives `Waiting` and Request remains `Running`. Explicit next-turn queue input stays queued. Protocol waits own their exit conditions and stay in the foreground.
 
 Results contain `children`, optionally `history`, and a wait `reason` of `done`, `interrupted`, or `timeout`. Each child's view includes native activity, availability, display phase, and derived `lifecycleState`: `Idle`, `Running`, `Waiting`, `Aborting`, or `Zombie`. A cold retained Session can be resumed; cold is not an unavailable/offline permission state.
 
@@ -185,67 +174,17 @@ By default, history and workspace are retained. The Agent is `Aborting` during c
 {"id":"<worker-id>","destroy":true}
 ```
 
-`destroy` explicitly removes membership and cleans its owned isolated worktree. It never removes a shared source directory. `destroy` and `continue_with` cannot be combined. Deleted Workers disappear from active queries, timelines, and all capsule seats; native Session history and recovery facts remain.
+`destroy` removes the Worker from the team and cleans up any isolated worktree that it owns. It leaves the shared source directory intact. `destroy` and `continue_with` cannot be combined. Deleted Workers disappear from active queries, timelines, and all capsule seats; native Session history and recovery facts remain.
 
-## moa_context
+## Background work and delivery
 
-Read or replace a file relative to the project's actual shared context directory, including from an isolated Worker:
+A slow native tool can transfer to the background. Its placeholder records the transfer. When the job ends, the owning Agent receives the result automatically. DSH handles native jobs and cancellation.
 
-```json
-{"action":"read","path":"decisions.md"}
-```
-
-```json
-{"action":"write","path":"decisions.md","content":"# Decisions\n\nUse the accepted API contract.\n","version":"<version-from-read>"}
-```
-
-A read returns content and its current version; a missing/non-file path returns `moa/context-file-not-found`. Replacement requires that version; omit it only for creation. A concurrent modification rejects the stale replacement so the Agent can reread and merge. Keep `index.md` current. Paths cannot escape the context directory, and this tool does not write `notes.md` or `archived.md`. The acting Agent's native filesystem mode remains authoritative.
-
-## Background tools
-
-`moa_job_status` and `moa_job_stop` are scoped to managed participants:
-
-```json
-{"tool_call_id":"<opaque-handle>","wait_timeout":10}
-```
-
-Query uses the opaque handle returned in a background placeholder, not a guessed bare model call ID. `wait_timeout` is seconds, defaults to zero, and is bounded to 300 seconds. Query returns repeatable full canonical results after completion, or actual native job status/progress and output. The same handle cannot be used by another owner.
-
-```json
-{"tool_call_id":"<opaque-handle>"}
-```
-
-Cancel requests cancellation of that owned native job. `stopping` remains visible until its resource actually exits. It is not permission to cancel arbitrary jobs. Completion is durably recorded and automatically returned to the Agent; a placeholder is a Tool Message indicating transfer, not forged success under the original tool's output schema.
-
-## Completion criteria
-
-`completionVerification` defaults to `risk-triggered`. Direct calls to `pwsh`, `bash`, `edit` and `write` trigger independent acceptance even without a workspace change event. Execution assignments, workspace changes, repeated assignments, Worker failures and explicit review requests also trigger acceptance. In `on-demand` mode, the Coordinator requests it with `moa_review`. The tool applies to the unfinished human task. Original requirements and explicitly referenced source versions are captured before implementation. Set `true` to check every human task or `false` to disable the capability.
-
-For tasks with accepted assignments, `moa_read_checklist` includes anonymous receipts captured with the candidate. These identify the Worker number, role, dispatch batch, completion and delivery status where known. They establish participation only. The verifier still checks the actual answer, sources, files and required tests.
-
-With verification available, participants have:
-
-```json
-{"criteria":"All required tests pass and the documented CLI works.","promise":"The requested CLI change is implemented and verified."}
-```
-
-This is `moa_review`. For the Coordinator, it requests independent acceptance for this task. Ralph also checks for the exact promise in the final AI reply; use a natural completion statement rather than a machine marker. Successful delivery clears the binding, while interruption/restart retains it for the unfinished task. A Worker's call binds only that Worker's promise and cannot recursively start independent helpers.
-
-Once requested, the Coordinator gets independent native Rubric Builder and Outcome Verifier helpers. Builder sees original human requirements and source snapshots, not the Coordinator's tool criteria or implementation. Explicit human references to a revised specification capture another version of that path, anchored to the corresponding requirement; previous versions remain available. Unreferenced edits and internal notices do not update the requirements. Its sole tool is `moa_publish_checklist(rubric, tests_required)`, which submits source-anchored Markdown for the Host to write to `rubrics.md`; it has no file, shell, or delegation tools. Plain text is not a submission.
-
-Verifier reads the validated rubric and the current task's original human text in chronological order with `moa_read_checklist` and the complete frozen final-answer text for the current attempt with `moa_read_delivery`. An empty candidate remains empty. This lets it inspect a deliverable supplied directly in chat without inventing a file or running Bash just to read text. File artifacts and required builds/tests still need actual native inspection or completed execution; the author's claims are not evidence. Candidate snapshots are scoped to one review attempt and released on exit or interruption. Concrete `Partial` and `Block` issues return to the author for rework. Missing verdicts, `Partial`/`Block` reports without concrete issues, and missing Host evidence prerequisites are corrected by the same Verifier in the current native turn, without replacing the candidate or asking the author to repair its deliverable. A superseded or unavailable authoritative rubric retains the existing parent re-verification path. New eligible input and Stop can interrupt verification; queued later tasks cannot skip the current gate.
-
-The hidden Verifier submits its verdict with its private `moa_submit_review(status, issues)` tool. `status` is `Pass`, `Partial`, or `Block`; `issues` is an array of strings. Submission requests native completion. Once its protocol and Host prerequisites are satisfied, the review ends without another model response; incomplete submission receives precise feedback in that same review. The gate checks the completed tool batch, so submission does not race sibling reads or execution. It belongs to the current candidate only, and does not count as inspection or replace a required successful Bash execution. The existing plain/fenced JSON verdict forms remain compatible. This tool is absent from Coordinator and Worker inventories.
-
-Only the active Verifier receives required runtime facts for the current candidate: rubric-read success, another successful tool operation, whether execution is required, native successful-exit evidence and unavailable capability state. These are the Host's necessary prerequisites, not an assertion that artifacts, tests or all rubric properties are correct. The final gate and this read-only context use the same attempt-local collector; facts do not carry into a new candidate or survive cancellation.
-
-Its optional `runtime_blocked` boolean defaults to false; together with an observed native capability failure, true reports that the remaining tools cannot independently verify the task, while ordinary `Partial` and `Block` issues remain eligible for rework.
-
-Coordinator facts state whether automatic outcome verification is configured. When enabled, they identify the host-managed rubric and final verification flow; when disabled, they explicitly say so. A leftover rubric file or a retained helper does not determine the current setting.
+When a result needs independent review, the Coordinator can use `moa_dispatch` to give a `Critic` the specific claim and relevant sources. A check that needs a command goes to an `Executor`. Workers return their findings through the same delivery path as any other assignment. The Coordinator sends its final answer through the native conversation.
 
 ## UI and backend compatibility
 
-A real Worker turn returns its complete final committed AI message to `reportTo`, including an empty body when none exists. A message-driven background handoff is not a completed Worker task. Receipt identity and native committed message evidence prevent recovery from delivering the same result twice.
+A completed Worker turn delivers its result to `reportTo`, with an empty body if the Worker sent no final message. When a long report is saved to disk, the Coordinator can also read the original message through `moa_observe`. A message-driven background handoff is not a completed Worker task. Receipt identity and native committed message evidence prevent recovery from delivering the same result twice.
 
 The UI-only `projectMode/timeline(sessionId, workerId, limit, signal)` stream shows newest native turns with original input, final AI reply, and recorded artifacts. Its initial ten-turn UI window is independent of moa_observe's explicit history indices. It renders a two-line preview expandable to original Markdown, and does not call a model. Artifacts come from native deliverables and successful persisted file mutations, not guessed shell side effects.
 
@@ -259,9 +198,10 @@ The Remote service/storage/package identifiers retain their historical `projectM
 | --- | --- | --- |
 | `backgroundStrategy` | `llm-judge` | `after-seconds`, `new-message`, or `llm-judge`. |
 | `backgroundAfterSeconds` | `10` | Nonnegative threshold before applying the chosen slow-tool policy; declared backgroundOnMessage bypasses it for eligible input. |
-| `completionVerification` | `risk-triggered` | Automatic acceptance for risky work. Also supports `on-demand`, `true` and `false`. |
-| `thinCoordinator` | `false` | Set to `true` to withhold `coordinatorHeavyTools` from the Coordinator. |
-| `dataDirectory` | `.` | New workspace-root memory layout. Explicit private layouts and already saved paths remain supported. |
+| `thinCoordinator` | `true` | Set to `false` to let the Coordinator use native inspection and execution tools allowed by DSH. |
+| `dataDirectory` | `.` | Base directory for stored reports. |
+| `sessionScopedMemory` | `true` | Keep reports in a separate directory per session. |
+| `workerReportInlineMaxChars` | `6000` | Inline report limit. Larger reports can be saved with a preview and a path. |
 | `coordinatorHiddenTools` | Native delegation/workflow entries | Scoped replaced tool names; global preferences are not rewritten. |
 | `progressTextMaxChars` | `100` | UI/activity preview length; does not clip explicit history or automatic final results. |
 | `retryInitialDelayMs`, `retryMaxDelayMs`, `retryMaxAttempts` | `1000`, `30000`, `5` | Existing result-admission retry policy, not task execution retries. |

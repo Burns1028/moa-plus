@@ -121,10 +121,14 @@ function readyFixture(t, { stock = false } = {}) {
     );
     assert.equal(patched.status, 0, patched.stderr);
   }
-  const version = JSON.parse(
-    readFileSync(join(root, "package.json"), "utf8"),
-  ).version;
+  const plugin = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  const { version } = plugin;
   mkdirSync(join(modules, "dsh-plugin-project-mode"));
+  for (const entry of [plugin.main, plugin.exports["./client"].default]) {
+    const target = join(modules, plugin.name, entry);
+    mkdirSync(dirname(target), { recursive: true });
+    copyFileSync(join(root, entry), target);
+  }
   writeFileSync(
     join(modules, "dsh-plugin-project-mode/package.json"),
     JSON.stringify({ name: "dsh-plugin-project-mode", version }),
@@ -344,6 +348,20 @@ test("doctor and repeated setup preserve every ready runtime file", (t) => {
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /ready/i);
     assert.deepEqual(snapshot(directory), before);
+  }
+});
+
+test("a matching version alone cannot mark an older plugin build ready", (t) => {
+  const { directory, modules } = readyFixture(t);
+  for (const entry of ["index.js", "client.js"]) {
+    const file = join(modules, "dsh-plugin-project-mode/packages/project-mode/lib", entry);
+    const original = readFileSync(file);
+    writeFileSync(file, "previous build");
+    const result = cli("doctor", "--dir", directory);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /plugin build differs/);
+    assert.equal(readFileSync(file, "utf8"), "previous build");
+    writeFileSync(file, original);
   }
 });
 

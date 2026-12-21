@@ -3,7 +3,6 @@ import type { Context } from "@deepseek-ai/cordis";
 import type {} from "@deepseek-ai/dsh-client-ui-sidebar-right/client";
 import type { PropsRuntime, PropsLocale } from "@deepseek-ai/dsh-client-ui-slots";
 import { MenuItemButton } from "@deepseek-ai/dsh-client-ui-primitives";
-import { fileAddressFor } from "@deepseek-ai/dsh-util-workspace-path";
 import type { ProjectClient } from "./runtime.ts";
 import { useSelected } from "./hooks.ts";
 import { projectForSession } from "./tree.ts";
@@ -61,31 +60,14 @@ export function registerProjectPanels(
         );
         if (!sessionId || project?.project.mode !== "enabled") return null;
         return (
-          <>
-            <MenuItemButton
-              onSelect={() => {
-                onDismiss();
-                ctx.sidebarRight.openTabIn(sessionId, WORKERS);
-              }}
-            >
-              {t("workers")}
-            </MenuItemButton>
-            <MenuItemButton
-              onSelect={() => {
-                onDismiss();
-                ctx.sidebarRight.openResourceIn(
-                  sessionId,
-                  fileAddressFor(
-                    project.project.coordinatorSessionId,
-                    project.project.workspacePath,
-                    project.project.paths.notes,
-                  ),
-                );
-              }}
-            >
-              {t("notesPanel")}
-            </MenuItemButton>
-          </>
+          <MenuItemButton
+            onSelect={() => {
+              onDismiss();
+              ctx.sidebarRight.openTabIn(sessionId, WORKERS);
+            }}
+          >
+            {t("workers")}
+          </MenuItemButton>
         );
       },
     ),

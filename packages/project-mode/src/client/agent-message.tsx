@@ -5,6 +5,7 @@ import {
   extractMarkdownPlainText,
 } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { ContentBlock } from "@deepseek-ai/dsh-llm/types";
+import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type { SharedProps } from "./components.tsx";
 import type { IncomingAgentMessage } from "./tail.ts";
 import { useSelected, useStylesheet } from "./hooks.ts";
@@ -90,17 +91,17 @@ export function AgentMessage({
     source.senderId,
     source.workerId,
     source.coordinatorSessionId,
-  ].find((value): value is string => typeof value === "string" && value !== "");
+  ].find((value): value is SessionId => typeof value === "string" && value !== "");
   const name = useSelected(client.store.subscribe, () => {
+    if (id && (id === source.rootId || client.store.project(id)))
+      return t("fromCoordinator");
     if (typeof source.senderName === "string" && source.senderName)
       return source.senderName;
     for (const project of client.store.projects()) {
       const worker = project.workers.find((worker) => worker.workerId === id);
       if (worker) return worker.name;
-      if (project.project.coordinatorSessionId === id)
-        return t("fromCoordinator");
     }
-    return id === source.rootId || source.kind === "project-mode-assignment"
+    return source.kind === "project-mode-assignment"
       ? t("fromCoordinator")
       : t("fromAgent");
   });

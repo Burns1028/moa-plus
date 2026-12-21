@@ -1,8 +1,8 @@
-![MoA+ — Intelligence, multiplied. Coordinator 连接多个专业 Worker，通过独立上下文、直接通信与共享知识协作。](docs/media/moa-plus-banner.png)
+![MoA+ — Intelligence, multiplied. Coordinator 连接多个专业 Worker，通过独立会话、直接通信与共享工作区协作。](docs/media/moa-plus-banner.png)
 
 # MoA+
 
-**DeepSeek Harness 的多智能体协作插件——以结构化的并行算力与独立盲检，拓展单个底座模型的智能上限。**
+**DeepSeek Harness 的多智能体协作插件。让子助手并行处理独立任务，随时向其中一位补充要求，最后在主会话里看结论。**
 
 [English](README.md) | 简体中文
 
@@ -16,16 +16,15 @@
 
 ## 架构设计
 
-![Coordinator 统筹持久化 Workers，同伴互发消息并共享索引知识；主、子 Agent 运行在同一套 DSH 原生运行时之上。](docs/media/moa-collaboration.svg)
+已有信息够用时，主助手可以直接回答。遇到复杂排障，它可以让一名子助手追踪失败的请求，同时让另一名子助手核对服务是否宕机。两边各自汇报，主助手对照证据后给你一个结论。
 
-单线程 Agent 在复杂排障、大代码库探索与高风险修改中面临三个物理上限：**上下文腐化**、**串行探索瓶颈**与**自我确认偏误**。MoA+ 在 DSH 原生运行时之上，把任务拆分为清晰的控制面、执行面与独立验证面：
+MoA+ 在 DSH 上增加六个协调工具。
 
-- **主助手**可以在 DSH 授权范围内直接完成一项交付，也可以把相互独立的任务并行分给子助手。设置 `thinCoordinator: true` 后，执行命令、修改文件和大范围检索仍交给子助手。
-- **四类正交专家（执行面）**：`moa_dispatch` 可并行调度最多 20 个干净上下文的持久化 Worker——`Investigator`（只读查证与诊断）、`Executor`（代码修改、构建与测试）、`Critic`（独立审阅与可复现核查）、`Researcher`（联网与文档检索）；`moa_branch` 支持从已提交历史分叉，进行反事实方案对比。
-- **自适应工作区与算力路由**：`workspace` 默认 `auto`——只读角色、非 Git 目录和单写者任务直接在 `shared` 共享工作区运行，并发启动 ≥ 2 个写任务时自动使用独立 Git worktree 隔离并行写入（显式 `isolated` 保持严格校验），并通过 `moa_workspace`（`diff` / `land`）免 shell 检视差异与安全合流。每次派发可独立配置 `effort`（`low` / `medium` / `high`，通过原生 `agent.model.select()` 路由）、可选 `model`、`evidence_required` 与 `constraints`。
-- **直接通信与干净止损**：支持同伴点对点通信（`moa_message` 提供 `steer`/`queue` 异步通知与带死锁检测的同步 `request`/`reply_to`）、状态观察（`moa_observe`）与干净销毁重派（`moa_stop(destroy=true)`）；长耗时命令自动转入原生后台任务并在完成后回流。
-- **会话隔离记忆与指针回传**：每个会话的 `notes.md`、`archived.md`、`rubrics.md` 与落盘报告独立保存在 `<workspace>/.moa/sessions/<projectId>/`，通过主协调器专属 `moa_notes` 维护，消除跨会话污染；跨任务可复用的已证实事实沉淀在共享的 `context/index.md`（`moa_context`）。超过内联阈值（默认 6,000 字符）的子报告自动落盘并以有界预览 + 文件指针回传（**Pointer over Payload**）。
-- **独立验收**会在执行命令、修改文件、委派执行、工作区变更、多次派工、子助手失败或显式调用 `moa_review` 后启动。验收助手对照原始需求核查最终答复和实际产物。普通聊天、简单的文件读取可直接完成。
+- **分派和分支。** `moa_dispatch` 一次最多分派 20 名子助手。`moa_branch` 让新助手继承指定会话已提交的历史。
+- **消息沟通。** 助手之间用 `moa_message` 沟通。主助手可以通过 `moa_send_user_message` 在工作中途告诉你重要进展。
+- **观察和停止。** `moa_observe` 查看进度或等待汇报。`moa_stop` 停止子助手，也可以让它接手调整后的任务。
+
+子助手默认共用工作区，每项改动指定一位写入者。需要独立 Git 工作树时，可以指定 `workspace: "isolated"`。调查员（`Investigator`）负责查证，研究员（`Researcher`）检索资料，执行员（`Executor`）修改文件、运行测试。遇到需要独立复核的结论，主助手可请核查员（`Critic`）检查证据。执行工具和权限由 DSH 提供。默认由子助手执行命令，设置 `thinCoordinator: false` 后，主助手也能使用 DSH 授权的执行工具。
 
 在已启用 MoA+ 的主会话中输入 `@`，还可使用五个内置中文编排模板（**并行攻坚**、**多方会审**、**协同探索**、**迭代精修**、**统筹推进**），展开后可直接编辑发送。详见[编排指南](docs/orchestration.md)。
 
@@ -33,9 +32,9 @@
 
 ## 快速开始
 
-当前稳定版：**[MoA+ v0.3.4](https://github.com/Burns1028/moa-plus/releases/tag/v0.3.4)**。需要 **Node 24.9+**、npm 和 Git。
+上文的六个协调工具对应这份源码。下方命令安装的是稳定版 **[MoA+ v0.3.4](https://github.com/Burns1028/moa-plus/releases/tag/v0.3.4)**，它仍使用此前的工具集。要体验这份源码，请在当前仓库根目录从 `npm ci` 开始执行。
 
-克隆仓库并启动独立的 Web 运行时（内置匹配的 DSH `0.2.1-rc.3` 兼容环境，不会改动你本机的 Desktop 应用或 `~/.dsh`）：
+需要 **Node 24.9+**、npm 和 Git。每次测试不同构建时，请在仓库外另选一个空目录。以下示例在 `$HOME/moa-plus-web` 中准备独立的 DSH `0.2.1-rc.3` Web 环境，不影响本机 Desktop 应用或 `~/.dsh`。
 
 ```sh
 git clone --branch v0.3.4 --single-branch https://github.com/Burns1028/moa-plus.git
@@ -44,8 +43,8 @@ npm ci
 node scripts/apply-native-compat.mjs --dry-run
 node scripts/apply-native-compat.mjs --backup "$PWD/.superpowers/native-backup"
 npm run build
-node scripts/moa.mjs setup --dir /absolute/empty-moa-runtime
-node scripts/moa.mjs start --dir /absolute/empty-moa-runtime
+node scripts/moa.mjs setup --dir "$HOME/moa-plus-web"
+node scripts/moa.mjs start --dir "$HOME/moa-plus-web"
 ```
 
 启动后在原生设置中配置模型，新建会话并在首条消息前点亮 **MoA+** 即可开始。
@@ -63,7 +62,7 @@ MoA+ 完全复用 DSH 原生界面与交互语义：
 - **主会话里的进展**。主助手可以在工作中途告诉你哪些发现会影响结果。想看子助手的往来，可以点开对应的子会话。最终答复出现后，展开本轮过程即可回看进展。
 - **胶囊即子会话**：点击消息流中的 Worker 胶囊（或在侧边栏展开主会话）即可进入对应的原生子会话，随时直接向子智能体补充指令，主协调器会自动感知你的变更。
 - **随时人机纠偏**：团队执行期间主会话保持清爽可响应，原生 `steer`、`queue`、附件与文件引用照常可用。
-- **子智能体时间线与工作笔记**。在会话的视图菜单里点「子智能体」，就能按轮查看输入、输出和文件产物。工作笔记也可以从这里打开。
+- **子智能体时间线。** 在会话的视图菜单里点「子智能体」，按轮查看输入、输出和文件产物。
 
 ---
 

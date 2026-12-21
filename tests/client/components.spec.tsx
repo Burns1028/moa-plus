@@ -12,7 +12,6 @@ import {
 import {
   WorkerCapsuleList,
   ProjectToggle,
-  VerificationStrip,
 } from "../../packages/project-mode/src/client/components.tsx";
 import { ProjectClient } from "../../packages/project-mode/src/client/runtime.ts";
 import { en } from "../../packages/project-mode/src/client/locales.ts";
@@ -155,87 +154,6 @@ it("renders a minimal capsule with only icon and worker name while keeping full 
     expect(title).toContain("Medium effort");
     expect(title).toContain("OK 42");
     expect(title).not.toContain("|");
-  } finally {
-    client.dispose();
-  }
-});
-
-it("renders blind verification progress and settled phases for the matching turn", () => {
-  const client = new ProjectClient({} as any);
-  const base = snapshot();
-  try {
-    render(
-      <VerificationStrip
-        client={client}
-        sessionId={sid("parent")}
-        turn={3}
-        t={t}
-      />,
-    );
-    expect(screen.queryByRole("status")).toBeNull();
-    act(() =>
-      client.store.accept({
-        ...base,
-        revision: 2,
-        verification: { turn: 3, phase: "building-rubric", updatedAt: 10 },
-      }),
-    );
-    expect(screen.getByRole("status").textContent).toContain(
-      en["verification.building-rubric"],
-    );
-    act(() =>
-      client.store.accept({
-        ...base,
-        revision: 3,
-        verification: {
-          turn: 3,
-          phase: "rework",
-          issuesCount: 2,
-          issues: ["Missing unit test", "Typo in CLI output"],
-          rubric: "- Run tests [human]",
-          updatedAt: 20,
-        },
-      }),
-    );
-    expect(screen.getByRole("status").textContent).toContain(
-      "Blind review found 2 gap(s)",
-    );
-    expect(screen.getByText("Missing unit test")).toBeTruthy();
-    expect(screen.getByText("Typo in CLI output")).toBeTruthy();
-    expect(screen.getByText("- Run tests [human]")).toBeTruthy();
-    act(() =>
-      client.store.accept({
-        ...base,
-        revision: 4,
-        verification: {
-          turn: 3,
-          phase: "halted",
-          issuesCount: 2,
-          issues: ["Unresolved blocker"],
-          updatedAt: 25,
-        },
-      }),
-    );
-    expect(screen.getByRole("status").textContent).toContain(
-      "Blind review found 2 unresolved gap(s)",
-    );
-    act(() =>
-      client.store.accept({
-        ...base,
-        revision: 5,
-        verification: {
-          turn: 3,
-          phase: "passed",
-          rubric: "- Run tests [human]",
-          updatedAt: 30,
-        },
-      }),
-    );
-    expect(screen.getByRole("status").textContent).toContain(
-      en["verification.passed"],
-    );
-    // Deduplicated stylesheet injection: only one style element in document.head
-    expect(document.head.querySelectorAll('style[data-moa-style="moa-core"]')).toHaveLength(1);
   } finally {
     client.dispose();
   }

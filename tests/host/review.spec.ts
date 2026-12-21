@@ -238,8 +238,9 @@ it("retains uncertainty for an error thrown after a real native admission and re
       return response("done");
     };
     const native = f.ctx.subagents.startActivation.bind(f.ctx.subagents);
+    let admittedId: string | undefined;
     f.ctx.subagents.startActivation = async (...args: any[]) => {
-      await (native as any)(...args);
+      admittedId = (await (native as any)(...args)).messageId;
       throw new Error("receipt transport failed after acceptance");
     };
     const request = { action: "spawn" as const, name: "worker", task: "work" },
@@ -256,7 +257,8 @@ it("retains uncertainty for an error thrown after a real native admission and re
       "ambiguous",
       signal,
     )) as { workerId: ReturnType<typeof SessionId> };
-    expect(recovered).toMatchObject({ accepted: true });
+    expect(admittedId).toBeTruthy();
+    expect(recovered).toMatchObject({ accepted: true, messageId: admittedId });
     expect(await f.ctx.subagents.listChildren(agent.id)).toHaveLength(1);
     release();
     await f.ctx.agents.get(recovered.workerId)?.whenIdle();

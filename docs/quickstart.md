@@ -1,6 +1,6 @@
 # Run MoA+ in an isolated DSH Web runtime
 
-Set up the **MoA+ v0.3.4 stable release** in a separate local Web environment. Use the plugin and compatibility profile from this same release. The commands below clone the published **[v0.3.4](https://github.com/Burns1028/moa-plus/tree/v0.3.4)** tag.
+Set up the **MoA+ v0.3.4 stable release** in a separate local Web environment. Use the plugin and compatibility profile from this same release. For the current source checkout, skip the clone and directory change and use its own dependencies. The commands below clone the published **[v0.3.4](https://github.com/Burns1028/moa-plus/tree/v0.3.4)** tag.
 
 Requires **Node 24.9+**, npm, and Git, plus the matching **DSH 0.2.1-rc.3 compatibility runtime**. Its explicit manifest extends **22 native packages across 50 file paths**; stock rc.3 and runtimes prepared from another plugin revision cannot be substituted.
 
@@ -22,11 +22,11 @@ node scripts/moa.mjs doctor --dir /absolute/empty-moa-runtime
 node scripts/moa.mjs start --dir /absolute/empty-moa-runtime
 ```
 
-Check the read-only `doctor` result before starting. Resolve reported mismatches before configuring a model or sending a task.
+Check the read-only `doctor` result before starting. It compares the installed Host and Client files with this checkout, even when the version numbers match. Use a fresh `--dir` for a different build to preserve the existing runtime and its conversations.
 
 The compatibility command backs up the changed files before extending this checkout's dependencies. Setup installs the locked runtime and this plugin build in the chosen directory, with its own `home/`, `agents/`, configuration, documents, native backups, and plugin archive. It does not modify an installed Desktop app or reuse your personal `~/.dsh` profile.
 
-Worker record protection requires the matching native filesystem and shell providers. macOS uses Seatbelt; on Linux, install bubblewrap and make sure its user namespaces are available. Landlock-only, Windows ACL and unaudited custom runners cannot execute protected Worker shell commands with this path-specific policy. Windows native file inspection remains available. If a Verifier encounters that unavailable shell while commands are optional, it removes the tool for the current review and continues with actual file or candidate inspection. Required command execution still fails explicitly and waits for native cleanup. See [compatibility](compatibility.md) for the exact limits.
+Protecting existing Worker records requires the matching native filesystem and shell providers. macOS uses Seatbelt; on Linux, install bubblewrap and make sure its user namespaces are available. Landlock-only, Windows ACL and unaudited custom runners cannot execute protected Worker shell commands with this path-specific policy. Windows native file inspection remains available. See [compatibility](compatibility.md) for the exact limits.
 
 Keep the plugin build, runtime lockfile, and compatibility manifest from the same checkout. A dry-run preflight does not apply changes. The [compatibility guide](compatibility.md) covers manual installation and rollback.
 
@@ -57,13 +57,13 @@ The default location, `~/.dsh-project-mode/rc3`, and the profile/package names r
 
 ## Give the team its first task
 
-Use a Git workspace for default isolated Workers. Give the Coordinator a complete goal and observable expected result. It can create specialists with `moa_dispatch`, branch useful history with `moa_branch`, or continue existing Workers with `moa_message`. To work directly in the parent's directory, choose `workspace: "shared"` explicitly. See the [Tool API](tool-api.md) for current calls.
+Give the Coordinator a goal with an observable result. In the current source checkout, Workers share a workspace by default. Assign a single writer to each change. If an experiment needs a separate Git worktree, specify `workspace: "isolated"`. See the [Tool API](tool-api.md) for the six coordination tools.
 
 The [Note Bundle starter](../examples/note-bundle) is a small task fixture with one intentionally failing feature test. Copy it to a new workspace, initialize Git if using isolated Workers, and follow its feature request.
 
-Click a Worker capsule to enter its native conversation, give it instructions directly, and use Back to return to the Coordinator. Each finished Worker turn returns its complete final AI message to its designated reporting Agent; its conversation remains available for another assignment.
+Click a Worker capsule to enter its native conversation, give it instructions directly, and use Back to return to the Coordinator. Each finished Worker turn sends a report to the designated Agent. The conversation remains available for another assignment.
 
-New workspaces contain `notes.md`, `archived.md`, and `context/index.md`; independent acceptance can publish `rubrics.md`. Coordinator and Workers share Context even across isolated worktrees. Conversations in the same directory share these files, so use a separate workspace for an independent project. See [roles and common flows](moa-architecture.md) for the collaboration model.
+For a second opinion, ask a Worker to check a specific claim against the sources. Give tests and file changes to an `Executor`. See [roles and common flows](moa-architecture.md).
 
 For an optional collaboration prompt, type `@` and choose **并行攻坚**, **多方会审**, **协同探索**, **迭代精修**, or **统筹推进**. Selection inserts editable text; add the actual task and send normally. A simple chat acknowledgement or clarification does not require a team or workspace investigation. See the [orchestration guide](orchestration.md).
 

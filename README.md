@@ -1,8 +1,8 @@
-![MoA+ — Intelligence, multiplied. A Coordinator connects specialist Workers through isolated contexts, direct messaging, and shared knowledge in DeepSeek Harness.](docs/media/moa-plus-banner.png)
+![MoA+ — Intelligence, multiplied. A Coordinator connects specialist Workers through separate conversations, direct messages, and a shared workspace in DeepSeek Harness.](docs/media/moa-plus-banner.png)
 
 # MoA+
 
-**Multi-agent collaboration for DeepSeek Harness — scaling a single base model's effective intelligence through structured parallelism and independent blind verification.**
+**Multi-agent collaboration for DeepSeek Harness. Run independent tasks in parallel, steer individual Workers, and get one answer in the main conversation.**
 
 [简体中文](README.zh.md) | English
 
@@ -16,26 +16,25 @@
 
 ## Architecture
 
-![Coordinator directs persistent Workers; peers exchange messages and share indexed knowledge on the same native DSH runtime.](docs/media/moa-collaboration.svg)
+The Coordinator can answer directly from the conversation. For a debugging task, it might ask one Worker to trace a failing request and another to check whether the service was down. Both report their findings to the Coordinator, who reconciles the evidence and replies to you.
 
-Single-threaded agents hit three structural ceilings on deep debugging, large codebase exploration, and high-stakes edits: **context rot**, **serial latency**, and **self-confirmation bias**. MoA+ separates work into a clean control plane, execution plane, and independent verification plane on top of DSH's native runtime:
+MoA+ adds six coordination tools to DSH.
 
-- **Coordinator** can handle one deliverable directly under native DSH permissions. It can delegate independent work in parallel. Set `thinCoordinator: true` to reserve commands, writes and heavy inspection for Workers.
-- **Four Orthogonal Specialists (Execution Plane)**: `moa_dispatch` runs up to 20 isolated persistent Workers in parallel — `Investigator` (read-only evidence gathering and diagnosis), `Executor` (edits, builds, and tests), `Critic` (independent review and reproducible checks), and `Researcher` (web and documentation lookup). `moa_branch` forks committed history for counterfactual comparisons.
-- **Adaptive Workspaces & Compute Routing**: `workspace` defaults to `auto` — read-only roles, non-Git directories, and single-writer tasks run directly in `shared` mode, while >= 2 concurrent write workers automatically isolate edits in Git worktrees (explicit `isolated` stays strict) with Coordinator-level `moa_workspace` (`diff` / `land`) inspection and 3-way merge landing. Each assignment accepts per-worker `effort` (`low` / `medium` / `high` via native `agent.model.select()`), optional `model`, `evidence_required`, and `constraints`.
-- **Direct Messaging & Clean Pivoting**: `moa_message` supports asynchronous `notify` (`steer`/`queue`) and deadlock-checked blocking `request`/`reply_to`; `moa_observe` inspects status or waits natively; `moa_stop(destroy=true)` cleanly discards stale or polluted branches before redirecting. Slow tools promote to native background jobs automatically.
-- **Session-Isolated Memory & Pointer over Payload**: each session stores its own `notes.md`, `archived.md`, `rubrics.md`, and offloaded reports under `<workspace>/.moa/sessions/<projectId>/` via Coordinator-only `moa_notes`, eliminating cross-session contamination, while `context/index.md` (`moa_context`) preserves workspace-shared verified facts. Oversized worker reports (> 6,000 chars) automatically offload to disk and return a bounded preview plus file pointer.
-- **Independent verification** checks the proposed answer and artifacts against the original request after a command, edit, write, execution assignment, workspace change, multiple assignments, Worker failure or explicit `moa_review`. Chat and simple file lookups skip this step.
+- **Delegate and branch.** `moa_dispatch` can start up to 20 Workers in a batch. `moa_branch` starts a new Worker with a copy of a session's committed history.
+- **Exchange messages.** `moa_message` connects participants. `moa_send_user_message` lets the Coordinator share an important update with you while work continues.
+- **Follow and stop work.** `moa_observe` reads progress or waits for reports. `moa_stop` stops a Worker and can give it a revised task.
 
-Typing `@` in an enabled MoA+ Coordinator also exposes five built-in orchestration packs (**并行攻坚**, **多方会审**, **协同探索**, **迭代精修**, **统筹推进**) that expand into editable prompts. See the [orchestration guide](docs/orchestration.md).
+Workers share the workspace by default. Give each change one writer. Request `workspace: "isolated"` for a separate Git worktree. An `Investigator` gathers evidence, a `Researcher` looks up sources, and an `Executor` edits files or runs tests. When a claim needs a second opinion, the Coordinator can ask a `Critic` to check it. DSH supplies the underlying tools and permissions. By default, Workers handle execution. Set `thinCoordinator: false` to let the Coordinator use DSH's permitted execution tools as well.
+
+Type `@` in the main MoA+ conversation to choose one of five editable prompts (**并行攻坚**, **多方会审**, **协同探索**, **迭代精修**, **统筹推进**). See the [collaboration guide](docs/orchestration.md).
 
 ---
 
 ## Quick start
 
-Current stable release: **[MoA+ v0.3.4](https://github.com/Burns1028/moa-plus/releases/tag/v0.3.4)**. Requires **Node 24.9+**, npm, and Git.
+The six tools above describe this source checkout. The commands below install **[MoA+ v0.3.4](https://github.com/Burns1028/moa-plus/releases/tag/v0.3.4)**, the stable release with the earlier tool set. To test this checkout instead, open its root directory and start at `npm ci`.
 
-Clone the repository and launch an isolated Web runtime (prepared with the matching DSH `0.2.1-rc.3` compatibility profile without touching your personal Desktop app or `~/.dsh`):
+You’ll need **Node 24.9+**, npm and Git. Use a new, empty directory outside the checkout for each build. This example prepares DSH `0.2.1-rc.3` in `$HOME/moa-plus-web`, separate from your Desktop app and `~/.dsh`.
 
 ```sh
 git clone --branch v0.3.4 --single-branch https://github.com/Burns1028/moa-plus.git
@@ -44,8 +43,8 @@ npm ci
 node scripts/apply-native-compat.mjs --dry-run
 node scripts/apply-native-compat.mjs --backup "$PWD/.superpowers/native-backup"
 npm run build
-node scripts/moa.mjs setup --dir /absolute/empty-moa-runtime
-node scripts/moa.mjs start --dir /absolute/empty-moa-runtime
+node scripts/moa.mjs setup --dir "$HOME/moa-plus-web"
+node scripts/moa.mjs start --dir "$HOME/moa-plus-web"
 ```
 
 Configure a model in native settings, open a new conversation, and toggle **MoA+** on before your first message.
@@ -63,7 +62,7 @@ MoA+ integrates directly into DSH's native interface and interaction model:
 - **Updates in the main chat**. The Coordinator can share a finding while work continues. Open a Worker to follow its conversations. After the final answer, earlier updates are available in the turn’s process.
 - **Capsules are live child conversations**: click any Worker capsule (or expand the Coordinator in the sidebar) to open its native conversation and give direct instructions; the Coordinator observes your updates automatically.
 - **Live human steering**: while Workers execute, the Coordinator stays clean and responsive to native `steer`, `queue`, attachments, and file references.
-- **Workers timeline & working notes**. Open *Views → Workers* for each Worker’s inputs, outputs, and files by turn. The same menu opens the session’s working notes.
+- **Worker timeline.** Open *Views → Workers* for each Worker’s inputs, outputs, and files by turn.
 
 ---
 

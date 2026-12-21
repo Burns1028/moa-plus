@@ -2,52 +2,20 @@ import type { Context } from "@deepseek-ai/cordis";
 import type { Agent } from "@deepseek-ai/dsh-agent";
 import type { WorkAssignment } from "./agents.ts";
 
-export const READ_ONLY_ROLES = new Set<WorkAssignment["role"]>([
-  "Investigator",
-  "Critic",
-  "Researcher",
-  "Explorer",
-  "Planner",
-  "Deep Research",
-]);
-
-export const EXECUTION_ROLES = new Set<WorkAssignment["role"]>([
-  "Executor",
-  "General-purpose",
-]);
-
 /** Restrict inherited execution tools by cognitive role; own MoA communication tools remain available. */
 export function applyRoleRestrictions(
   ctx: Context,
   agent: Agent,
   role: WorkAssignment["role"],
-): () => void {
-  if (role === "Executor" || role === "General-purpose") return () => {};
+) {
+  if (role === "Executor" || role === "General-purpose") return;
   let names: readonly string[];
   switch (role) {
     case "Investigator":
-      names = [
-        "glob",
-        "grep",
-        "read",
-        "read_image",
-        "web_search",
-        "web_fetch",
-        "pwsh",
-        "bash",
-        "job_output",
-      ];
+      names = ["glob", "grep", "read", "read_image", "web_search", "web_fetch"];
       break;
     case "Critic":
-      names = [
-        "glob",
-        "grep",
-        "read",
-        "read_image",
-        "pwsh",
-        "bash",
-        "job_output",
-      ];
+      names = ["glob", "grep", "read", "read_image"];
       break;
     case "Researcher":
       names = ["web_search", "web_fetch", "read", "glob", "grep"];
@@ -61,6 +29,6 @@ export function applyRoleRestrictions(
       names = ["glob", "grep", "read"];
       break;
   }
-  const available = names.filter((name) => !!ctx.tools.get(name, agent));
-  return agent.ctx.tools.restrict({ allow: available });
+  const allow = names.filter((name) => !!ctx.tools.get(name, agent));
+  return { allow, dispose: agent.ctx.tools.restrict({ allow }) };
 }

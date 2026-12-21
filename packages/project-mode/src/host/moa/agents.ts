@@ -1,17 +1,8 @@
 import type {} from "@deepseek-ai/dsh-user-approval";
 import { withManagedAgent } from "./residency.ts";
-import { needsTaskContext } from "./completion.ts";
 import { randomUUID } from "node:crypto";
 import { observeForTurn } from "../native.ts";
-import {
-  accessProjectContext,
-  accessProjectNotes,
-  contextIndexPath,
-  type ProjectContextInput,
-  type ProjectNotesInput,
-} from "../project-memory.ts";
-import { READ_ONLY_ROLES } from "./roles.ts";
-import { identityMessage, workerReportingInstructions } from "../prompts/identity.ts";
+import { identityMessage } from "../prompts/identity.ts";
 import {
   inspectLingeringBackground,
   lingeringBackgroundKey,
@@ -195,26 +186,6 @@ export class MoAAgents {
       subprocess: presets?.serviceFor(agent, "subprocess") ?? agent.ctx.get("subprocess"),
     });
   }
-  /** Forward one self-contained human request, never runtime context, previous
-   * turns, attachment placeholders or an arbitrary subset of corrections. */
-  currentAssignment(agent: Agent, name: string): WorkAssignment {
-    const record = this.host.requireCoordinator(agent);
-    const events = agent.session.snapshotEvents();
-    const start = events.findLastIndex((e) => e.type === "turn/start" || e.type === "turn/end");
-    const boundary = events[start];
-    const input = boundary?.type === "turn/start" && !needsTaskContext(record, agent, boundary.data.turn)
-      ? events.slice(start + 1).filter((e): e is SessionEvent<"user/message"> =>
-          e.type === "user/message" && e.surfaceOp === "append" && e.data.source.kind === "user")
-      : [];
-    const request = input[0];
-    if (input.length !== 1 || !request || !agent.session.surface.nodes.includes(request.seq) ||
-        !request.data.content.every((block) => block.type === "text"))
-      throw new Error("moa/explicit-task-required: use tasks with the applicable instructions and file references");
-    const task = request.data.content.map((block) => block.text).join("\n");
-    if (!task.trim()) throw new Error("moa/explicit-task-required: provide a task description");
-    return { name, task, role: "Executor" };
-  }
-
   dispatch(
     agent: Agent,
     tasks: WorkAssignment[],
@@ -289,29 +260,6 @@ export class MoAAgents {
     if (ids.length !== tasks.length)
       throw new Error("moa/task-replay-mismatch");
     const manager = this.workspaceManager(agent);
-    // Smart auto-isolation: isolate write workers in Git worktrees only when
-    // concurrent writers could collide (>= 2 write workers in this batch or an
-    // existing running write worker). A single writer operates cleanly in the
-    // shared workspace with zero merge friction; explicit "isolated" stays strict.
-    const writersInBatch = tasks.filter(
-      (t) => !READ_ONLY_ROLES.has(t.role),
-    ).length;
-    const latestRecord = this.host.record(rootId);
-    const hasRunningWriter = (latestRecord?.workers ?? []).some((w) => {
-      if (w.lifecycle !== "active" && w.lifecycle !== "provisioning")
-        return false;
-      const desc = latestRecord?.operations[`moa:agent:${w.id}`] as
-        | AgentDescriptor
-        | undefined;
-      if (!desc || READ_ONLY_ROLES.has(desc.role)) return false;
-      const live = this.host.ctx.agents.get(SessionId(w.id));
-      return (
-        live?.status === "running" ||
-        Boolean(live?.moaHasPendingBackground) ||
-        w.lifecycle === "provisioning"
-      );
-    });
-    const concurrentWriters = writersInBatch > 1 || hasRunningWriter;
     const results = [];
     for (let i = 0; i < tasks.length; i++) {
       const item = tasks[i],
@@ -321,14 +269,6 @@ export class MoAAgents {
         | AgentDescriptor
         | undefined;
       if (!descriptor) {
-        const requestedWorkspace =
-          item.workspace === "isolated" || item.workspace === "shared"
-            ? item.workspace
-            : READ_ONLY_ROLES.has(item.role)
-              ? "shared"
-              : concurrentWriters
-                ? "auto"
-                : "shared";
         descriptor = {
           id: childId,
           creatorId: agent.id,
@@ -336,7 +276,7 @@ export class MoAAgents {
           role: item.role,
           nested: item.nested ?? false,
           sourceDirectory: this.host.ctx.workingDirectory.get(agent.session),
-          workspaceMode: requestedWorkspace,
+          workspaceMode: item.workspace === "isolated" ? "isolated" : "shared",
           ...(item.effort ? { effort: item.effort } : {}),
           ...(item.model ? { model: item.model } : {}),
           workspaceIncomplete: true,
@@ -419,10 +359,10 @@ export class MoAAgents {
       }
       const identity = identityMessage({
         id: childId,
+        role: descriptor.role,
         workdir: descriptor.workspace!.directory,
         isolated: descriptor.workspace!.mode === "isolated",
         reportTo: descriptor.reportTo,
-        reportingInstructions: workerReportingInstructions(contextIndexPath(record.project.paths), record.project.paths.notes, record.project.paths.archived),
       });
       const taskSections = [
         item.task,
@@ -430,7 +370,7 @@ export class MoAAgents {
           ? [`Required evidence:\n${item.evidence_required}`]
           : []),
         ...(item.constraints
-          ? [`Constraints & prohibitions:\n${item.constraints}`]
+          ? [`Constraints:\n${item.constraints}`]
           : []),
       ];
       try {
@@ -657,13 +597,6 @@ export class MoAAgents {
       await this.clearWorkspace(rootId, `moa:agent:${descriptor.id}`);
     }
   }
-  async sharedContext(
-    agent: Agent,
-    input: ProjectContextInput,
-    signal: AbortSignal,
-  ) {
-    return accessProjectContext(this.host, agent, input, signal);
-  }
   async stopWork(
     agent: Agent,
     childId: SessionId,
@@ -793,6 +726,27 @@ export class MoAAgents {
       this.host.notify();
     }
   }
+  // An idle child can still have its turn/end queued for ingestion. Once
+  // recorded, the next native step can consume the report from the outbox.
+  private awaitingReport(
+    rootId: SessionId,
+    recipient: SessionId,
+    children: readonly { workerId: SessionId }[],
+  ) {
+    if (!this.host.pendingOperations(rootId)) return false;
+    const current = this.host.record(rootId);
+    if (!current) return false;
+    return children.some(({ workerId }) => {
+      const seq = this.host.latestWorkerEnd(workerId);
+      return (
+        seq !== undefined &&
+        (this.descriptor(workerId)?.reportTo ?? rootId) === recipient &&
+        !current.completions.some(
+          (c) => c.workerId === workerId && c.turnEndSeq === seq,
+        )
+      );
+    });
+  }
   async observe(agent: Agent, input: TeamObservation, signal: AbortSignal) {
     const record = this.host.record(agent.id) ?? this.host.owner(agent.id);
     if (
@@ -801,8 +755,6 @@ export class MoAAgents {
       this.host.ctx.agents.get(agent.id) !== agent
     )
       throw new Error("moa/not-member");
-    if (input.wait === "selected" && !input.ids?.length)
-      throw new Error("moa/selection-required");
     if (
       input.history &&
       (!Number.isInteger(input.history.offset) ||
@@ -812,6 +764,7 @@ export class MoAAgents {
     )
       throw new Error("moa/invalid-history-window");
     if (input.wait) this.waiting.add(agent.id);
+    const rootId = SessionId(record.project.coordinatorSessionId);
     const deadline = Date.now() + (input.timeoutMs ?? 30000);
     try {
       for (;;) {
@@ -827,9 +780,7 @@ export class MoAAgents {
             signal,
           );
           const ids = new Set(direct.map((child) => child.id));
-          const current =
-            this.host.record(SessionId(record.project.coordinatorSessionId)) ??
-            record;
+          const current = this.host.record(rootId) ?? record;
           const selected = current.workers.filter(
             (worker) =>
               ids.has(SessionId(worker.id)) &&
@@ -875,7 +826,7 @@ export class MoAAgents {
             ? await Promise.all(
                 selected.map((worker) =>
                   this.host.readHistory(
-                    SessionId(record.project.coordinatorSessionId),
+                    rootId,
                     SessionId(worker.id),
                     input.history!.offset,
                     input.history!.limit,
@@ -892,14 +843,23 @@ export class MoAAgents {
             ...(history ? { history } : {}),
           };
           if (!input.wait) return snapshot;
-          if (agent.inbox.nextStep.length)
+          signal.throwIfAborted();
+          // Successful reports from the requested workers satisfy this wait.
+          // Leave them in the native inbox for the same next model step.
+          const completions = (this.host.record(rootId) ?? current).completions;
+          if (agent.inbox.nextStep.some(({ source }) =>
+            source.kind !== "project-mode-result" ||
+            !children.some(child => child.workerId === source.workerId) ||
+            completions.findLast(c => c.id === source.completionId)?.outcome !== "completed"
+          ))
             return { ...snapshot, reason: "interrupted" as const };
           if (
             children.every(
               (child) =>
                 child.status === "idle" ||
-                (input.wait === "all" && child.acknowledgedLingering),
-            )
+                ((!input.ids || input.wait === "all") && child.acknowledgedLingering),
+            ) &&
+            !this.awaitingReport(rootId, agent.id, children)
           )
             return { ...snapshot, reason: "done" as const };
           const remaining = deadline - Date.now();
@@ -930,28 +890,5 @@ export class MoAAgents {
     } finally {
       if (input.wait) this.waiting.delete(agent.id);
     }
-  }
-  notes(agent: Agent, input: ProjectNotesInput, signal: AbortSignal) {
-    return accessProjectNotes(this.host, agent, input, signal);
-  }
-  async inspectWorkspace(
-    agent: Agent,
-    workerId: SessionId,
-    action: "diff" | "land",
-    signal: AbortSignal,
-  ) {
-    const record = this.host.requireCoordinator(agent);
-    const worker = this.host.worker(record, workerId);
-    if (worker.lifecycle === "deleted")
-      throw new Error("moa/worker-not-active");
-    const desc = record.operations[`moa:agent:${workerId}`] as unknown as
-      | AgentDescriptor
-      | undefined;
-    if (!desc?.workspace)
-      throw new Error("moa/workspace-unavailable");
-    const manager = this.workspaceManager(agent);
-    return action === "diff"
-      ? manager.diff(desc.workspace, signal)
-      : manager.land(desc.workspace, signal);
   }
 }

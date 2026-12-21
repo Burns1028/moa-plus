@@ -106,7 +106,7 @@ export class CompletionOutbox {
           if (offloadedPath) {
             reportPath = offloadedPath;
             const headLen = Math.floor(maxInline * 0.65);
-            const tailLen = Math.max(400, Math.floor(maxInline * 0.25));
+            const tailLen = Math.floor(maxInline * 0.25);
             const preview = [
               fullText.slice(0, headLen).trimEnd(),
               `\n\n... [${fullText.length - headLen - tailLen} chars omitted to keep Coordinator context clean; full report saved to: ${offloadedPath}] ...\n\n`,

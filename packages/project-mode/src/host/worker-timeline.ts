@@ -1,7 +1,7 @@
 import type {} from "@deepseek-ai/dsh-tool-present/types";
 import type { SessionId } from "@deepseek-ai/dsh-session";
 import type { UserMessage } from "@deepseek-ai/dsh-llm";
-import { isAbsolute } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 import type {
   WorkerTimelinePage,
   WorkerTimelineTurn,
@@ -9,10 +9,9 @@ import type {
 import type { HostAccess } from "./host-access.ts";
 import { abortableChange } from "./native.ts";
 import { messageContent } from "./message-content.ts";
-import { contextIndexPath } from "./project-memory.ts";
 import {
   identityMessage,
-  workerReportingInstructions,
+  legacyReportingInstructions,
 } from "./prompts/identity.ts";
 import type { RecordState, Worker } from "./state.ts";
 
@@ -47,20 +46,22 @@ function birthIdentity(record: RecordState, worker: Worker) {
   )
     return undefined;
   const paths = record.project.paths;
-  return {
-    messageId: assignment.messageId,
-    prefix: `${identityMessage({
-      id: worker.id,
-      workdir: workspace.directory,
-      isolated: workspace.mode === "isolated",
-      reportTo: descriptor.reportTo,
-      reportingInstructions: workerReportingInstructions(
-        contextIndexPath(paths),
-        paths.notes,
-        paths.archived,
-      ),
-    })}\n\n`,
+  const identity = {
+    id: worker.id,
+    workdir: workspace.directory,
+    isolated: workspace.mode === "isolated",
+    reportTo: descriptor.reportTo,
   };
+  const prefixes: string[] = [];
+  if ("notes" in paths) {
+    const reportingInstructions = legacyReportingInstructions(
+      paths.index ?? resolve(paths.context, "index.md"), paths.notes, paths.archived,
+    );
+    prefixes.push(identityMessage({ ...identity, reportingInstructions }) + "\n\n");
+  }
+  if (typeof descriptor.role === "string")
+    prefixes.push(`${identityMessage({ ...identity, role: descriptor.role })}\n\n`);
+  return { messageId: assignment.messageId, prefixes };
 }
 
 /** Project only exactly verified wrappers; durable dialogue text stays intact. */
@@ -78,9 +79,9 @@ function displayText(
     (source.kind === "user" || source.kind === "project-mode-assignment") &&
     birth?.messageId === message.id
   )
-    prefix = birth.prefix;
+    prefix = birth.prefixes.find((value) => first.text.startsWith(value)) ?? "";
   else return undefined;
-  if (!first.text.startsWith(prefix)) return undefined;
+  if (!prefix || !first.text.startsWith(prefix)) return undefined;
   return [
     first.text.slice(prefix.length),
     ...message.content

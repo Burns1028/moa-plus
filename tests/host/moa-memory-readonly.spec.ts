@@ -7,8 +7,17 @@ import { fixture, response } from "./fixture.ts";
 import { withManagedAgent } from "../../packages/project-mode/src/host/moa/residency.ts";
 import { bindWorkerMemoryPolicy } from "../../packages/project-mode/src/host/moa/worker-memory-policy.ts";
 
+async function restoreLegacyRecords(f: Awaited<ReturnType<typeof fixture>>, id: SessionId) {
+  const paths = { root: f.root, notes: join(f.root, "notes.md"), archived: join(f.root, "archived.md"), context: join(f.root, "context") };
+  await writeFile(paths.notes, "Legacy coordinator record");
+  await writeFile(paths.archived, "Legacy archive");
+  const table = f.ctx.storageDomain.get("project_mode").table("projects");
+  await table.update(id, record => ({ ...record, project: { ...record.project, paths } }));
+  return paths;
+}
+
 it.each(["shared", "isolated"] as const)(
-  "restricts the actual shared records for a %s Worker while other writes and Context remain usable",
+  "restricts the actual shared records for a %s Worker without blocking unrelated files",
   async (workspace) => {
     const f = await fixture();
     const signal = new AbortController().signal;
@@ -48,13 +57,13 @@ it.each(["shared", "isolated"] as const)(
         meta: { cwd: f.root },
         agentOptions: { provider: "test", model: "test" },
       });
-      const mode = await f.ctx.projectMode.setEnabled(
+      await f.ctx.projectMode.setEnabled(
         parent.id,
         true,
         0,
         "enable",
       );
-      const paths = mode.paths!;
+      const paths = await restoreLegacyRecords(f, parent.id);
       const [receipt] = await (f.ctx.projectMode as any).moa.dispatch(
         parent,
         [
@@ -125,28 +134,8 @@ it.each(["shared", "isolated"] as const)(
             ownWrite.isError,
             JSON.stringify({ own, paths, result: ownWrite }),
           ).toBe(false);
-          expect(
-            await (f.ctx.projectMode as any).moa.sharedContext(
-              worker,
-              {
-                action: "write",
-                path: "confirmed.md",
-                content: "reusable knowledge",
-              },
-              signal,
-            ),
-          ).toMatchObject({ operation: "create" });
-          expect(
-            (
-              await exec(parent, "moa_notes", {
-                action: "write",
-                file: "notes",
-                content: "Coordinator update",
-              })
-            ).isError,
-          ).toBe(false);
           expect(await readFile(paths.notes, "utf8")).toBe(
-            "Coordinator update",
+            "Legacy coordinator record",
           );
           if (workspace === "shared") {
             const [leaf] = await (f.ctx.projectMode as any).moa.dispatch(
@@ -252,12 +241,13 @@ it("keeps Worker restrictions until background cancellation cleanup actually joi
       meta: { cwd: f.root },
       agentOptions: { provider: "test", model: "test" },
     });
-    const mode = await f.ctx.projectMode.setEnabled(
+    await f.ctx.projectMode.setEnabled(
       parent.id,
       true,
       0,
       "enable",
     );
+    const paths = await restoreLegacyRecords(f, parent.id);
     f.ctx.tools.register({
       name: "held",
       description: "hold native cleanup",
@@ -277,7 +267,7 @@ it("keeps Worker restrictions until background cancellation cleanup actually joi
         expect(
           f.ctx.sandboxPolicy.resolve({ session: exec.agent!.session })
             .readOnlyPaths,
-        ).toContain(mode.paths!.notes);
+        ).toContain(paths.notes);
         return "joined";
       },
     });
@@ -323,7 +313,7 @@ it("keeps Worker restrictions until background cancellation cleanup actually joi
     const worker = await started.promise;
     expect(
       f.ctx.sandboxPolicy.resolve({ session: worker.session }).readOnlyPaths,
-    ).toContain(mode.paths!.notes);
+    ).toContain(paths.notes);
     let disposed = false;
     const unloading = f.plugin.dispose().then(() => {
       disposed = true;
@@ -332,7 +322,7 @@ it("keeps Worker restrictions until background cancellation cleanup actually joi
     expect(disposed).toBe(false);
     expect(
       f.ctx.sandboxPolicy.resolve({ session: worker.session }).readOnlyPaths,
-    ).toContain(mode.paths!.notes);
+    ).toContain(paths.notes);
     cleanup.resolve();
     await unloading;
     expect(

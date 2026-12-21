@@ -3,7 +3,7 @@
 Read README.md, docs/moa-architecture.md, docs/architecture.md and CONTRIBUTING.md before changing behavior.
 
 - Use native DSH Agent Loop, sessions, projection, delivery, filesystem permissions and Stop semantics. Do not add a second scheduler or task-specific delegation gates.
-- The Coordinator owns notes.md and archived.md. Both roles maintain reusable knowledge through context/index.md (preserve existing legacy index paths) and progressive loading. Role prompts explain goals, responsibilities and operating flow clearly.
+- Keep MoA+ focused on coordination. Reuse Worker conversations and reports for follow-ups. Preserve existing project records and their read-only protections. New projects need only report storage.
 - Preserve same-native-turn result consumption and recovery deduplication. An ended Worker turn returns its full final AI message, including an empty body when no AI message was committed.
 - Preserve capsule ownership by turn and human-message segment. Do not move old capsules or create new participation on passive reads. Deleted Workers disappear from active MoA views and capsules while native history remains.
 - Keep native UI changes narrow. Sidebar extension uses the declared branch seam; ordinary rows, controls and native tabs must remain intact.

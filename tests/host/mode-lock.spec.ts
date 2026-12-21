@@ -128,7 +128,7 @@ it("recovers legacy enabled history as fixed mode without waking it", async () =
     const before = agent.session.snapshotEvents();
     const requests = f.adapter.requests.length;
     await f.plugin.dispose();
-    await f.ctx.plugin(ProjectMode, { completionVerification: false });
+    await f.ctx.plugin(ProjectMode, {});
     await f.ctx.projectMode.snapshot(agent.id);
     expect(f.ctx.projectMode.mode(agent.id)).toMatchObject({
       modeLocked: true,
@@ -159,7 +159,7 @@ it.each(["draft", "disabled-history"] as const)(
         return { ...r, project };
       });
       await f.plugin.dispose();
-      await f.ctx.plugin(ProjectMode, { completionVerification: false });
+      await f.ctx.plugin(ProjectMode, {});
       await f.ctx.projectMode.snapshot(agent.id);
       const mode = f.ctx.projectMode.mode(agent.id);
       expect(mode).toMatchObject({

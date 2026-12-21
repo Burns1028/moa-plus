@@ -1,11 +1,50 @@
 import type { SessionEvent } from "@deepseek-ai/dsh-session";
 import type { UserMessage } from "@deepseek-ai/dsh-llm";
-import type { WorkerActivity, WorkerInputView } from "../shared/index.ts";
+import type {
+  WorkerActivity,
+  WorkerInputView,
+  WorkerView,
+} from "../shared/index.ts";
 import type { HostAccess } from "./host-access.ts";
 import { SessionId } from "@deepseek-ai/dsh-session";
 import { observeForTurn } from "./native.ts";
 import { messageSchema } from "./state.ts";
 import { messageContent } from "./message-content.ts";
+
+/** The coordinator already has its assignments and delivered reports in history. */
+export function workerInputContext(worker: WorkerView) {
+  const {
+    workerId,
+    name,
+    role,
+    phase,
+    availability,
+    workspaceBranch,
+    activity,
+  } = worker;
+  const inputs = new Map<string, WorkerInputView>();
+  if (activity) {
+    const { latestInput, lastUserInput, pendingUserInputs } = activity;
+    for (const input of [latestInput, lastUserInput, ...pendingUserInputs]) {
+      if (input && input.actor !== "coordinator")
+        inputs.set(input.messageId, input);
+    }
+  }
+  return {
+    workerId,
+    name,
+    role,
+    phase,
+    availability,
+    workspaceBranch,
+    progressText: phase === "idle" ? undefined : worker.progressText,
+    queueLength: worker.queueLength === 0 ? undefined : worker.queueLength,
+    pendingSteerCount:
+      worker.pendingSteerCount === 0 ? undefined : worker.pendingSteerCount,
+    pendingUserInputCount: activity?.pendingUserInputCount || undefined,
+    inputs: activity ? [...inputs.values()] : null,
+  };
+}
 
 /** Read native committed messages and the native Inbox; no shadow task queue. */
 export async function readWorkerActivity(

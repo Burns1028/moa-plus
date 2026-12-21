@@ -30,14 +30,11 @@ jobs:
           tests/host/moa-workspaces.spec.ts
           tests/host/project-memory.spec.ts
           tests/host/tool-name-migration.spec.ts
-          tests/host/completion-source-references.spec.ts
           tests/native-contract/moa-background.spec.ts
           tests/client/worker-parent.spec.ts
           tests/host/coordinator-guidance.spec.ts
-          tests/host/moa-completion.spec.ts
-          tests/host/completion-helper-failure.spec.ts
-          tests/host/completion-context.spec.ts
-          tests/host/review-protocol.spec.ts
+          tests/host/config-defaults.spec.ts
+          tests/host/antifragile-architecture.spec.ts
           tests/host/completion-outbox-stop.spec.ts
           tests/host/moa-observe-history.spec.ts
           tests/host/orchestration-prompts.spec.ts

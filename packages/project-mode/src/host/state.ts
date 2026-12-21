@@ -13,13 +13,14 @@ import {
 import type { ProjectionDefinition } from "@deepseek-ai/dsh-session-projection";
 
 const id = z.string().min(1);
-export const pathsSchema = z.object({
+const legacyPaths = z.object({
   root: id,
   context: id,
   notes: id,
   archived: id,
   index: id.optional(),
 });
+export const pathsSchema = z.union([legacyPaths, z.object({ root: id, reports: id })]);
 export const projectSchema = z.object({
   version: z.literal(1),
   id,

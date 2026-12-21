@@ -4,7 +4,6 @@ import { SessionId } from "@deepseek-ai/dsh-session";
 import { z } from "zod";
 import type { MoAAgents } from "./agents.ts";
 import type { HostAccess } from "../host-access.ts";
-import type { CompletionVerificationMode } from "../config.ts";
 import { toolOperationId } from "../native.ts";
 import { peerMessageSchema, type MoAMessageBroker } from "./messages.ts";
 
@@ -89,7 +88,7 @@ export function createWorkStopper(agents: MoAAgents) {
   return defineTool({
     name: moaToolNames.stop,
     description:
-      "Stop and join a direct child when its premise is invalidated, a route stalls, or its work is obsolete. Retain history/workspace by default; set destroy=true to discard polluted branches cleanly and remove owned isolated worktrees; use continue_with to redirect after exit.",
+      "Stop a direct child and await exit. Keep history and workspace by default. Use continue_with to redirect.",
     parameters: {
       id: { type: "string", required: true, description: "Direct child ID" },
       destroy: {
@@ -138,87 +137,60 @@ const acceptedRoleEnum = [
   "General-purpose",
 ] as const;
 
-const assignmentSchema = z.object({
-  tasks: z
-    .array(
-      z.object({
-        name: z.string().min(1),
-        task: z.string().min(1),
-        role: z.enum(acceptedRoleEnum),
-        workspace: z.enum(["auto", "shared", "isolated"]).optional(),
-        reportTo: z.string().min(1).optional(),
-        nested: z.boolean().optional(),
-        evidence_required: z.string().min(1).optional(),
-        constraints: z.string().min(1).optional(),
-        effort: z.enum(["low", "medium", "high"]).optional(),
-        model: z.string().min(1).optional(),
-      }),
-    )
-    .min(1)
-    .max(20),
+const optionalText = z.string().trim().optional().transform(value => value || undefined);
+const assignment = z.object({
+  name: z.string().trim().min(1),
+  task: z.string().trim().min(1),
+  role: z.enum(acceptedRoleEnum),
+  workspace: z.enum(["shared", "isolated"]).optional(),
+  reportTo: optionalText,
+  nested: z.boolean().optional(),
+  evidence_required: optionalText,
+  constraints: optionalText,
+  effort: z.enum(["low", "medium", "high"]).optional(),
+  model: optionalText,
 });
-const roleDescription =
-  "Investigator: read-only diagnosis with read/inspect/web/shell. Executor: full native tools for running commands, editing files, builds and tests. Critic: independently test a specific disputed claim with read-only evidence. Researcher: web_search, web_fetch, read, glob and grep.";
-export function createWorkDispatcher(agents: MoAAgents, verification: CompletionVerificationMode) {
-  const review = verification === true || verification === "risk-triggered"
-    ? " The Host independently verifies Executor deliverables before final delivery. Assign extra reviewers only a distinct unresolved question."
-    : "";
+const assignmentSchema = z.object({ tasks: z.array(assignment).min(1).max(20) });
+const branchSchema = assignment.extend({ source: z.string().trim().min(1) });
+const assignmentParameters = {
+  name: { type: "string", required: true },
+  task: { type: "string", required: true },
+  role: {
+    type: "string",
+    required: true,
+    enum: publicRoleEnum,
+    description:
+      "Investigator traces causes in source material. Critic checks a specific claim against evidence. Researcher searches web and files. Executor runs commands, edits and tests.",
+  },
+  workspace: {
+    type: "string",
+    enum: ["shared", "isolated"],
+    description: "Shared by default. Isolated creates a separate Git worktree.",
+  },
+  evidence_required: { type: "string", description: "Key evidence to cite." },
+  constraints: { type: "string", description: "Scope and restrictions." },
+  effort: {
+    type: "string",
+    enum: ["low", "medium", "high"],
+    description: "Low for lookups, medium for bounded checks, high for complex reasoning.",
+  },
+  model: { type: "string", description: "Optional configured model ID." },
+  reportTo: { type: "string", description: "Recipient session ID. Defaults to the creator." },
+  nested: { type: "boolean" },
+} as const;
+
+export function createWorkDispatcher(agents: MoAAgents) {
   return defineTool({
     name: moaToolNames.dispatch,
-    description: "Delegate a self-contained request with owner, or give specialists explicit tasks. Choose exactly one form." + review,
+    description: "Assign one task per specialist. Group independent tasks in one call to run them in parallel.",
     parameters: {
-      owner: {
-        type: "string",
-        description: "Coordinator only. Use alone to name one Executor receiving this turn's single human text verbatim for discovery, execution and checks.",
-      },
       tasks: {
         type: "array",
-        description: "Alternative to owner. Explicit assignments for independent workstreams, attachments, prior context or a specific role.",
+        required: true,
+        description: "One focused question per worker with relevant context and attachment references.",
         items: {
           type: "object",
-          properties: {
-            name: { type: "string", required: true },
-            task: { type: "string", required: true },
-            role: {
-              type: "string",
-              required: true,
-              enum: [...publicRoleEnum],
-              description: roleDescription,
-            },
-            workspace: {
-              type: "string",
-              enum: ["auto", "shared", "isolated"],
-              description:
-                "auto (default): shared for read-only roles, non-Git dirs, or a single writer; isolated Git worktrees when >=2 write workers run concurrently. Pass isolated explicitly to force a worktree.",
-            },
-            evidence_required: {
-              type: "string",
-              description:
-                "Concrete proof the worker must bring back (file paths, commands/exit codes, exact records).",
-            },
-            constraints: {
-              type: "string",
-              description:
-                "Explicit prohibitions and scope boundaries (e.g., do not kill running user GUI apps or modify files).",
-            },
-            effort: {
-              type: "string",
-              enum: ["low", "medium", "high"],
-              description:
-                "Optional reasoning effort routing: low/medium for fast parallel lookups, high for deep debugging, coding, or blind critique.",
-            },
-            model: {
-              type: "string",
-              description:
-                "Optional model ID override when heterogeneous models are configured.",
-            },
-            reportTo: {
-              type: "string",
-              description:
-                "Omit to report to the creating Agent. To change recipient, use an actual existing session ID, never a role label or null.",
-            },
-            nested: { type: "boolean" },
-          },
+          properties: assignmentParameters,
           additionalProperties: false,
         },
       },
@@ -226,11 +198,7 @@ export function createWorkDispatcher(agents: MoAAgents, verification: Completion
     output,
     async execute(args, exec) {
       if (!exec.agent) throw new Error("moa/agent-required");
-      if ((args.owner === undefined) === (args.tasks === undefined))
-        throw new Error("moa/choose-owner-or-tasks: supply either owner or tasks");
-      const tasks = args.owner === undefined
-        ? assignmentSchema.parse(args).tasks
-        : [agents.currentAssignment(exec.agent, z.string().trim().min(1).parse(args.owner))];
+      const { tasks } = assignmentSchema.parse(args);
       return JSON.stringify(
         await agents.dispatch(
           exec.agent,
@@ -247,162 +215,25 @@ export function createContextBrancher(agents: MoAAgents) {
   return defineTool({
     name: moaToolNames.branch,
     description:
-      "Fork a new specialist from a selected project member's committed conversation history with a fresh identity — ideal for testing competing counterfactual approaches from shared findings.",
+      "Fork a specialist with a new identity from a project member's committed history.",
     parameters: {
       source: {
         type: "string",
         required: true,
         description: "Source agent session ID",
       },
-      name: { type: "string", required: true },
-      task: { type: "string", required: true },
-      role: {
-        type: "string",
-        required: true,
-        enum: [...publicRoleEnum],
-        description: roleDescription,
-      },
-      workspace: { type: "string", enum: ["auto", "shared", "isolated"] },
-      evidence_required: { type: "string" },
-      constraints: { type: "string" },
-      effort: { type: "string", enum: ["low", "medium", "high"] },
-      model: { type: "string" },
-      reportTo: {
-        type: "string",
-        description:
-          "Omit to report to the creating Agent. To change recipient, use an actual existing session ID, never a role label or null.",
-      },
-      nested: { type: "boolean" },
+      ...assignmentParameters,
     },
     output,
     async execute(args, exec) {
       if (!exec.agent) throw new Error("moa/agent-required");
-      const { source, ...item } = z
-        .object({
-          source: z.string().min(1),
-          ...assignmentSchema.shape.tasks.element.shape,
-        })
-        .parse(args);
+      const { source, ...item } = branchSchema.parse(args);
       return JSON.stringify(
         await agents.branch(
           exec.agent,
           SessionId(source),
           item,
           toolOperationId(exec),
-          exec.signal,
-        ),
-      );
-    },
-  });
-}
-
-export function createSharedContextAccess(agents: MoAAgents) {
-  return defineTool({
-    name: moaToolNames.context,
-    description:
-      "Read or write verified, cross-task reusable workspace knowledge under context/. Never dump ephemeral task logs here. For updates, read version first and supply it; keep index.md current.",
-    parameters: {
-      action: { type: "string", required: true, enum: ["read", "write"] },
-      path: {
-        type: "string",
-        required: true,
-        description: "Path within the shared context directory",
-      },
-      content: {
-        type: "string",
-        description: "Complete file content for write",
-      },
-      version: {
-        type: "string",
-        description: "Version from read; omit only when creating a file",
-      },
-    },
-    output,
-    async execute(args, exec) {
-      if (!exec.agent) throw new Error("moa/agent-required");
-      const input = z
-        .object({
-          action: z.enum(["read", "write"]),
-          path: z.string().min(1),
-          content: z.string().optional(),
-          version: z.string().min(1).optional(),
-        })
-        .parse(args);
-      return JSON.stringify(
-        await agents.sharedContext(exec.agent, input, exec.signal),
-      );
-    },
-  });
-}
-
-export function createCoordinatorNotesAccess(agents: MoAAgents) {
-  return defineTool({
-    name: moaToolNames.notes,
-    description:
-      "Coordinator-only access to this session's private working memory (notes.md) and archive (archived.md). Keep notes concise: goal, verified facts with pointers, disproved hypotheses, active workers, and open uncertainties.",
-    parameters: {
-      action: { type: "string", required: true, enum: ["read", "write"] },
-      file: {
-        type: "string",
-        required: true,
-        enum: ["notes", "archived"],
-        description: "Session memory file to read or write",
-      },
-      content: {
-        type: "string",
-        description: "Complete file content for write",
-      },
-    },
-    output,
-    async execute(args, exec) {
-      if (!exec.agent) throw new Error("moa/agent-required");
-      const input = z
-        .object({
-          action: z.enum(["read", "write"]),
-          file: z.enum(["notes", "archived"]),
-          content: z.string().optional(),
-        })
-        .parse(args);
-      return JSON.stringify(
-        await agents.notes(exec.agent, input, exec.signal),
-      );
-    },
-  });
-}
-
-export function createWorkspaceTool(agents: MoAAgents) {
-  return defineTool({
-    name: moaToolNames.workspace,
-    description:
-      "Inspect net changes (action=diff) or safely apply changes into the main workspace (action=land) for an isolated worktree Worker without needing shell tools on the Coordinator.",
-    parameters: {
-      id: {
-        type: "string",
-        required: true,
-        description: "Worker session ID whose workspace to inspect or land",
-      },
-      action: {
-        type: "string",
-        required: true,
-        enum: ["diff", "land"],
-        description:
-          "diff returns file stat and patch against the worktree snapshot base; land applies those changes cleanly to the main workspace via 3-way git apply.",
-      },
-    },
-    output,
-    async execute(args, exec) {
-      if (!exec.agent) throw new Error("moa/agent-required");
-      const input = z
-        .object({
-          id: z.string().min(1),
-          action: z.enum(["diff", "land"]),
-        })
-        .parse(args);
-      return JSON.stringify(
-        await agents.inspectWorkspace(
-          exec.agent,
-          SessionId(input.id),
-          input.action,
           exec.signal,
         ),
       );

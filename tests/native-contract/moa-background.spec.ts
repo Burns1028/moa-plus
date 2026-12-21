@@ -6,7 +6,7 @@ import { mountAgentLoopTestDependencies } from "@deepseek-ai/dsh-agent-loop-test
 import { SessionId, pluginRecordOf } from "@deepseek-ai/dsh-session";
 import { createUserMessage, HarnessError, type StreamChunk } from "@deepseek-ai/dsh-llm";
 import { Adapter, response } from "../host/fixture.ts";
-import { backgroundHandle, bindBackground, type BackgroundResultData } from "../../packages/project-mode/src/host/moa/background.ts";
+import { bindBackground, type BackgroundResultData } from "../../packages/project-mode/src/host/moa/background.ts";
 import type { BackgroundReceipt } from "@deepseek-ai/dsh-agent";
 import { defineTool, ToolNotFoundError } from "@deepseek-ai/dsh-tools";
 import { AttachmentId } from "@deepseek-ai/dsh-attachment";
@@ -67,8 +67,6 @@ it.each(["consumed","stopped"])("reads a %s background result from durable JSONL
   first.ctx.tools.register({name:"held",description:"held",parameters:{type:"object"},output:{schema:{type:"string"},render:(_a,v)=>[{type:"text",text:String(v)}]},async execute(_args,exec){if(state==="stopped")await new Promise<void>(resolve=>exec.signal.addEventListener("abort",()=>resolve(),{once:true}));return gate.promise;}});
   first.adapter.handler=()=>first.adapter.requests.length===1?calls("held"):response("done");
   first.agent.followup(user("run"));await first.agent.whenIdle();
-  const receipt=first.agent.session.snapshotEvents().find(e=>e.type==="tool/result"&&(e.data.meta as any)?.moaBackground);
-  const handle=backgroundHandle((receipt as any).data.meta.moaBackground);
   if(state==="stopped"){
    const stopping=first.agent.cancelAndJoin({kind:"parent"});gate.resolve("the complete durable result");await stopping;
   }else{
@@ -88,11 +86,10 @@ it.each(["consumed","stopped"])("reads a %s background result from durable JSONL
   if(state==="consumed"){expect(after).toEqual(before);expect(current.adapter.requests).toHaveLength(0);}
   await current.off();current.off=await bindBackground(current.ctx,current.agent,{backgroundStrategy:"after-seconds",backgroundAfterSeconds:0.01});await current.agent.whenIdle();
   expect(current.agent.session.snapshotEvents().filter(e=>e.type==="user/message"&&e.data.id===saved[0].data.delivery.id)).toHaveLength(1);
-  const result=await current.ctx.tools.execute({agent:current.agent,name:"moa_job_status",callId:"query" as any,signal:new AbortController().signal,arguments:{tool_call_id:handle}});
-  expect(result.isError).toBe(false);expect(result.value).toMatchObject({status:"finished",...saved[0].data.result});
-  expect(["running","stopping"]).toContain(saved[0].data.job?.status);
-  expect(result.value).not.toHaveProperty("job");
-  if(state==="consumed")expect(JSON.stringify(result)).toContain("the complete durable result");
+  expect(current.ctx.jobs.list(current.agent.id)).toHaveLength(0);
+  expect(after[0].data.content).toEqual(saved[0].data.delivery.content);
+  expect(after[0].data.content.slice(1)).toEqual(saved[0].data.result.content);
+  if(state==="consumed")expect(JSON.stringify(after[0].data.content)).toContain("the complete durable result");
  }finally{gate.resolve("cleanup");if(current){await current.off();await current.ctx.fiber.dispose();}await rm(root,{recursive:true,force:true});}
 });
 
@@ -114,7 +111,6 @@ it("can disable a draft inside native maintenance without joining itself", async
    expect(signal.aborted).toBe(false);
   });
   expect(f.agent.session.snapshotEvents().filter(e => e.type === "turn/start")).toHaveLength(0);
-  expect(f.ctx.tools.get("moa_job_status", f.agent)).toBeUndefined();
  } finally { await f.dispose(); }
 });
 
@@ -134,19 +130,23 @@ it("keeps strict schema/finalizers authoritative and continues the same turn aft
   expect(f.agent.moaHasPendingBackground).toBe(false);
   expect([rendered,projected,finalized,observed]).toEqual([1,1,1,1]);
   expect(JSON.stringify(f.adapter.requests.at(-1))).toContain(full);
-  const r=receiptOf(f);const exec={agent:f.agent,callId:"query" as any,signal:new AbortController().signal};
-  const query=()=>f.ctx.tools.execute({...exec,name:"moa_job_status",arguments:{tool_call_id:backgroundHandle(r)}});
-  expect(await query()).toEqual(await query());
+  const delivery=backgroundResults(f)[0].data.delivery;
+  expect(delivery.content.slice(1)).toEqual([{type:"text",text:full}]);
+  expect(f.agent.session.snapshotEvents().filter(e=>e.type==="user/message"&&e.data.id===delivery.id)).toHaveLength(1);
  } finally{gate.resolve("cleanup");await f.dispose();}
 });
-it("allows a slow moa_message Notify and explicit reply to use ordinary tool backgrounding",async()=>{
+it.each([
+ ["moa_message", {mode:"notify",reply_to:"an-explicit-request"}],
+ ["SendMessage", {mode:"request"}],
+ ["QueryAgent", {wait:"all"}],
+] as const)("uses ordinary backgrounding for a notification or unrelated tool named %s",async(name,params)=>{
  const f=await setup();const gate=Promise.withResolvers<string>();
  try{
-  f.ctx.tools.register({name:"moa_message",description:"notify",parameters:{type:"object",properties:{mode:{type:"string"},reply_to:{type:"string"}}},output:{schema:{type:"string"},render:(_args,value)=>[{type:"text",text:String(value)}]},execute:()=>gate.promise});
-  const args=JSON.stringify({mode:"notify",reply_to:"an-explicit-request"});
+  f.ctx.tools.register({name,description:"notify",parameters:{type:"object",properties:{mode:{type:"string"},reply_to:{type:"string"},wait:{type:"string"}}},output:{schema:{type:"string"},render:(_args,value)=>[{type:"text",text:String(value)}]},execute:()=>gate.promise});
+  const args=JSON.stringify(params);
   f.adapter.handler=()=>f.adapter.requests.length===1?[
    {type:"block-start",index:0,blockType:"tool-call"},
-   {type:"block-end",index:0,block:{type:"tool-call",id:"notification",name:"moa_message",arguments:args}},
+   {type:"block-end",index:0,block:{type:"tool-call",id:"notification",name,arguments:args}},
    {type:"finish",reason:{kind:"tool-calls"}},
   ]:response("done");
   f.agent.followup(user("send notification"));await f.agent.whenIdle();
@@ -155,11 +155,11 @@ it("allows a slow moa_message Notify and explicit reply to use ordinary tool bac
   expect(JSON.stringify(backgroundResults(f)[0].data.result)).toContain("notification accepted");
  }finally{gate.resolve("cleanup");await f.dispose();}
 });
-it.each(["moa_message", "SendMessage", "moa_observe", "QueryAgent"])("keeps %s protocol waits in their original foreground call", async name => {
+it.each(["moa_message", "moa_observe"])("keeps %s protocol waits in their original foreground call", async name => {
  const f=await setup("after-seconds",0);const gate=Promise.withResolvers<string>(),started=Promise.withResolvers<void>();
  try{
   f.ctx.tools.register({name,description:"protocol wait",parameters:{type:"object",properties:{mode:{type:"string"},wait:{type:"string"}}},output:{schema:{type:"string"},render:(_args,value)=>[{type:"text",text:String(value)}]},execute:()=>{started.resolve();return gate.promise;}});
-  const args=JSON.stringify(name.includes("essage")?{mode:"request"}:{wait:"all"});
+  const args=JSON.stringify(name==="moa_message"?{mode:"request"}:{wait:"all"});
   f.adapter.handler=()=>f.adapter.requests.length===1?[
    {type:"block-start",index:0,blockType:"tool-call"},
    {type:"block-end",index:0,block:{type:"tool-call",id:"protocol",name,arguments:args}},
@@ -266,9 +266,9 @@ it.skipIf(!hasBash)("adopts the actual locked Bash producer at native promotion 
   expect(JSON.stringify(backgroundResults(f)[0].data.result)).toContain("actual final");
   expect(JSON.stringify(backgroundResults(f)[0].data)).toContain("exit code: 0");
   expect(f.ctx.jobs.get(r.jobId,f.agent.id).completionNotice).toBe("producer");
-  const query=()=>f.ctx.tools.execute({agent:f.agent,name:"moa_job_status",callId:"repeatable-producer-query" as any,signal:new AbortController().signal,arguments:{tool_call_id:backgroundHandle(r)}});
-  const result=await query();expect(result).toEqual(await query());
-  expect(JSON.stringify(result)).toContain("begin");expect(JSON.stringify(result)).toContain("actual final");
+  const delivered=f.adapter.requests.at(-1)?.messages.filter(m=>m.source.kind==="moa-background-result");
+  expect(delivered).toHaveLength(1);
+  expect(JSON.stringify(delivered)).toContain("begin");expect(JSON.stringify(delivered)).toContain("actual final");
  }finally{
   try{await writeFile(release,"release");}
   finally{try{await f.dispose();}finally{await rm(directory,{recursive:true,force:true});}}
@@ -501,7 +501,7 @@ it.each([false,true])("selects the PTC trace envelope after async shaping (trans
  }finally{gate.resolve();await f.dispose();await rm(root,{recursive:true,force:true});}
 });
 
-it.skipIf(!hasBash)("queries the settled native PTC job after real nested Bash cancellation without changing the canonical result",async()=>{
+it.skipIf(!hasBash)("cancels native PTC and nested Bash together, preserving the canonical result",async()=>{
  const f=await setup();
  try{
   await shell(f,true);
@@ -518,15 +518,13 @@ it.skipIf(!hasBash)("queries the settled native PTC job after real nested Bash c
   f.agent.followup(user("run"));await f.agent.whenIdle();
 
   await until(()=>f.ctx.jobs.list(f.agent.id).some(job=>job.kind==="bash"&&f.ctx.jobs.readAt(job.id,0,f.agent.id).chunks.some(chunk=>chunk.text.includes("inner-job-output"))));
-  const receipt=receiptOf(f),handle=backgroundHandle(receipt),signal=new AbortController().signal,parent=Symbol("native-control-dispatch") as any;
-  const cancelled=await f.ctx.tools.execute({agent:f.agent,name:"moa_job_stop",callId:"cancel" as any,parent,signal,arguments:{tool_call_id:handle}});
-  expect(cancelled.isError).toBe(false);
+  const receipt=receiptOf(f);
+  expect(f.ctx.jobs.kill(receipt.jobId,f.agent.id)).toBe("requested");
   await until(()=>f.ctx.jobs.get(receipt.jobId,f.agent.id).status==="killed");await f.agent.whenIdle();
   const saved=backgroundResults(f)[0].data;
-  expect(saved.job?.status).toBe("stopping");
-  const queried=await f.ctx.tools.execute({agent:f.agent,name:"moa_job_status",callId:"query" as any,parent,signal,arguments:{tool_call_id:handle}});
-  expect(queried.isError).toBe(false);
-  expect(queried.value).toMatchObject({status:"finished",job:{status:"killed"},...saved.result});
+  expect(saved.receipt.jobId).toBe(receipt.jobId);
+  expect(saved.delivery.content.slice(1)).toEqual(saved.result.content);
+  expect(f.agent.session.snapshotEvents().filter(e=>e.type==="user/message"&&e.data.id===saved.delivery.id)).toHaveLength(1);
   expect(f.ctx.jobs.list(f.agent.id).find(job=>job.kind==="bash")?.status).toBe("killed");
  }finally{await f.dispose();}
 });
@@ -554,7 +552,7 @@ it("preserves native queued-turn admission without treating queue input as steer
  }finally{gate.resolve("cleanup");await f.dispose();}
 });
 
-it.each(["empty", "nontext", "error"] as const)("durably returns %s canonical output and keeps queries repeatable",async(kind)=>{
+it.each(["empty", "nontext", "error"] as const)("automatically delivers %s canonical output exactly once",async(kind)=>{
  const f=await setup();const gate=Promise.withResolvers<void>();
  const image={type:"image" as const,offloaded:true as const,attachment:{attachmentId:AttachmentId("test-immutable-image"),mediaType:"image/png" as const,bytes:10,width:1,height:1,name:"background-image.png"}};
  try{
@@ -566,13 +564,12 @@ it.each(["empty", "nontext", "error"] as const)("durably returns %s canonical ou
   if(kind==="empty")expect(record.result.content).toEqual([]);
   if(kind==="nontext"){expect(record.result.content).toEqual([image]);expect(JSON.stringify(f.adapter.requests.at(-1))).toContain("background-image.png");}
   if(kind==="error"){expect(record.result.isError).toBe(true);expect(record.result.error?.info?.code).toBe("UNKNOWN_TOOL");expect(JSON.stringify(f.adapter.requests.at(-1))).toContain("deliberate-missing");await until(()=>f.ctx.jobs.get(record.receipt.jobId,f.agent.id).status==="failed");}
-  const query=()=>f.ctx.tools.execute({agent:f.agent,name:"moa_job_status",callId:"query" as any,signal:new AbortController().signal,arguments:{tool_call_id:backgroundHandle(record.receipt)}});
-  expect(await query()).toEqual(await query());
+  expect(record.delivery.content.slice(1)).toEqual(record.result.content);
   expect(f.agent.session.snapshotEvents().filter(e=>e.type==="user/message" && e.data.id===record.delivery.id)).toHaveLength(1);
  }finally{gate.resolve();await f.dispose();}
 });
 
-it("retains a stopped result for deliberate resume and rejects a copied owner's handle",async()=>{
+it("retains a stopped result for deliberate resume and keeps native jobs scoped to their owner",async()=>{
  const f=await setup();const gate=Promise.withResolvers<void>();
  try{
   f.ctx.tools.register({name:"held",description:"held",parameters:{type:"object"},output:{schema:{type:"string"},render:(_a,v)=>[{type:"text",text:String(v)}]},async execute(_a,e){await new Promise<void>(r=>e.signal.addEventListener("abort",()=>r(),{once:true}));await gate.promise;return "cancelled final";}});
@@ -586,8 +583,11 @@ it("retains a stopped result for deliberate resume and rejects a copied owner's 
   const {agent:other}=await f.ctx.agents.create({sessionId:SessionId("other-owner"),meta:{isSeeded:true},agentOptions:{provider:"test",model:"test"},seed:f.agent.session.snapshotEvents(),inheritedEventCount:f.agent.session.seq});
   const off=await bindBackground(f.ctx,other,{backgroundStrategy:"after-seconds",backgroundAfterSeconds:0.01});
   try{
-   const result=await f.ctx.tools.execute({agent:other,name:"moa_job_status",callId:"foreign" as any,signal:new AbortController().signal,arguments:{tool_call_id:backgroundHandle(record.receipt)}});
-   expect(result.isError).toBe(true);expect(JSON.stringify(result)).toContain("another Agent");
+   expect(other.moaHasPendingBackground).toBe(false);
+   expect(other.inbox.nextStep).toHaveLength(0);
+   expect(f.ctx.jobs.get(record.receipt.jobId,f.agent.id).status).toBe("killed");
+   expect(()=>f.ctx.jobs.get(record.receipt.jobId,other.id)).toThrow();
+   expect(()=>f.ctx.jobs.kill(record.receipt.jobId,other.id)).toThrow();
   }finally{await off();}
  }finally{gate.resolve();await f.dispose();}
 });
@@ -641,22 +641,24 @@ it("restores a pending receipt with a missing process-local job as interrupted w
  }finally{gate.resolve("old world cleanup");await f.dispose();await ctx.fiber.dispose();}
 });
 
-it("query timeout leaves work alive and cancel reports stopping until actual cleanup",async()=>{
+it("native wait timeout leaves work alive and cancellation reports stopping until actual cleanup",async()=>{
  const f=await setup();const cleanup=Promise.withResolvers<void>();
  try{
   f.ctx.tools.register({name:"held",description:"held",parameters:{type:"object"},output:{schema:{type:"string"},render:(_a,v)=>[{type:"text",text:String(v)}]},async execute(_a,e){await new Promise<void>(r=>e.signal.addEventListener("abort",()=>r(),{once:true}));await cleanup.promise;return "resource cleanup completed";}});
   f.adapter.handler=()=>f.adapter.requests.length===1?calls("held"):response("done");f.agent.followup(user("run"));await f.agent.whenIdle();
-  const receipt=receiptOf(f),handle=backgroundHandle(receipt),signal=new AbortController().signal;
-  const query=(seconds=0)=>f.ctx.tools.execute({agent:f.agent,name:"moa_job_status",callId:"query" as any,signal,arguments:{tool_call_id:handle,wait_timeout:seconds}});
-  const waiting=await query(0.01);expect(waiting.isError).toBe(false);expect(JSON.stringify(waiting)).toContain('"running"');
-  const cancel=await f.ctx.tools.execute({agent:f.agent,name:"moa_job_stop",callId:"cancel" as any,signal,arguments:{tool_call_id:handle}});
-  expect(cancel.isError).toBe(false);expect(f.ctx.jobs.get(receipt.jobId,f.agent.id).status).toBe("stopping");
-  expect(JSON.stringify(await query())).toContain('"stopping"');cleanup.resolve();await until(()=>backgroundResults(f).length===1);await f.agent.whenIdle();
-  expect(f.ctx.jobs.get(receipt.jobId,f.agent.id).status).toBe("killed");const final=await query();expect(final.value).toMatchObject({status:"finished",job:{status:"killed"}});expect(final).toEqual(await query());
+  const {jobId}=receiptOf(f);
+  expect((await f.ctx.jobs.wait(jobId,10,f.agent.id)).status).toBe("running");
+  expect(f.ctx.jobs.kill(jobId,f.agent.id)).toBe("requested");
+  expect(f.ctx.jobs.get(jobId,f.agent.id).status).toBe("stopping");
+  expect(backgroundResults(f)).toHaveLength(0);
+  cleanup.resolve();await until(()=>backgroundResults(f).length===1);await f.agent.whenIdle();
+  expect(f.ctx.jobs.get(jobId,f.agent.id).status).toBe("killed");
+  const {delivery}=backgroundResults(f)[0].data;
+  expect(f.agent.session.snapshotEvents().filter(e=>e.type==="user/message"&&e.data.id===delivery.id)).toHaveLength(1);
  }finally{cleanup.resolve();await f.dispose();}
 });
 
-it("auto-backgrounds a slow tool under llm-judge with zero incoming messages, exposes active notice, and injects completion system message",async()=>{
+it("uses the native placeholder and automatic delivery without additional job tools or prompts",async()=>{
  const ctx=new Context();
  const gate=Promise.withResolvers<string>();
  await mountAgentLoopTestDependencies(ctx,{workingDirectory:true});await ctx.plugin(AgentLoop,{agents:[]});await ctx.plugin(Jobs);
@@ -665,12 +667,11 @@ it("auto-backgrounds a slow tool under llm-judge with zero incoming messages, ex
  const off=await bindBackground(ctx,agent,{backgroundStrategy:"llm-judge",backgroundAfterSeconds:10,slowToolBackgroundAfterSeconds:0.03});
  try{
   ctx.tools.register({name:"slow_build",description:"Slow build tool",parameters:{type:"object"},output:{schema:{type:"string"},render:(_a,v)=>[{type:"text",text:String(v)}]},execute:()=>gate.promise});
-  let sawActiveContext=false,sawCompletionSystemMsg=false;
+  let sawCompletionSystemMsg=false;
   adapter.handler=(req)=>{
    const serialized=JSON.stringify(req.messages);
    if(adapter.requests.length===1)return calls("slow_build");
    if(adapter.requests.length===2){
-    sawActiveContext=serialized.includes("该工具已转后台执行")&&serialized.includes("slow_build");
     return response("waiting for slow_build");
    }
    sawCompletionSystemMsg=serialized.includes("[系统消息]")&&serialized.includes("slow_build")&&serialized.includes("BUILD_OK_123");
@@ -681,14 +682,25 @@ it("auto-backgrounds a slow tool under llm-judge with zero incoming messages, ex
   // Promoted automatically without any incoming message
   const placeholder=agent.session.snapshotEvents().find(e=>e.type==="tool/result"&&(e.data.meta as any)?.moaBackground);
   expect(placeholder).toBeDefined();
-  expect(sawActiveContext).toBe(true);
+  expect(placeholder?.type==="tool/result"&&placeholder.data.message.isError).toBe(false);
+  for(const name of ["moa_job_status","moa_job_stop"])expect(ctx.tools.get(name,agent)).toBeUndefined();
+  const notice=JSON.stringify(adapter.requests[1].messages);
+  expect(notice).toContain("delivered automatically");
+  expect(notice).not.toMatch(/\[后台工具状态\]|query_background_tool|cancel_background_tool|moa_job_status|moa_job_stop/);
   expect(agent.moaHasPendingBackground).toBe(true);
   // Finish background tool -> completion system message wakes agent with full result
   gate.resolve("BUILD_OK_123");
   await until(()=>agent.session.snapshotEvents().some(e=>e.type==="user/message"&&e.data.source.kind==="moa-background-result"));
   await agent.whenIdle();
   expect(sawCompletionSystemMsg).toBe(true);
+  expect(adapter.requests).toHaveLength(3);
+  expect(agent.session.snapshotEvents().filter(e=>e.type==="tool/call")).toHaveLength(1);
   expect(agent.moaHasPendingBackground).toBe(false);
+  const snapshots = vi.spyOn(agent.session, "snapshotEvents");
+  try {
+    expect(agent.moaHasPendingBackground).toBe(false);
+    expect(snapshots).not.toHaveBeenCalled();
+  } finally { snapshots.mockRestore(); }
   const delivered=agent.session.snapshotEvents().find(e=>e.type==="user/message"&&e.data.source.kind==="moa-background-result");
   expect(delivered?.type==="user/message"&&(delivered.data.source as any).form).toBe("notice");
  }finally{gate.resolve("cleanup");await off();await ctx.fiber.dispose();}

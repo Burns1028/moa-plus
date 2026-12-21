@@ -1,10 +1,13 @@
 export interface MoAIdentity {
     id: string;
+    /** Older assignment messages predate the role field. */
+    role?: string;
     workdir: string;
     isolated: boolean;
     reportTo: string;
-    reportingInstructions: string;
+    reportingInstructions?: string;
 }
 /** Identity is dialogue content; it never personalizes the system prompt. */
 export declare function identityMessage(identity: MoAIdentity): string;
-export declare function workerReportingInstructions(contextIndex: string, notes: string, archived: string): string;
+/** Match the exact prefix of assignments saved before role-aware identities. */
+export declare function legacyReportingInstructions(contextIndex: string, notes: string, archived: string): string;
