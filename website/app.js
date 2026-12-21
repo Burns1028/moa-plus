@@ -13,22 +13,22 @@ const translations = {
     heroLine2: "多个头脑。",
     heroLine3: "新的可能。",
     heroDescription:
-      "MoA+ 是 DeepSeek Harness 的多 Agent 协作插件。独立的 Agent 一起探索、构建和审阅，并把共享知识带入下一次任务。",
+      "在 DeepSeek Harness 里，让子助手并行处理不同任务。你可以直接向其中一位补充要求，最后在主会话里看结论。",
     tryRuntime: "体验运行时",
     viewSource: "探索源代码",
-    heroRelease: "开源。基于 DSH 原生运行时。",
+    heroRelease: "稳定版 v0.4.0 · 基于 DSH 原生运行时",
     stageTag: "一支团队，在对话中协作",
     illustration: "协作示意",
     coordinatorRole: "保持全局判断",
     branchLabel: "独立的执行上下文",
-    sharedKnowledge: "共享知识",
+    sharedWorkspace: "共享工作区",
     networkDescription:
-      "Coordinator 连接三个持续可用的专业 Worker。Worker 可以直接交流，并把发现写入共享上下文索引。",
+      "主助手同时分派三项任务。Reader 查本地代码中的排序逻辑，Executor 复现问题，Researcher 查阅在线 API 文档。",
     demoSteps: "协作示意步骤",
     step1: "分工",
     step2: "交流",
-    step3: "审阅",
-    step4: "延续",
+    step3: "查看",
+    step4: "同步",
     replay: "重新播放协作示意",
     heroBottom: "独立思考。共同前进。",
     scroll: "看看团队背后的思路",
@@ -39,74 +39,75 @@ const translations = {
       "长程任务不断消耗上下文、判断力与注意力。MoA+ 为它们留出各自的空间。",
     principle1Title: "始终看得见目标。",
     principle1Body:
-      "Worker 承接工具输出、试验和反复尝试。Coordinator 保持对全局的判断：目标是什么，做了什么决定，下一步该往哪里走。",
+      "每位子助手在自己的会话里查资料、做实验。主助手汇总各方发现，给你一份答复。",
     principle1Foot: "局部上下文 · 全局判断",
     principle2Title: "给不同意见留个位置。",
     principle2Body:
-      "干净的上下文，带来不同的出发点。Fork 一条有希望的路径，比较多种方案，再让独立审阅者检查实际产物。",
+      "可以让新助手独立判断，也可以从已有会话开出分支，比较不同解释背后的证据。",
     principle2Foot: "独立视角 · 共同目标",
-    principle3Title: "让进展成为下一次的起点。",
+    principle3Title: "沿着上次的进展继续。",
     principle3Body:
-      "并行推进，直接交流，把团队学到的东西留下来。持续可用的 Worker 与索引式知识，让下一个任务能够接着往前走。",
-    principle3Foot: "并行工作 · 持久知识",
+      "把后续工作交给原来的子助手。打开它的时间线，就能按轮查看之前的要求、回答和文件。",
+    principle3Foot: "同一位子助手 · 多轮协作",
     toolkitEyebrow: "简洁的工具，开放的协作方式",
-    toolkitHeading: "五个原语。\n让团队找到\n自己的协作方式。",
+    toolkitHeading: "六个工具。\n把协作\n交给主助手。",
     toolkitLede:
-      "Coordinator 与 Worker 使用同一套原生 Agent Loop。身份、工具与继承的权限，决定各自的职责。",
+      "Reader 只读检索本地文件、查看文本和图片。Researcher 只读检索网页和文件。Executor 在 DSH 授权范围内运行命令、修改文件和测试改动。",
     readToolContract: "阅读工具契约",
-    toolTask: "以干净的上下文和明确的责任，启动一位专业 Worker。",
-    toolFork: "从 Agent 已提交的历史分支，探索另一个方向。",
+    toolDispatch: "用任务名说清要查什么、做什么，再按所需工具选择角色。独立任务可以并行。",
+    toolBranch: "为新分支指定任务，按所需工具选择角色。分支会沿用原会话已提交的历史。",
     toolMessage: "与同伴直接交流。即时引导、排队指令，或请求明确回复。",
-    toolQuery: "查看状态和指定的对话历史，或等待协作有新进展。",
-    toolKill: "停止并等待执行退出。保留对话，或显式销毁它。",
-    memoryEyebrow: "一支有记忆的团队",
-    memoryHeading1: "工作会结束。",
-    memoryHeading2: "学到的会留下。",
-    memoryLede:
-      "Worker 在两次任务之间持续可用，完整的最终回复回到指定接收者。经过确认的发现，成为下一次任务可以取用的知识。",
+    toolUpdate: "任务进行中，主助手可以在主会话里告诉你重要进展。",
+    toolObserve: "查看状态和指定的对话历史，或等待协作有新进展。",
+    toolStop: "停止当前任务。可以保留子会话供后续使用，也可以交给它新的任务。",
+    timelineEyebrow: "子助手时间线",
+    timelineHeading1: "主会话看结论。",
+    timelineHeading2: "子会话看过程。",
+    timelineLede:
+      "打开子助手，按轮查看输入、输出和文件。你可以直接给它补充要求，它的新结果默认会自动汇报给主助手。",
     exploreArchitecture: "探索协作架构",
-    workspace: "工作区 /",
-    builtToContinue: "为下一次延续",
-    fileNotes:
-      "目标、分工、进度与阻塞。Coordinator 每次推理前，完整刷新当前记录。",
-    fileArchive: "已告一段落的工作及结果。让眼前清晰，也保留来路。",
-    fileRubrics: "独立编写的验收标准，以最初的需求为依据。",
-    fileContext: "共享发现、决策与方法的索引。先读地图，再加载真正需要的内容。",
-    memoryFooter: "进度留在记录里，知识留在 Context 中。",
-    reviewEyebrow: "独立的完成审阅",
+    timelineWorker: "Executor · 第 2 轮",
+    timelineStatus: "已完成",
+    inputTitle: "输入",
+    timelineInput: "核对导出时是否保留了重复行和它们原来的位置。",
+    outputTitle: "输出",
+    timelineOutput: "样本中的 B、A、B 现在按原顺序导出为 B、A、B。回归测试通过。",
+    artifactsTitle: "产物",
+    timelineFooter: "导出任务示例",
+    reviewEyebrow: "按需独立核查",
     reviewHeading: "另一双眼睛，\n检查真实的证据。",
     reviewBody:
-      "独立的 Builder 从原始需求和规格中制定验收标准。Verifier 使用原生工具检查实际产物。缺少证据或结果不完整，工作就进入下一轮。",
-    reviewLink: "查看验证记录",
+      "需要复核时，主助手可以把「对照原始样本检查导出结果」交给 Reader，也可以请 Executor 运行回归测试。",
+    reviewLink: "了解各角色",
     watchEyebrow: "真实工作，有迹可循",
     watchHeading: "看一场对话，\n如何成为一次交付。",
     watchBody:
-      "一次真实的协作流程：派发专业 Worker，在子会话中直接调整方向，审阅结果，再让同一支团队带着已有上下文继续下一个任务。",
-    reproduce: "复现这次协作",
-    watchVideo: "在 GitHub 观看历史 v0.1.23 工作流录像",
+      "两名子助手一起开发命令行工具。用户在其中一个子会话里调整了要求，看看它们如何同步修改代码和文档。",
+    reproduce: "用 v0.4.0 试做同一任务",
+    watchVideo: "在 GitHub 观看 v0.2.0 任务回放",
     filmLabel: "来自历史记录",
     filmTitle: "一支团队。一个任务。下一步。",
     filmDisclosure:
-      "早期 Project Mode 预览 · 60 秒剪辑，已标注等待。历史录像，并非当前运行时。",
+      "这段 60 秒剪辑回放了 v0.2.0 的真实任务，画面里展示的是当时的工具。",
     startEyebrow: "和团队一起构建",
     startHeading1: "从一个值得思考的",
     startHeading2: "难题开始。",
     startLede: "带上你的模型、工作区，还有那个想弄明白的问题。",
-    getOnGithub: "在 GitHub 获取 MoA+",
-    sourceInstallation: "从源码安装",
-    installTitle: "从 main 体验新运行时。",
+    getOnGithub: "在 GitHub 获取 v0.4.0",
+    releaseLabel: "稳定版",
+    installTitle: "安装 MoA+ v0.4.0",
     installRequirements: "需要 Node 24.9+、npm 和 Git。",
     installCompatibility:
-      "从 main 安装时，需要匹配的 DSH 0.2.1-rc.3 兼容运行时：涉及 19 个原生包、43 个文件路径。",
+      "以下命令安装六个协调工具和配套的 DSH 0.2.1-rc.3 Web 运行环境。",
     installIsolation:
-      "启动器准备独立的 Web 环境，使用单独的 home、配置与文档目录，不会安装进你的个人 Desktop 应用。",
+      "请在仓库外选择新的空目录。启动器会把 Web 环境与桌面应用分开安装。",
     firstRunGuide: "首次运行与回滚指南",
     installationCommands: "安装命令",
     copy: "复制命令",
-    installAfter: "在原生设置中配置模型，并在新会话的第一条消息前选中 MoA+。",
-    lookingForRelease: "在找已发布的版本？",
-    olderVersion: "v0.1.23 是较早的 Project Mode 预览。",
-    olderInstructions: "请使用该版本的安装说明 ↗",
+    installAfter: "确认 doctor 自检通过后，启动 Web 版并配置模型。在新会话里发送首条消息前，点亮 MoA+。",
+    lookingForRelease: "从 v0.3.x 升级？",
+    olderVersion: "请保留旧环境，方便查看原有会话。",
+    olderInstructions: "查看升级指南 ↗",
     footerTagline: "让智慧，在协作中生长。",
     backTop: "回到顶部",
     footerDisclosure: "非官方 DeepSeek Harness 插件。以 MIT 协议开源。",
@@ -120,91 +121,86 @@ const translations = {
 const demos = {
   en: [
     {
-      tool: "Task / Fork",
-      title: "Give each mind room.",
+      tool: "moa_dispatch",
+      title: "Split the investigation.",
       from: "Coordinator → team",
       avatar: "C",
       message:
-        "“Explore the constraints. Build an approach. Review it independently.”",
+        "“Why did the export reorder rows? Trace the sort, reproduce the bug and check the API docs.”",
       detail:
-        "Start a specialist fresh with Task, or use Fork to carry useful history into a different line of work.",
-      statuses: ["Finding the edges", "Building a path", "A fresh perspective"],
+        "The Coordinator picks a role for each task. All three can start at once.",
+      statuses: ["Tracing the sort", "Reproducing it", "Reading API docs"],
     },
     {
-      tool: "SendMessage · Request / reply_to",
+      tool: "moa_message",
       title: "Let the team talk.",
-      from: "Maker ↔ Explorer",
-      avatar: "M",
+      from: "Executor ↔ Reader",
+      avatar: "E",
       message:
-        "“Should the export preserve the original order?” → “Yes. Preserve the source order.”",
+        "“Where does the order change?” → “In export.js, just before it writes the CSV.”",
       detail:
-        "A peer can ask a blocking question. An explicit reply_to answers the request, so the work can continue with the decision.",
-      statuses: ["Answering a peer", "Decision received", "Preparing review"],
+        "The Reader points to the extra sort. The Executor removes it and reruns the export.",
+      statuses: ["Found the sort", "Fixing export", "Checking tests"],
     },
     {
-      tool: "Independent Builder + Verifier",
-      title: "Challenge the result.",
-      from: "Verifier → Coordinator",
-      avatar: "V",
+      tool: "moa_observe",
+      title: "Spot a missing case.",
+      from: "Researcher → Coordinator",
+      avatar: "R",
       message:
-        "“The criteria come from the original request. I’m checking the artifact and its evidence.”",
+        "“The API promises input order even for repeated rows. Our test only covers unique rows.”",
       detail:
-        "A separate Builder authors the rubric; the Verifier examines the actual result. Missing evidence leads to another pass.",
-      statuses: ["Findings available", "Artifact ready", "Checking evidence"],
+        "The Coordinator checks the API requirement in the Researcher’s chat and asks the Executor to test duplicates.",
+      statuses: ["Found the sort", "Fix ready", "Found a gap"],
     },
     {
-      tool: "SendMessage / QueryAgent · Context",
-      title: "Take the learning forward.",
-      from: "Coordinator → existing Maker",
+      tool: "moa_send_user_message",
+      title: "Keep the user informed.",
+      from: "Coordinator → you",
       avatar: "C",
       message:
-        "“Continue with the same Worker. The agreed behavior is in context/index.md.”",
+        "“The export now preserves row order. We’re checking duplicate rows before handing it back.”",
       detail:
-        "Reuse a persistent conversation, inspect current state, and load relevant knowledge. The next task starts with what the team learned.",
-      statuses: ["Knowledge indexed", "Ready to continue", "Review preserved"],
+        "The Coordinator shares the finding in the main chat. You can follow the remaining test in the Executor’s conversation.",
+      statuses: ["Found the sort", "Testing repeats", "Report sent"],
     },
   ],
   zh: [
     {
-      tool: "Task / Fork",
-      title: "给每个头脑留出空间。",
-      from: "Coordinator → 团队",
+      tool: "moa_dispatch",
+      title: "把问题分开查。",
+      from: "主助手 → 团队",
       avatar: "C",
-      message: "“探索约束，构建一个方案，再从独立的视角检查它。”",
-      detail:
-        "用 Task 从干净的上下文开始，或通过 Fork 继承有用的历史，探索另一条路径。",
-      statuses: ["探索问题的边界", "构建可行路径", "保持独立视角"],
+      message: "“为什么导出后行的顺序变了？分别查排序逻辑、复现问题、查阅 API 文档。”",
+      detail: "主助手为每项任务选择合适的角色，三项工作可以同时开始。",
+      statuses: ["查排序逻辑", "复现问题", "查 API 文档"],
     },
     {
-      tool: "SendMessage · Request / reply_to",
-      title: "让团队直接交流。",
-      from: "Maker ↔ Explorer",
-      avatar: "M",
-      message: "“导出时需要保留原顺序吗？” → “需要，保留来源中的顺序。”",
-      detail:
-        "Worker 可以向同伴发起阻塞提问。明确的 reply_to 回答请求，让工作带着确认的决定继续。",
-      statuses: ["回答同伴的问题", "已获得明确决定", "准备独立审阅"],
+      tool: "moa_message",
+      title: "让子助手直接交流。",
+      from: "Executor ↔ Reader",
+      avatar: "E",
+      message: "“顺序是在哪儿变的？” → “在 export.js 里，就在写入 CSV 之前。”",
+      detail: "Reader 指出多余的排序操作，Executor 删掉这一步，重新运行导出。",
+      statuses: ["已定位排序", "修复导出", "查测试用例"],
     },
     {
-      tool: "独立 Builder + Verifier",
-      title: "让结果经得起追问。",
-      from: "Verifier → Coordinator",
-      avatar: "V",
-      message: "“标准来自原始需求。我正在检查实际产物和支持它的证据。”",
-      detail:
-        "Builder 独立制定验收标准，Verifier 检查真实结果。缺少证据，就再推进一轮。",
-      statuses: ["发现已可查阅", "产物准备就绪", "检查实际证据"],
+      tool: "moa_observe",
+      title: "发现漏测的情况。",
+      from: "Researcher → 主助手",
+      avatar: "R",
+      message: "“API 文档要求重复行也保留输入顺序。现有测试只覆盖了没有重复行的情况。”",
+      detail: "主助手在 Researcher 的会话里核对文档要求，请 Executor 补测重复行。",
+      statuses: ["已定位排序", "修复就绪", "发现遗漏"],
     },
     {
-      tool: "SendMessage / QueryAgent · Context",
-      title: "带着学到的继续。",
-      from: "Coordinator → 已有 Maker",
+      tool: "moa_send_user_message",
+      title: "把重要进展告诉你。",
+      from: "主助手 → 你",
       avatar: "C",
-      message:
-        "“延续同一位 Worker。之前确认的行为，已记录在 context/index.md。”",
-      detail:
-        "延续已有对话，查看当前状态，按需加载共享知识。下一个任务，从团队已经学到的地方开始。",
-      statuses: ["知识进入共享索引", "准备继续下一步", "保留审阅结论"],
+      message: "“导出已能保留原顺序。我们正在补测重复行，确认后交付。”",
+      detail: "主助手把关键进展发到主会话。想看测试细节，可以打开 Executor 的子会话。",
+      statuses: ["已定位排序", "补测重复行", "已汇报"],
     },
   ],
 };
@@ -267,7 +263,7 @@ function showStep(index, announce = false) {
   });
   if (announce)
     document.getElementById("demo-announcement").textContent =
-      `${index + 1} / 4. ${demo.title} ${demo.message} ${demo.detail}`;
+      `${index + 1} / 4. ${demo.title} ${demo.from}. ${demo.message} ${demo.detail}`;
 }
 
 function stopReplay() {
@@ -295,9 +291,10 @@ function setLanguage(nextLanguage) {
   );
   document.title =
     language === "zh"
-      ? "MoA+ — 让智慧，在协作中生长。"
-      : "MoA+ — Intelligence, in good company.";
+      ? "MoA+ v0.4.0 — DeepSeek Harness 多智能体协作插件"
+      : "MoA+ v0.4.0 — Multi-agent collaboration for DeepSeek Harness";
   document.getElementById("copy-status").textContent = "";
+  document.getElementById("demo-announcement").textContent = "";
   window.clearTimeout(copyTimer);
   showStep(currentStep);
   try {

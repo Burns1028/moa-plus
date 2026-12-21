@@ -217,7 +217,7 @@ it("removes the exact initial identity only from its accepted native birth messa
       );
     const input = (await read()).turns[0].inputs[0];
     expect(input.text).toContain(
-      `Agent ID: ${workerId}\nWorkdir: ${f.root} (Shared)\nReport to: ${parent.id}\nReporting instructions: `,
+      `Agent ID: ${workerId}\nRole: General-purpose\nWorkdir: ${f.root} (Shared)\nReport to: ${parent.id}\n\n`,
     );
     expect(input.text.endsWith(`\n\n${task}`)).toBe(true);
     expect(input.displayText).toBe(task);

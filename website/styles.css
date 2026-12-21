@@ -443,14 +443,14 @@ p {
   stroke: currentColor;
   stroke-width: 1.1;
 }
-.explorer {
+.reader {
   color: var(--teal);
 }
-.implementer {
+.executor {
   left: 50%;
   color: var(--lavender);
 }
-.reviewer {
+.researcher {
   left: 83.33%;
   color: var(--amber);
 }
@@ -619,15 +619,15 @@ p {
 .collaboration-stage[data-step="1"] .peer-line {
   opacity: 1;
 }
-.collaboration-stage[data-step="1"] .explorer {
+.collaboration-stage[data-step="1"] .reader {
   border-color: var(--teal);
   background: #202d27;
 }
-.collaboration-stage[data-step="1"] .implementer {
+.collaboration-stage[data-step="1"] .executor {
   border-color: var(--lavender);
   background: #292631;
 }
-.collaboration-stage[data-step="2"] .reviewer {
+.collaboration-stage[data-step="2"] .researcher {
   border-color: var(--amber);
   background: #302b21;
 }

@@ -75,6 +75,12 @@ try {
       !files.some((p) => /lib\/types\/(?:host|client)\/.*\.js$/.test(p)),
     );
     const prefix = label === "npm" ? "" : "packages/project-mode/";
+    if (prefix) {
+      const names = new Set(files);
+      const duplicates = files.filter(file =>
+        file !== "package.json" && names.has(prefix + file));
+      assert.deepEqual(duplicates, [], "Forwarder includes duplicate package files");
+    }
     for (const file of [
       "lib/index.js",
       "lib/client.js",

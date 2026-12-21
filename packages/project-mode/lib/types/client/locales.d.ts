@@ -25,8 +25,6 @@ export declare const en: {
     readonly teamSummaryIdle: "{total} workers";
     readonly toggleHint: "Enable MoA+ multi-agent mode (upgrade any idle conversation)";
     readonly toggleEnabledHint: "MoA+ multi-agent mode enabled (locks after first turn)";
-    readonly verificationIssues: "Gaps found";
-    readonly verificationRubric: "Checklist";
     readonly loadingTimeline: "Loading timeline…";
     readonly timelineTurn: "Turn {turn}";
     readonly timelineInputs: "Input";
@@ -86,10 +84,10 @@ export declare const en: {
     readonly queued: "Queued: {count}";
     readonly openWorker: "Open worker: {name}";
     readonly workers: "Workers";
-    readonly notesPanel: "notes.md";
     readonly expand: "Expand {name}";
     readonly collapse: "Collapse {name}";
     readonly retry: "Retry";
+    readonly "role.Reader": "Reader";
     readonly "role.Investigator": "Investigator";
     readonly "role.Executor": "Executor";
     readonly "role.Critic": "Critic";
@@ -103,13 +101,6 @@ export declare const en: {
     readonly "effort.low": "Low effort";
     readonly "effort.medium": "Medium effort";
     readonly "effort.high": "High effort";
-    readonly "verification.building-rubric": "Independent blind review · building checklist";
-    readonly "verification.verifying": "Independent blind review · verifying artifacts";
-    readonly "verification.passed": "Independent blind review passed";
-    readonly "verification.rework": "Blind review found gaps · revising";
-    readonly "verification.reworkCount": "Blind review found {count} gap(s) · revising";
-    readonly "verification.halted": "Blind review found unresolved gaps";
-    readonly "verification.haltedCount": "Blind review found {count} unresolved gap(s)";
 };
 export type ProjectKey = keyof typeof en;
 export declare const zh: Record<ProjectKey, string>;

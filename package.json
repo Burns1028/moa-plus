@@ -128,8 +128,8 @@
   "engines": {
     "node": ">=24.9.0"
   },
-  "version": "0.3.4",
-  "description": "Multi-agent collaboration for DeepSeek Harness: persistent agents, shared knowledge, direct communication, and independent review. Uses audited native compatibility profiles.",
+  "version": "0.4.0",
+  "description": "Coordinate parallel Workers in DeepSeek Harness, guide them in their own conversations, and get one answer in the main chat.",
   "keywords": [
     "deepseek",
     "deepseek-harness",
@@ -139,7 +139,7 @@
     "agent-orchestration",
     "typescript",
     "mixture-of-agents",
-    "shared-memory"
+    "parallel-tasks"
   ],
   "license": "MIT",
   "main": "./packages/project-mode/lib/index.js",
@@ -269,18 +269,14 @@
     "packages/project-mode/locale",
     "packages/project-mode/assets",
     "packages/project-mode/cordis.patch.yml",
-    "packages/project-mode/LICENSE",
-    "packages/project-mode/README.md",
+    "/LICENSE",
+    "/README.md",
     "packages/project-mode/lib/client.js",
-    "packages/project-mode/README.zh.md",
-    "packages/project-mode/THIRD_PARTY_NOTICES.md",
-    "packages/project-mode/CHANGELOG.md",
-    "packages/project-mode/docs",
-    "packages/project-mode/lib/typert.remote-client.d.ts.map",
-    "docs",
-    "README.zh.md",
-    "THIRD_PARTY_NOTICES.md",
-    "CHANGELOG.md"
+    "/README.zh.md",
+    "/THIRD_PARTY_NOTICES.md",
+    "/CHANGELOG.md",
+    "/docs",
+    "packages/project-mode/lib/typert.remote-client.d.ts.map"
   ],
   "repository": {
     "type": "git",

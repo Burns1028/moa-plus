@@ -1,4 +1,3 @@
-import { type ProjectContextInput, type ProjectNotesInput } from "../project-memory.ts";
 import { type MoAWorkspaceRecord } from "./workspaces.ts";
 import { SessionId, type SessionEvent, type SessionSeq } from "@deepseek-ai/dsh-session";
 import type { SubagentProvider } from "@deepseek-ai/dsh-subagent";
@@ -9,7 +8,8 @@ export declare function prepareHistoryBranch(events: readonly SessionEvent[], wa
 import type { Agent } from "@deepseek-ai/dsh-agent";
 import type { HostAccess } from "../host-access.ts";
 import type { WorkerOperations } from "../worker-operations.ts";
-export type WorkerRole = "Investigator" | "Executor" | "Critic" | "Researcher" | "Explorer" | "Planner" | "Deep Research" | "General-purpose";
+import type { WorkerRole } from "./roles.ts";
+export type { WorkerRole } from "./roles.ts";
 export type WorkerEffort = "low" | "medium" | "high";
 export interface WorkAssignment {
     name: string;
@@ -18,8 +18,6 @@ export interface WorkAssignment {
     workspace?: "auto" | "shared" | "isolated";
     reportTo?: string;
     nested?: boolean;
-    evidence_required?: string;
-    constraints?: string;
     effort?: WorkerEffort;
     model?: string;
 }
@@ -58,9 +56,6 @@ export declare class MoAAgents {
     descriptor(id: SessionId): AgentDescriptor | undefined;
     lifecycle(agent: Agent): "Idle" | "Waiting" | "Running" | "Aborting" | "Zombie";
     private workspaceManager;
-    /** Forward one self-contained human request, never runtime context, previous
-     * turns, attachment placeholders or an arbitrary subset of corrections. */
-    currentAssignment(agent: Agent, name: string): WorkAssignment;
     dispatch(agent: Agent, tasks: WorkAssignment[], operationId: string, signal: AbortSignal, seed?: readonly SessionEvent[]): Promise<(import("../index.ts").ControlReceipt | import("../index.ts").WorkerView | import("../index.ts").WorkerHistoryPage)[]>;
     private startAssignments;
     branch(agent: Agent, sourceId: SessionId, item: WorkAssignment, operationId: string, signal: AbortSignal): Promise<string | number | true | import("../index.ts").ControlReceipt | import("../index.ts").WorkerView | import("../index.ts").WorkerHistoryPage | import("zod").JSONType[] | {
@@ -71,15 +66,6 @@ export declare class MoAAgents {
     private clearWorkspace;
     /** Startup reconciliation cleans abandoned preparations and removed native families. */
     recover(agent: Agent, signal: AbortSignal): Promise<void>;
-    sharedContext(agent: Agent, input: ProjectContextInput, signal: AbortSignal): Promise<{
-        content: string;
-        version: import("@deepseek-ai/dsh-fs").FsVersion;
-        operation?: undefined;
-    } | {
-        version: import("@deepseek-ai/dsh-fs").FsVersion;
-        operation: "create" | "update";
-        content?: undefined;
-    }>;
     stopWork(agent: Agent, childId: SessionId, signal: AbortSignal, options?: {
         destroy?: boolean;
         continueWith?: string;
@@ -89,6 +75,7 @@ export declare class MoAAgents {
         accepted: boolean;
         lifecycle: "deleted" | "Idle" | "Waiting" | "Running" | "Aborting" | "Zombie";
     }>;
+    private awaitingReport;
     observe(agent: Agent, input: TeamObservation, signal: AbortSignal): Promise<{
         history?: import("../index.ts").WorkerHistoryPage[] | undefined;
         children: {
@@ -97,25 +84,13 @@ export declare class MoAAgents {
                 id: string;
                 label: string;
             }[] | undefined;
-            lifecycleState: "Idle" | "Waiting" | "Running" | "Aborting" | "Zombie";
+            progressText?: string | undefined;
             workerId: SessionId;
-            parentSessionId?: SessionId;
             name: string;
-            role?: string;
-            workspaceMode?: "shared" | "isolated";
-            workspaceBranch?: string;
-            effort?: "low" | "medium" | "high";
-            model?: string;
-            startedAt?: number;
-            lifecycle: "provisioning" | "active" | "deleting" | "deleted" | "provision-failed";
+            role: string | undefined;
             status: "busy" | "idle" | null;
-            availability: "live" | "cold" | "unavailable";
-            queueLength: number | null;
-            pendingSteerCount: number | null;
-            phase: "starting" | "working" | "waiting-user" | "stopping" | "idle" | "failed" | "stopped" | "disconnected";
-            progressText?: string;
-            updatedAt: number;
-            activity?: import("../index.ts").WorkerActivity | null;
+            phase: "idle" | "starting" | "working" | "waiting-user" | "stopping" | "failed" | "stopped" | "disconnected";
+            workspaceBranch: string | undefined;
         }[];
     } | {
         reason: "interrupted";
@@ -126,25 +101,13 @@ export declare class MoAAgents {
                 id: string;
                 label: string;
             }[] | undefined;
-            lifecycleState: "Idle" | "Waiting" | "Running" | "Aborting" | "Zombie";
+            progressText?: string | undefined;
             workerId: SessionId;
-            parentSessionId?: SessionId;
             name: string;
-            role?: string;
-            workspaceMode?: "shared" | "isolated";
-            workspaceBranch?: string;
-            effort?: "low" | "medium" | "high";
-            model?: string;
-            startedAt?: number;
-            lifecycle: "provisioning" | "active" | "deleting" | "deleted" | "provision-failed";
+            role: string | undefined;
             status: "busy" | "idle" | null;
-            availability: "live" | "cold" | "unavailable";
-            queueLength: number | null;
-            pendingSteerCount: number | null;
-            phase: "starting" | "working" | "waiting-user" | "stopping" | "idle" | "failed" | "stopped" | "disconnected";
-            progressText?: string;
-            updatedAt: number;
-            activity?: import("../index.ts").WorkerActivity | null;
+            phase: "idle" | "starting" | "working" | "waiting-user" | "stopping" | "failed" | "stopped" | "disconnected";
+            workspaceBranch: string | undefined;
         }[];
     } | {
         reason: "done";
@@ -155,25 +118,13 @@ export declare class MoAAgents {
                 id: string;
                 label: string;
             }[] | undefined;
-            lifecycleState: "Idle" | "Waiting" | "Running" | "Aborting" | "Zombie";
+            progressText?: string | undefined;
             workerId: SessionId;
-            parentSessionId?: SessionId;
             name: string;
-            role?: string;
-            workspaceMode?: "shared" | "isolated";
-            workspaceBranch?: string;
-            effort?: "low" | "medium" | "high";
-            model?: string;
-            startedAt?: number;
-            lifecycle: "provisioning" | "active" | "deleting" | "deleted" | "provision-failed";
+            role: string | undefined;
             status: "busy" | "idle" | null;
-            availability: "live" | "cold" | "unavailable";
-            queueLength: number | null;
-            pendingSteerCount: number | null;
-            phase: "starting" | "working" | "waiting-user" | "stopping" | "idle" | "failed" | "stopped" | "disconnected";
-            progressText?: string;
-            updatedAt: number;
-            activity?: import("../index.ts").WorkerActivity | null;
+            phase: "idle" | "starting" | "working" | "waiting-user" | "stopping" | "failed" | "stopped" | "disconnected";
+            workspaceBranch: string | undefined;
         }[];
     } | {
         reason: "timeout";
@@ -184,54 +135,13 @@ export declare class MoAAgents {
                 id: string;
                 label: string;
             }[] | undefined;
-            lifecycleState: "Idle" | "Waiting" | "Running" | "Aborting" | "Zombie";
+            progressText?: string | undefined;
             workerId: SessionId;
-            parentSessionId?: SessionId;
             name: string;
-            role?: string;
-            workspaceMode?: "shared" | "isolated";
-            workspaceBranch?: string;
-            effort?: "low" | "medium" | "high";
-            model?: string;
-            startedAt?: number;
-            lifecycle: "provisioning" | "active" | "deleting" | "deleted" | "provision-failed";
+            role: string | undefined;
             status: "busy" | "idle" | null;
-            availability: "live" | "cold" | "unavailable";
-            queueLength: number | null;
-            pendingSteerCount: number | null;
-            phase: "starting" | "working" | "waiting-user" | "stopping" | "idle" | "failed" | "stopped" | "disconnected";
-            progressText?: string;
-            updatedAt: number;
-            activity?: import("../index.ts").WorkerActivity | null;
+            phase: "idle" | "starting" | "working" | "waiting-user" | "stopping" | "failed" | "stopped" | "disconnected";
+            workspaceBranch: string | undefined;
         }[];
-    }>;
-    notes(agent: Agent, input: ProjectNotesInput, signal: AbortSignal): Promise<{
-        file: "notes" | "archived";
-        path: string;
-        content: string;
-        version?: undefined;
-        operation?: undefined;
-    } | {
-        file: "notes" | "archived";
-        path: string;
-        version: import("@deepseek-ai/dsh-fs").FsVersion;
-        operation: "create" | "update";
-        content?: undefined;
-    }>;
-    inspectWorkspace(agent: Agent, workerId: SessionId, action: "diff" | "land", signal: AbortSignal): Promise<{
-        mode: "shared" | "isolated";
-        branch?: string;
-        directory: string;
-        files: string[];
-        stat: string;
-        patch: string;
-        truncated: boolean;
-    } | {
-        applied: boolean;
-        mode: "shared" | "isolated";
-        branch?: string;
-        files: string[];
-        stat: string;
-        message: string;
     }>;
 }

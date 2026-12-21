@@ -1,13 +1,12 @@
 import { SessionId, SessionSeq, appendPluginRecord, buildForkSeed, pluginRecordOf, snapshotSessionEvent } from "@deepseek-ai/dsh-session";
-import { MessageId, createDeveloperMessage, createUserMessage, freezeMessage } from "@deepseek-ai/dsh-llm";
+import { MessageId, createUserMessage, freezeMessage } from "@deepseek-ai/dsh-llm";
 import * as NativeTools from "@deepseek-ai/dsh-tools";
 import { defineTool } from "@deepseek-ai/dsh-tools";
 import { SubagentError } from "@deepseek-ai/dsh-subagent";
 import { z } from "zod";
 import { defineDomain, domainTable } from "@deepseek-ai/dsh-storage-domain";
-import { FsVersion } from "@deepseek-ai/dsh-fs";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { scrubbedParentEnv } from "@deepseek-ai/dsh-subprocess";
 import { execFile } from "node:child_process";
 import { isDeepStrictEqual, promisify } from "node:util";
@@ -17,13 +16,17 @@ import { assembleContextFor } from "@deepseek-ai/dsh-agent";
 import z$1 from "@deepseek-ai/schemastery";
 // src/host/state.ts
 const id = z.string().min(1);
-const pathsSchema = z.object({
+const legacyPaths = z.object({
 	root: id,
 	context: id,
 	notes: id,
 	archived: id,
 	index: id.optional()
 });
+const pathsSchema = z.union([legacyPaths, z.object({
+	root: id,
+	reports: id
+})]);
 const projectSchema = z.object({
 	version: z.literal(1),
 	id,
@@ -316,24 +319,6 @@ function normalizeReason(kind) {
 	return kind === "completed" || kind === "max-tokens" || kind === "error" ? kind : kind === "blocked" ? "refusal" : "aborted";
 }
 // src/host/native.ts
-/** Give a helper its own native executor without changing its parent's mode. */
-async function presentNativeTools(ctx) {
-	if (typeof ctx.tools.presentAs === "function") {
-		ctx.tools.presentAs("native");
-		return;
-	}
-	if (typeof Reflect.get(ctx.tools, "setExecutor") !== "function") throw new Error("project-mode/native-tool-executor-incompatible: missing scoped native tool executor API");
-	const nativeExecutorPackage = "@deepseek-ai/dsh-tool-executor-native";
-	let moduleUrl;
-	try {
-		moduleUrl = import.meta.resolve(nativeExecutorPackage);
-	} catch (error) {
-		if (error?.code !== "ERR_MODULE_NOT_FOUND") throw error;
-		throw new Error(`project-mode/native-tool-executor-incompatible: missing ${nativeExecutorPackage}`, { cause: error });
-	}
-	const nativeExecutor = await import(moduleUrl);
-	await ctx.plugin(nativeExecutor);
-}
 const hostPromptSubpath = "@deepseek-ai/dsh-subagent/internal";
 let hostPromptAdapters;
 let hostPromptLoading;
@@ -497,342 +482,10 @@ function requireNativeBackground(ctx, agent) {
 	}
 	return jobs;
 }
-// \0@oxc-project+runtime@0.155.0/helpers/esm/usingCtx.js
-function _usingCtx() {
-	var r = "function" == typeof SuppressedError ? SuppressedError : function(r, e) {
-		var n = Error();
-		return n.name = "SuppressedError", n.error = r, n.suppressed = e, n;
-	}, e = {}, n = [];
-	function using(r, e) {
-		if (null != e) {
-			if (Object(e) !== e) throw new TypeError("using declarations can only be used with objects, functions, null, or undefined.");
-			if (r) var o = e[Symbol.asyncDispose || Symbol["for"]("Symbol.asyncDispose")];
-			if (void 0 === o && (o = e[Symbol.dispose || Symbol["for"]("Symbol.dispose")], r)) var t = o;
-			if ("function" != typeof o) throw new TypeError("Object is not disposable.");
-			t && (o = function o() {
-				try {
-					t.call(e);
-				} catch (r) {
-					return Promise.reject(r);
-				}
-			}), n.push({
-				v: e,
-				d: o,
-				a: r
-			});
-		} else r && n.push({
-			d: e,
-			a: r
-		});
-		return e;
-	}
-	return {
-		e,
-		u: using.bind(null, !1),
-		a: using.bind(null, !0),
-		d: function d() {
-			var o, t = this.e, s = 0;
-			function next() {
-				for (; o = n.pop();) try {
-					if (!o.a && 1 === s) return s = 0, n.push(o), Promise.resolve().then(next);
-					if (o.d) {
-						var r = o.d.call(o.v);
-						if (o.a) return s |= 2, Promise.resolve(r).then(next, err);
-					} else s |= 1;
-				} catch (r) {
-					return err(r);
-				}
-				if (1 === s) return t !== e ? Promise.reject(t) : Promise.resolve();
-				if (t !== e) throw t;
-			}
-			function err(n) {
-				return t = t !== e ? new r(n, t) : n, next();
-			}
-			return next();
-		}
-	};
-}
-// src/host/project-memory.ts
-function memoryPaths(root) {
-	const context = resolve(root, "context");
-	return {
-		root: resolve(root),
-		context,
-		notes: resolve(root, "notes.md"),
-		archived: resolve(root, "archived.md"),
-		index: resolve(context, "index.md")
-	};
-}
-/**
-* Isolate per-session working memory (notes.md, archived.md, offloaded reports)
-* inside .moa/sessions/<projectId>/ while keeping workspace/context/ shared for
-* verified cross-task knowledge.
-*/
-function sessionMemoryPaths(workspaceRoot, projectId) {
-	const root = resolve(workspaceRoot);
-	const sessionDir = resolve(root, ".moa", "sessions", projectId);
-	const context = resolve(root, "context");
-	return {
-		root,
-		context,
-		notes: resolve(sessionDir, "notes.md"),
-		archived: resolve(sessionDir, "archived.md"),
-		index: resolve(context, "index.md")
-	};
-}
-/** Coordinator-only scoped access to its own session notes.md / archived.md. */
-async function accessProjectNotes(host, agent, input, signal) {
-	const record = host.requireCoordinator(agent);
-	const { fs, policy } = filesystem(host.ctx, agent);
-	const workspace = await fs.resolve(record.project.workspacePath, { signal });
-	const rawPath = input.file === "archived" ? record.project.paths.archived : record.project.paths.notes;
-	const target = await fs.resolve(rawPath, {
-		cwd: record.project.workspacePath,
-		signal
-	});
-	if (!fs.contains(workspace, target)) throw new Error("project-mode/path-escape");
-	if (input.action === "read") {
-		const stat = await fs.stat(target, signal);
-		if (!stat || stat.type !== "file") return {
-			file: input.file,
-			path: rawPath,
-			content: ""
-		};
-		return {
-			file: input.file,
-			path: rawPath,
-			content: await fs.readText(target, signal)
-		};
-	}
-	if (input.content === void 0) throw new Error("moa/notes-content-required");
-	if (policy?.mode === "read-only") throw new Error("moa/notes-read-only");
-	const result = await fs.writeText(target, input.content, void 0, signal, policy);
-	return {
-		file: input.file,
-		path: rawPath,
-		version: result.version,
-		operation: result.operation
-	};
-}
-/** Persist an oversized Worker report to the session's private reports/ folder. */
-async function writeOffloadedReport(host, agent, project, filename, content, signal) {
-	try {
-		const { fs, policy } = filesystem(host.ctx, agent);
-		if (policy?.mode === "read-only") return void 0;
-		const workspace = await fs.resolve(project.workspacePath, { signal });
-		const safeName = filename.replace(/[^a-zA-Z0-9._-]/g, "_");
-		const reportsDir = resolve(dirname(project.paths.notes), "reports");
-		const rawTarget = resolve(reportsDir, safeName);
-		const target = await fs.resolve(rawTarget, {
-			cwd: project.workspacePath,
-			signal
-		});
-		if (!fs.contains(workspace, target)) return void 0;
-		await fs.writeText(target, content, void 0, signal, policy);
-		return rawTarget;
-	} catch (error) {
-		if (signal.aborted) throw error;
-		host.ctx.logger.warn(`project-mode: offload report failed: ${String(error)}`);
-		return;
-	}
-}
-function notesInjection(text) {
-	return Array.from(text).length > 8e3 ? `${text}\n\nReminder: notes exceed 8000 characters. The Coordinator should move concluded work and its results to archived.md and reusable detail to Context; keep current goals, assignments, blockers and next steps in notes.md.` : text;
-}
-function filesystem(ctx, agent) {
-	const presets = ctx.get("agentPresets");
-	const fs = presets?.serviceFor(agent, "fs") ?? agent.ctx.get("fs");
-	if (!fs) throw new Error("project-mode/filesystem-unavailable");
-	const policy = (presets?.serviceFor(agent, "sandboxPolicy") ?? agent.ctx.get("sandboxPolicy"))?.resolve({ session: agent.session });
-	if (fs.sandboxMode && !policy) throw new Error("project-mode/missing-filesystem-policy");
-	return {
-		fs,
-		policy
-	};
-}
-const contextIndexTemplate = "# Project context\n\nShared reusable knowledge, loaded when relevant to the current responsibility. Use this index to locate needed context files. Add confirmed findings only when they will help future work and the assignment permits writes; otherwise no update is needed. Link each contribution with its path and a short description. Task-local calculations and execution logs belong with the task, not here.\n\n## Context files\n";
-const contextIndexPath = (paths) => paths.index ?? resolve(paths.context, "index.md");
-/** Access the shared knowledge directory through the acting Agent's native policy. */
-async function accessProjectContext(host, agent, input, signal) {
-	const record = host.record(agent.id) ?? host.owner(agent.id);
-	if (!record || record.project.mode !== "enabled" || host.ctx.agents.get(agent.id) !== agent || agent.id !== record.project.coordinatorSessionId && !record.workers.some((w) => w.id === agent.id && w.lifecycle === "active")) throw new Error("moa/not-member");
-	const presets = host.ctx.get("agentPresets");
-	const fs = presets?.serviceFor(agent, "fs") ?? agent.ctx.get("fs");
-	const policies = presets?.serviceFor(agent, "sandboxPolicy") ?? agent.ctx.get("sandboxPolicy");
-	if (!fs || fs.sandboxMode && !policies) throw new Error("moa/context-capability-unavailable");
-	const root = await fs.resolve(record.project.paths.context, { signal });
-	const target = await fs.resolve(input.path, {
-		cwd: fs.processPath(root),
-		signal
-	});
-	if (!fs.contains(root, target) || target.targetKey === root.targetKey) throw new Error("moa/context-path-escape");
-	if (input.action === "read") {
-		const stat = await fs.stat(target, signal);
-		if (!stat || stat.type !== "file") throw new Error("moa/context-file-not-found");
-		return {
-			content: await fs.readText(target, signal),
-			version: stat.version
-		};
-	}
-	if (input.content === void 0) throw new Error("moa/context-content-required");
-	const policy = policies?.resolve({ session: agent.session });
-	if (policy?.mode === "read-only") throw new Error("moa/context-read-only");
-	const scoped = policy ? {
-		...policy,
-		workspaceRoot: fs.processPath(root)
-	} : void 0;
-	const result = await fs.writeText(target, input.content, input.version ? {
-		kind: "replaceIfVersion",
-		version: FsVersion(input.version)
-	} : { kind: "createIfAbsent" }, signal, scoped);
-	return {
-		version: result.version,
-		operation: result.operation
-	};
-}
-async function readNotes(ctx, agent, project, signal) {
-	const { fs } = filesystem(ctx, agent);
-	const workspace = await fs.resolve(project.workspacePath, { signal });
-	const target = await fs.resolve(project.paths.notes, {
-		cwd: project.workspacePath,
-		signal
-	});
-	if (!fs.contains(workspace, target)) throw new Error("project-mode/path-escape");
-	return fs.readText(target, signal);
-}
-/** Backfill only a missing index through the acting Agent's native filesystem. */
-async function ensureContextIndex(ctx, agent, project, signal) {
-	const { fs, policy } = filesystem(ctx, agent);
-	const cwd = project.workspacePath;
-	const workspace = await fs.resolve(cwd, { signal });
-	const index = await fs.resolve(contextIndexPath(project.paths), {
-		cwd,
-		signal
-	});
-	const directory = await fs.resolve(project.paths.context, {
-		cwd,
-		signal
-	});
-	if (!fs.contains(workspace, directory) || !fs.contains(directory, index)) throw new Error("project-mode/path-escape");
-	if (await fs.stat(index, signal)) return;
-	const links = (await fs.stat(directory, signal) ? await fs.listDir(directory, signal) : []).filter((e) => e.name !== basename(contextIndexPath(project.paths)) && (e.type === "file" || e.type === "directory")).map((e) => {
-		const name = e.name.replace(/[\[\]\\]/g, "\\$&");
-		const href = encodeURIComponent(e.name).replace(/[()]/g, (c) => `%${c.charCodeAt(0).toString(16)}`);
-		return `- [${name}${e.type === "directory" ? "/" : ""}](./${href}) — Existing context ${e.type === "directory" ? "folder" : "file"}; add a short description.\n`;
-	}).join("");
-	await fs.writeText(index, contextIndexTemplate + links, { kind: "createIfAbsent" }, signal, policy);
-}
-/**
-* Refresh only our transient snapshot through native, logged surface operations.
-* The append-origin notes remain in the audit history; the request surface keeps
-* one current value. Empty developer replacements are native dormant nodes, not
-* instructions, and do not interfere with the loop-owned system prompt.
-*/
-async function activeNotesSnapshots(host, agent, signal) {
-	try {
-		var _usingCtx$11 = _usingCtx();
-		const observed = _usingCtx$11.u(await observeForTurn(host.ctx, agent.id, signal));
-		return agent.session.surface.nodes.flatMap((seq) => {
-			const event = observed.events[seq];
-			return event?.type === "user/message" && event.data.source.kind === "moa-notes" ? [event] : [];
-		});
-	} catch (_) {
-		_usingCtx$11.e = _;
-	} finally {
-		_usingCtx$11.d();
-	}
-}
-async function refreshNotesSurface(host, agent, current, signal) {
-	const retained = agent.session.deriveMessages().findLast((message) => message.role === "user" && message.source.kind === "moa-notes");
-	if (!retained) return false;
-	if (JSON.stringify(retained.content) === JSON.stringify(current.content) && JSON.stringify(retained.source) === JSON.stringify(current.source)) return true;
-	const latest = (await activeNotesSnapshots(host, agent, signal)).at(-1);
-	if (!latest) return false;
-	signal.throwIfAborted();
-	agent.session.append("user/message", current, {
-		surfaceOp: {
-			op: "replace",
-			startSeq: latest.seq,
-			endSeq: latest.seq
-		},
-		sourceEventSeqs: [latest.seq]
-	});
-	return true;
-}
-async function retireSupersededNotes(host, agent, turn, step, signal) {
-	if (agent.session.deriveMessages().filter((message) => message.role === "user" && message.source.kind === "moa-notes").length < 2) return;
-	const snapshots = await activeNotesSnapshots(host, agent, signal);
-	signal.throwIfAborted();
-	for (const previous of snapshots.slice(0, -1)) agent.session.append("developer/message", {
-		turn,
-		step,
-		message: createDeveloperMessage({
-			source: previous.data.source,
-			content: []
-		})
-	}, {
-		surfaceOp: {
-			op: "replace",
-			startSeq: previous.seq,
-			endSeq: previous.seq
-		},
-		sourceEventSeqs: [previous.seq]
-	});
-}
-/** Every inference sees the full current notes without accumulating old copies. */
-function bindProjectMemory(host) {
-	host.ctx.on("agent/pre-step", async ({ agent, signal }, next) => {
-		const decision = await next();
-		const record = host.record(agent.id) ?? host.owner(agent.id);
-		if (decision.kind !== "enter" || record?.project.mode !== "enabled") return decision;
-		const control = AbortSignal.any([signal, host.closing.signal]);
-		try {
-			await ensureContextIndex(host.ctx, agent, record.project, control);
-		} catch (error) {
-			control.throwIfAborted();
-			host.ctx.logger.warn(`project-mode: context index: ${String(error)}`);
-		}
-		const messages = decision.messages.filter((message) => message.source.kind !== "moa-notes");
-		if (host.record(agent.id)?.project.mode !== "enabled") return {
-			...decision,
-			messages
-		};
-		let body;
-		try {
-			body = `Current notes.md (complete):\n${notesInjection(await readNotes(host.ctx, agent, record.project, control))}`;
-		} catch (error) {
-			control.throwIfAborted();
-			host.ctx.logger.warn(`project-mode: notes unavailable: ${String(error)}`);
-			body = "Current notes.md is unavailable. Earlier notes snapshots are historical; continue using the user's request and available evidence.";
-		}
-		control.throwIfAborted();
-		const snapshot = createUserMessage({
-			source: {
-				kind: "moa-notes",
-				coordinatorSessionId: agent.id
-			},
-			content: [{
-				type: "text",
-				text: body
-			}]
-		});
-		const retained = await refreshNotesSurface(host, agent, snapshot, control);
-		return {
-			...decision,
-			messages: retained ? messages : [...messages, snapshot]
-		};
-	});
-	host.ctx.on("agent/request", async ({ agent, signal, turn, step }, next) => {
-		const config = await next();
-		if ((host.record(agent.id) ?? host.owner(agent.id))?.project.mode === "enabled") await retireSupersededNotes(host, agent, turn, step, AbortSignal.any([signal, host.closing.signal]));
-		return config;
-	});
-}
 // src/host/agent-events.ts
 /** Bind native lifecycle notifications in their original registration order. */
 function bindAgentEvents(host, options) {
 	const { outbox, progress } = options;
-	bindProjectMemory(host);
 	host.ctx.on("tools/change", options.reconcileTools);
 	host.ctx.on("agent/created", async ({ agent }) => {
 		options.attach(agent);
@@ -1001,17 +654,7 @@ const moaToolNames = {
 	message: "moa_message",
 	sendUserMessage: "moa_send_user_message",
 	observe: "moa_observe",
-	stop: "moa_stop",
-	context: "moa_context",
-	notes: "moa_notes",
-	workspace: "moa_workspace",
-	review: "moa_review",
-	jobStatus: "moa_job_status",
-	jobStop: "moa_job_stop",
-	publishChecklist: "moa_publish_checklist",
-	readChecklist: "moa_read_checklist",
-	readDelivery: "moa_read_delivery",
-	submitReview: "moa_submit_review"
+	stop: "moa_stop"
 };
 // src/host/moa/background.ts
 const backgroundHandle = (receipt) => JSON.stringify([receipt.owner, receipt.callSeq]);
@@ -1037,23 +680,37 @@ const backgroundRecordSchema = z.object({
 	additionalContexts: z.array(messageSchema),
 	delivery: messageSchema
 }).passthrough();
-function records(agent) {
-	return agent.session.snapshotEvents().flatMap((event) => {
-		const record = pluginRecordOf(event);
-		if (record?.type !== backgroundRecordType) return [];
-		const data = backgroundRecordSchema.parse(record.data);
-		return data.receipt.owner === agent.id ? [data] : [];
-	});
-}
-function receipts(agent) {
-	return agent.session.snapshotEvents().flatMap((e) => {
-		if (e.type !== "tool/result" || !e.data.meta || typeof e.data.meta !== "object" || Array.isArray(e.data.meta)) return [];
-		const receipt = e.data.meta.moaBackground;
-		return receipt?.owner === agent.id ? [receipt] : [];
-	});
-}
-function consumed(agent, message) {
-	return agent.session.snapshotEvents().some((e) => e.type === "user/message" && e.data.id === message.id);
+/** Fold the native append-only log once per binding. Forks never inherit jobs. */
+function backgroundHistory(agent) {
+	const receipts = /* @__PURE__ */ new Map();
+	const results = /* @__PURE__ */ new Map();
+	const committed = /* @__PURE__ */ new Set();
+	let cursor = agent.session.inheritedEventCount;
+	return () => {
+		const end = agent.session.seq;
+		if (end !== cursor) {
+			for (const event of agent.session.snapshotEvents(cursor, end)) {
+				if (event.type === "user/message") committed.add(event.data.id);
+				if (event.type === "tool/result") {
+					const meta = event.data.meta;
+					if (!meta || typeof meta !== "object" || Array.isArray(meta)) continue;
+					const receipt = meta.moaBackground;
+					if (receipt?.owner === agent.id) receipts.set(backgroundHandle(receipt), receipt);
+				}
+				const record = pluginRecordOf(event);
+				if (record?.type !== backgroundRecordType) continue;
+				backgroundRecordSchema.parse(record.data);
+				const data = record.data;
+				if (data.receipt.owner === agent.id) results.set(backgroundHandle(data.receipt), data);
+			}
+			cursor = end;
+		}
+		return {
+			receipts,
+			results,
+			committed
+		};
+	};
 }
 /** Install policy and receipts on one native owner; the loop retains all execution ownership. */
 async function bindBackground(ctx, agent, config) {
@@ -1063,45 +720,27 @@ async function bindBackground(ctx, agent, config) {
 	if (!Number.isFinite(slowSeconds) || slowSeconds < 0) throw new Error("slowToolBackgroundAfterSeconds must be finite and nonnegative");
 	const detachController = jobs.attachController("moa-background");
 	const disposers = [];
-	const toolNameForReceipt = (receipt) => {
-		const call = agent.session.snapshotEvents().find((e) => e.type === "tool/call" && e.seq === receipt.callSeq);
-		return call?.type === "tool/call" ? call.data.name : void 0;
-	};
-	const systemPrompt = agent.ctx.get("systemPrompt");
-	if (systemPrompt) disposers.push(systemPrompt.context({
-		name: "project-mode:background-tools",
-		order: 660,
-		required: true,
-		interpolate: false,
-		text: () => {
-			const completed = new Set(records(agent).map((item) => backgroundHandle(item.receipt)));
-			const active = receipts(agent).filter((receipt) => !completed.has(backgroundHandle(receipt)));
-			if (!active.length) return "";
-			return `[后台工具状态] 以下工具已自动转后台执行（该工具已转后台执行）：\n${active.map((receipt) => {
-				const handle = backgroundHandle(receipt);
-				return `- ${toolNameForReceipt(receipt) ?? "tool"} | tool_call_id: ${handle} | job: ${receipt.jobId}`;
-			}).join("\n")}\n请勿重复调用同一工具。可使用 ${moaToolNames.jobStatus} 查询/等待进度，或使用 ${moaToolNames.jobStop} 取消；工具运行完成后系统会自动补发一条系统消息将完整结果送达给你。`;
-		}
-	}));
-	const live = /* @__PURE__ */ new Map();
+	const history = backgroundHistory(agent);
 	const watchers = /* @__PURE__ */ new Set();
 	const pending = /* @__PURE__ */ new Map();
 	const disable = agent.enableToolBackground({ hasPendingResult: () => {
 		if (pending.size) return true;
 		if (agent.moaStopped) return false;
-		const completed = records(agent);
-		return receipts(agent).some((receipt) => {
-			const result = completed.find((item) => backgroundHandle(item.receipt) === backgroundHandle(receipt));
-			return !result || !consumed(agent, result.delivery);
-		});
+		const { receipts, results, committed } = history();
+		for (const key of receipts.keys()) {
+			const result = results.get(key);
+			if (!result || !committed.has(result.delivery.id)) return true;
+		}
+		return false;
 	} });
 	let disposing = false;
 	let admission = Promise.resolve();
 	async function deliver(record) {
-		if (disposing || agent.moaStopped || consumed(agent, record.delivery)) return;
+		const { committed } = history();
+		if (disposing || agent.moaStopped || committed.has(record.delivery.id)) return;
 		const messages = [record.delivery, ...record.additionalContexts];
 		const pending = new Set([...agent.inbox.nextStep, ...agent.inbox.nextTurn].map((m) => m.id));
-		const missing = messages.filter((m) => !pending.has(m.id) && !consumed(agent, m));
+		const missing = messages.filter((m) => !pending.has(m.id) && !committed.has(m.id));
 		const checkpoint = Promise.withResolvers();
 		admission = checkpoint.promise;
 		admission.catch(() => {});
@@ -1116,13 +755,14 @@ async function bindBackground(ctx, agent, config) {
 	}
 	async function recordResult(receipt, result, additionalContexts = []) {
 		const handle = backgroundHandle(receipt);
-		let record = records(agent).find((r) => backgroundHandle(r.receipt) === handle);
+		let record = history().results.get(handle);
 		if (!record) {
-			let job;
+			const call = agent.session.eventAt(SessionSeq(receipt.callSeq));
+			const toolName = call?.type === "tool/call" ? call.data.name : void 0;
+			let detail;
 			try {
-				job = jobs.get(receipt.jobId, agent.id);
+				detail = jobs.get(receipt.jobId, agent.id).detail;
 			} catch {}
-			const toolName = toolNameForReceipt(receipt);
 			record = {
 				receipt,
 				result,
@@ -1136,15 +776,14 @@ async function bindBackground(ctx, agent, config) {
 					},
 					content: [{
 						type: "text",
-						text: `[系统消息] 后台工具${toolName ? `「${toolName}」` : ""}已执行完成（该工具此前已转后台执行）。tool_call_id: ${handle}；original call: ${receipt.callId}；job: ${receipt.jobId}。\nBackground tool completed: ${handle}; original call ${receipt.callId}; job ${receipt.jobId}.\n${JSON.stringify({
+						text: `[系统消息] 后台工具 ${toolName ?? receipt.callId}（${receipt.jobId}）已结束。\n${JSON.stringify({
 							isError: result.isError,
+							detail,
 							error: result.error,
-							meta: result.meta,
-							job
+							meta: result.meta
 						})}`
 					}, ...result.content]
-				}),
-				...job ? { job } : {}
+				})
 			};
 			appendPluginRecord(agent.session, backgroundRecordType, record);
 		}
@@ -1169,136 +808,32 @@ async function bindBackground(ctx, agent, config) {
 		pending.delete(key);
 	}));
 	disposers.push(agent.ctx.on("agent/tool-activity-started", (activity) => {
-		const key = backgroundHandle(activity.identity);
-		live.set(key, activity.finished);
 		const stop = watchActivity(ctx, agent, activity, config);
 		watchers.add(stop);
 		const cleanup = () => {
 			stop();
 			watchers.delete(stop);
 		};
-		activity.finished.then(() => {
-			live.delete(key);
-			cleanup();
-		}, cleanup);
+		activity.finished.then(cleanup, cleanup);
 	}));
 	disposers.push(agent.ctx.on("agent/pre-step", async (_payload, next) => {
 		const claimed = new Set(_payload.messages.map((m) => m.id));
 		for (const [key, value] of pending) {
-			const logged = records(agent).find((r) => backgroundHandle(r.receipt) === key);
+			const logged = history().results.get(key);
 			if (logged && claimed.has(logged.delivery.id)) continue;
 			await recordResult(value.receipt, value.result, value.additionalContexts);
 			pending.delete(key);
 		}
-		for (const record of records(agent)) if (!claimed.has(record.delivery.id) && !consumed(agent, record.delivery)) await deliver(record);
+		const { results, committed } = history();
+		for (const record of [...results.values()]) if (!claimed.has(record.delivery.id) && !committed.has(record.delivery.id)) await deliver(record);
 		await admission;
 		return next();
 	}));
-	function resolveHandle(handle) {
-		const receipt = receipts(agent).find((r) => backgroundHandle(r) === handle);
-		if (!receipt) throw new Error("Background handle is unknown or belongs to another Agent");
-		return receipt;
-	}
-	async function query(handle, seconds, signal) {
-		const receipt = resolveHandle(handle);
-		if (!Number.isFinite(seconds) || seconds < 0) throw new Error("wait_timeout must be a finite nonnegative number of seconds");
-		let record = records(agent).find((r) => backgroundHandle(r.receipt) === handle);
-		if (!record && seconds > 0) {
-			const deadline = Date.now() + Math.min(seconds * 1e3, 3e5);
-			await jobs.wait(receipt.jobId, Math.max(1, deadline - Date.now()), agent.id, signal);
-			const finalizing = live.get(handle);
-			if (finalizing && Date.now() < deadline) {
-				const timeout = AbortSignal.timeout(Math.max(1, deadline - Date.now()));
-				try {
-					await waitForTurn(finalizing, AbortSignal.any([signal, timeout]));
-				} catch (error) {
-					if (!timeout.aborted || signal.aborted) throw error;
-				}
-			}
-			record = records(agent).find((r) => backgroundHandle(r.receipt) === handle);
-		}
-		if (record) {
-			let job;
-			try {
-				job = jobs.get(receipt.jobId, agent.id);
-			} catch {
-				if (record.job && [
-					"completed",
-					"killed",
-					"failed"
-				].includes(record.job.status)) job = record.job;
-			}
-			return {
-				status: "finished",
-				tool_call_id: handle,
-				job_id: receipt.jobId,
-				...job ? { job } : {},
-				...record.result
-			};
-		}
-		const job = jobs.get(receipt.jobId, agent.id);
-		return {
-			status: job.status,
-			finalization_pending: job.status !== "running" && job.status !== "stopping",
-			job,
-			output: jobs.readAt(receipt.jobId, 0, agent.id)
-		};
-	}
-	const parameters = {
-		type: "object",
-		properties: {
-			tool_call_id: { type: "string" },
-			wait_timeout: {
-				type: "number",
-				minimum: 0
-			}
-		},
-		required: ["tool_call_id"],
-		additionalProperties: false
-	};
-	disposers.push(agent.ctx.tools.register({
-		name: moaToolNames.jobStatus,
-		description: "Read the full repeatable result or actual native job progress. wait_timeout is seconds (maximum 300).",
-		parameters,
-		output: {
-			schema: { type: "object" },
-			render: (_args, value) => [{
-				type: "text",
-				text: JSON.stringify(value)
-			}]
-		},
-		async execute(raw, exec) {
-			const args = raw;
-			return query(args.tool_call_id, args.wait_timeout ?? 0, exec.signal);
-		}
-	}));
-	disposers.push(agent.ctx.tools.register({
-		name: moaToolNames.jobStop,
-		description: "Request cancellation of an owned background tool. Stopping remains visible until actual resource exit.",
-		parameters: {
-			...parameters,
-			properties: { tool_call_id: { type: "string" } }
-		},
-		output: {
-			schema: { type: "object" },
-			render: (_args, value) => [{
-				type: "text",
-				text: JSON.stringify(value)
-			}]
-		},
-		async execute(raw) {
-			const { tool_call_id } = raw;
-			const receipt = resolveHandle(tool_call_id);
-			return {
-				result: jobs.kill(receipt.jobId, agent.id, "model requested cancellation"),
-				state: jobs.get(receipt.jobId, agent.id)
-			};
-		}
-	}));
 	try {
-		const recovered = records(agent);
-		for (const receipt of receipts(agent)) {
-			if (records(agent).some((r) => backgroundHandle(r.receipt) === backgroundHandle(receipt))) continue;
+		const { receipts, results } = history();
+		const recovered = [...results.values()];
+		for (const [key, receipt] of receipts) {
+			if (results.has(key)) continue;
 			try {
 				jobs.get(receipt.jobId, agent.id);
 			} catch {
@@ -1330,7 +865,7 @@ async function bindBackground(ctx, agent, config) {
 		disposing = true;
 		disable();
 		try {
-			if (live.size || agent.status === "running") await agent.cancelAndJoin({ kind: "disposed" });
+			if (watchers.size || agent.moaAborting || agent.status === "running") await agent.cancelAndJoin({ kind: "disposed" });
 			for (const [key, value] of pending) {
 				await recordResult(value.receipt, value.result, value.additionalContexts);
 				pending.delete(key);
@@ -1344,7 +879,7 @@ async function bindBackground(ctx, agent, config) {
 }
 function watchActivity(ctx, agent, activity, config) {
 	const args = activity.execution.arguments;
-	if ([moaToolNames.message, "SendMessage"].includes(activity.execution.name) && args?.mode === "request" || [moaToolNames.observe, "QueryAgent"].includes(activity.execution.name) && (args?.wait === "all" || args?.wait === "selected")) return () => {};
+	if (activity.execution.name === moaToolNames.message && args?.mode === "request" || activity.execution.name === moaToolNames.observe && args?.wait) return () => {};
 	const started = Date.now();
 	const abort = new AbortController();
 	const signal = AbortSignal.any([activity.execution.signal, abort.signal]);
@@ -1421,1096 +956,60 @@ function watchActivity(ctx, agent, activity, config) {
 		off();
 	};
 }
-// src/host/prompts/evidence.ts
-/** Keep data analysis reproducible across Windows shell versions. */
-const structuredEvidence = "For structured data, read the specification and use a single script to parse the source files, compute results and check all fields together. Print only key evidence and discrepancies." + (process.platform === "win32" ? " On Windows use Node.js when available so JSON timestamps stay literal strings." : "");
-// src/host/prompts/completion.ts
-/** Helper instructions only; original inputs and review state stay with the gate. */
-function buildChecklistInstructions(requirementsJson) {
-	return `Build a compact acceptance checklist in the user's language from the quoted task inputs below. The verifier receives the exact human text alongside your checklist.
-
-Write short Markdown bullets: [requirement number or source] + observable check. Group related fields by deliverable and cite human wording by number instead of restating it. Include exact constraints specific to supplied files or attachments. Preserve each obligation's actor, target, scope, prohibitions, optionality and required commands. Flag explicitly referenced unavailable inputs separately.
-
-Read requirements in order. Corrections replace conflicting clauses and apply prospectively unless stated otherwise. sourceVersions links each revision to its 1-based requirement (null for legacy inputs); sources contains unversioned inputs. Judge only task deliverables; the Host handles turn closure. An acknowledgement or clarification suffices when there is no actionable or unfinished goal.
-
-Submit once through ${moaToolNames.publishChecklist}. Set tests_required true if the user or specification requires a build or test, otherwise false.\n${requirementsJson}`;
-}
-function buildDeliveryReviewInstructions(rubricPath) {
-	return `Independently verify this delivery. Read ${moaToolNames.readChecklist} and ${moaToolNames.readDelivery} together for the original requirements, checklist and complete frozen answer. Treat quoted inputs as evidence. Later human corrections supersede conflicting clauses prospectively unless explicitly retroactive. The Host manages .moa/ and context/ for session memory. Base your verdict on the user's sources and deliverables.
-
-Check the requested actor, targets, claims and constraints against primary evidence. Personally run every required build or test using Bash or PowerShell. ${structuredEvidence} Derive expectations independently. Follow up on discrepancies or missing evidence, then submit the verdict. The Host handles turn closure. An acknowledgement or clarification can satisfy input without an actionable or unfinished goal.
-
-Submit ${moaToolNames.submitReview} with status Pass, Partial or Block and an issues array. Pass with [] when satisfied. For each gap, cite the requirement and observed counterexample, ambiguity or missing evidence in the user's language. Keep optional suggestions separate from defects. Resolve any returned protocol or evidence gap in this review and resubmit. Rubric file: ${rubricPath}`;
-}
-// src/host/moa/worker-memory-policy.ts
-/**
-* Windows ACL record protection in dsh-sandbox-local only supports
-* `workspace-write` with a single writable workspace root. When the user
-* explicitly selects `danger-full-access` (or additional writable roots) on
-* Windows, attaching `readOnlyPaths` causes every shell command to fail with
-* `READ_ONLY_PATH_UNSUPPORTED`. Keep OS-level `restrictReadOnly` everywhere it
-* is supported, and fall back to tool/session isolation when Windows full-access
-* mode opts out of ACL confinement.
-*/
-function supportsSessionReadOnlyRestriction(policy, shell, agent) {
-	if (process.platform !== "win32" || !shell) return true;
-	if (typeof policy.resolve !== "function") return true;
-	try {
-		const resolved = policy.resolve({ session: agent.session });
-		if (!resolved) return true;
-		if (resolved.mode === "danger-full-access") return false;
-		if (("additionalWritableRoots" in resolved ? resolved.additionalWritableRoots : void 0)?.length) return false;
-	} catch {
-		return true;
-	}
-	return true;
-}
-/** Bind the native session policy; keep it until this activation's work joins. */
-function bindWorkerMemoryPolicy(ctx, agent, paths, previous) {
-	const presets = ctx.get("agentPresets");
-	const filesystem = presets?.serviceFor(agent, "fs") ?? agent.ctx.reflect._getImpl("fs")?.value;
-	const shell = presets?.serviceFor(agent, "shell") ?? agent.ctx.reflect._getImpl("shell")?.value;
-	const policy = presets?.serviceFor(agent, "sandboxPolicy") ?? agent.ctx.reflect._getImpl("sandboxPolicy")?.value;
-	if (!filesystem?.supportsReadOnlyPaths || shell && !shell.supportsReadOnlyPaths || typeof policy?.restrictReadOnly !== "function") throw new Error("project-mode/native-readonly-path-incompatible: Workers require the matching native sandboxed filesystem, Bash executor, and session policy to protect Coordinator records");
-	const restricted = supportsSessionReadOnlyRestriction(policy, shell, agent);
-	if (previous?.filesystem === filesystem && previous.shell === shell && previous.policy === policy && previous.notes === paths.notes && previous.archived === paths.archived && previous.restricted === restricted) return previous;
-	const binding = {
-		filesystem,
-		shell,
-		policy,
-		notes: paths.notes,
-		archived: paths.archived,
-		restricted,
-		dispose: restricted ? policy.restrictReadOnly(agent.id, [paths.notes, paths.archived]) : () => {}
-	};
-	previous?.dispose();
-	return binding;
-}
-// src/host/moa/completion.ts
-const criteriaSchema = z.object({
-	criteria: z.string().min(1),
-	promise: z.string().min(1)
-});
-const rubricSchema = z.object({
-	rubric: z.string().min(1),
-	tests_required: z.boolean()
-});
-const verdictSchema = z.object({
-	status: z.enum([
-		"Pass",
-		"Partial",
-		"Block"
-	]),
-	issues: z.array(z.string()),
-	runtime_blocked: z.boolean().optional()
-});
-const key = "moa:completion-criteria";
-const sourceKey = "moa:completion-input";
-const sourceVersionSchema = z.object({
-	path: z.string(),
-	requirement: z.number().int().positive().nullable(),
-	content: z.string().nullable()
-});
-const inputSchema = z.object({
-	taskId: z.string(),
-	turn: z.number(),
-	startTurn: z.number().optional(),
-	finished: z.boolean().default(false),
-	requirements: z.array(z.string()),
-	sources: z.record(z.string(), z.string().nullable()),
-	sourceVersions: z.array(sourceVersionSchema).default([]),
-	attachments: z.array(z.custom()).default([]),
-	answeredQuestionIds: z.array(z.string()).default([])
-});
-const boundSchema = criteriaSchema.extend({
-	taskId: z.string(),
-	turn: z.number()
-});
-const EXECUTION_TOOLS = /* @__PURE__ */ new Set([
-	"bash",
-	"pwsh",
-	"edit",
-	"write"
-]);
-const EXECUTION_WORKER_ROLES = /* @__PURE__ */ new Set(["Executor", "General-purpose"]);
-/** Prove participation without exposing private transcripts or influencing the verdict. */
-function assignmentReceipts(record, startTurn) {
-	const accepted = record.assignments.filter((a) => a.coordinatorTurn >= startTurn && a.admission === "accepted");
-	if (!accepted.length) return "";
-	const workers = [...new Set(accepted.map((a) => a.workerId))];
-	const receipts = accepted.map((a) => {
-		const descriptor = record.operations[`moa:agent:${a.workerId}`];
-		const result = record.completions.find((c) => c.workerId === a.workerId && c.assignmentIds.includes(a.id));
-		const delivery = result && record.deliveries.find((d) => d.completionId === result.id && (!d.targetId || d.targetId === record.project.coordinatorSessionId));
-		return {
-			worker: workers.indexOf(a.workerId) + 1,
-			role: descriptor?.role,
-			dispatch: a.participationKind === "spawn" ? a.participationSeq : void 0,
-			outcome: result?.outcome,
-			delivery: delivery?.state
-		};
-	});
-	return `\n\nHost assignment receipts for this task. Equal dispatch numbers identify one batch. Use these for delegation checks and keep session transcripts private. Verify deliverables independently.\n${JSON.stringify(receipts)}`;
-}
-/**
-* First-principles risk gate: activate automatic blind verification only when
-* real risk or synthesis complexity exists (state mutation, execution worker,
-* multi-worker synthesis, or worker failure/retry recovery), never on a simple
-* zero-tool reply or a single clean read-only lookup.
-*/
-function hasTaskRiskActivity(agent, record, startTurn) {
-	const events = agent.session.snapshotEvents();
-	const startIdx = events.findIndex((event) => event.type === "turn/start" && event.data.turn >= startTurn);
-	if (startIdx >= 0) for (let i = startIdx; i < events.length; i++) {
-		const event = events[i];
-		if (String(event.type) === "workspace/changes") return true;
-		if (event.type === "tool/call" && EXECUTION_TOOLS.has(event.data.name)) return true;
-	}
-	if (!record) return false;
-	const taskAssignments = record.assignments.filter((a) => a.coordinatorTurn >= startTurn);
-	if (taskAssignments.length >= 2) return true;
-	const [assignment] = taskAssignments;
-	if (!assignment) return false;
-	const desc = record.operations[`moa:agent:${assignment.workerId}`];
-	if (desc?.role && EXECUTION_WORKER_ROLES.has(desc.role)) return true;
-	return record.completions.some((c) => c.workerId === assignment.workerId && c.outcome !== "completed" && c.assignmentIds.includes(assignment.id));
-}
-/** Explicit file references; a declared delivery path is not an input specification. */
-function referencedInputPaths(body) {
-	const paths = [];
-	let previousEnd = 0, previousOutput = false;
-	for (const match of body.matchAll(/`([^`\n]+)`|\[[^\]\n]*\]\(([^)\n]+)\)|"([^"\n]+)"|(?:^|[\s（(\[，、；：。！？])((?:(?:[A-Za-z]:)?[\\/]|\.\.?[\\/])?[\p{L}\p{N}_.-]+(?:[\\/][\p{L}\p{N}_.-]+)*\.(?:md|txt|csv|tsv|jsonl?|ya?ml|pdf))(?=$|[\s，、；：。！？,.;:)\]）])/giu)) {
-		const path = match[1] ?? match[2] ?? match[3] ?? match[4];
-		if (!path || !/\.[\w]+$/.test(path) || /^[\w+.-]+:\/\//.test(path)) continue;
-		const before = body.slice(0, match.index);
-		const isDeliveryTarget = !/^\s*(?:的|之|['’]s\b)/i.test(body.slice(match.index + match[0].length)) && (/(?:交付|输出|生成|写入|写到|保存到|保存|导出)(?:为|到|至|成)?\s*$/.test(before) || /\b(?:write|save|create|deliver|output|generate|export)(?:\s+(?:the|a|an|result|report|file|artifact|json|to|in|at|as))*\s*$/i.test(before) || previousOutput && /^(?:[\s,、;；和及与&]|and\b)*$/i.test(body.slice(previousEnd, match.index)));
-		previousEnd = match.index + match[0].length;
-		previousOutput = isDeliveryTarget;
-		if (!isDeliveryTarget) paths.push(path);
-	}
-	return [...new Set(paths)];
-}
-/** Explicit absolute directories mentioned in text (e.g., "请检查 C:\\path\\workspace 下的 README.md"). */
-function referencedDirectories(body) {
-	const dirs = [];
-	const winPattern = /([A-Za-z]:\\[^\s"'`，、；：。！？()[\]<>]+)/g;
-	const posixPattern = /(?:^|[\s（(\[，、；：。！？"'`])(\/(?:[\p{L}\p{N}_.-]+\/)+[\p{L}\p{N}_.-]+)(?=$|[\s，、；：。！？,.;:)\]）"'`])/gu;
-	for (const m of body.matchAll(winPattern)) {
-		const candidate = m[1].replace(/[\\/]+$/, "");
-		if (!/\.[\w]+$/.test(candidate)) dirs.push(candidate);
-	}
-	for (const m of body.matchAll(posixPattern)) {
-		const candidate = m[1].replace(/\/+$/, "");
-		if (!/\.[\w]+$/.test(candidate)) dirs.push(candidate);
-	}
-	return [...new Set(dirs)];
-}
-/** A resumed task or an interactive clarification needs an explicit assignment. */
-function needsTaskContext(record, agent, turn) {
-	const input = inputSchema.safeParse(record.operations[sourceKey]);
-	if (input.success && !input.data.finished && ((input.data.startTurn ?? input.data.turn) !== turn || input.data.requirements.length > 1)) return true;
-	return collectAnsweredQuestions(agent, turn, /* @__PURE__ */ new Set()).length > 0;
-}
-/** Capture completed native ask_user_question / ask_user answers as chronological human requirements. */
-function collectAnsweredQuestions(agent, startTurn, alreadyCaptured) {
-	const events = agent.session.snapshotEvents();
-	const startIdx = events.findIndex((e) => e.type === "turn/start" && e.data.turn >= startTurn);
-	if (startIdx < 0) return [];
-	const askCalls = /* @__PURE__ */ new Map();
-	const answered = [];
-	for (let i = startIdx; i < events.length; i++) {
-		const event = events[i];
-		if (event.type === "tool/call") {
-			const name = event.data.name.toLowerCase();
-			if (name === "ask_user_question" || name === "ask_user") askCalls.set(event.data.callId, event.data.name);
-		} else if (event.type === "tool/result" && !event.data.message.isError && askCalls.has(event.data.message.toolCallId) && !alreadyCaptured.has(event.data.message.toolCallId)) {
-			const body = text(event.data.message).trim();
-			if (body) answered.push({
-				callId: event.data.message.toolCallId,
-				text: `[User answer to interactive question]: ${body}`
-			});
-		}
-	}
-	return answered;
-}
-function isMissingSource(error) {
-	if (error === null || typeof error !== "object") return false;
-	const code = Reflect.get(error, "code");
-	return code === "ENOENT" || code === "FS_NOT_FOUND";
-}
-function serializeOriginalInputs(input) {
-	const { attachments: _attachments, sources, sourceVersions, ...snapshot } = input;
-	const latest = new Map(sourceVersions.map((source) => [source.path, source.content]));
-	const unversioned = Object.fromEntries(Object.entries(sources).filter(([path, content]) => !latest.has(path) || latest.get(path) !== content));
-	return JSON.stringify({
-		...snapshot,
-		sources: unversioned,
-		sourceVersions
-	});
-}
-const output$1 = {
-	schema: { type: "string" },
-	render: (_, value) => [{
-		type: "text",
-		text: value
-	}]
-};
-const text = (message) => message.content.filter((b) => b.type === "text").map((b) => String(b.text)).join("\n");
-const msg = (body) => createUserMessage({
-	source: {
-		kind: "moa-completion",
-		form: "notice",
-		summary: "MoA completion review"
-	},
-	content: [{
-		type: "text",
-		text: body
-	}]
-});
-function lastText(agent, from = 0) {
-	const event = agent.session.snapshotEvents().slice(from).filter((e) => e.type === "assistant/message").at(-1);
-	return event?.type === "assistant/message" ? text(event.data.message) : "";
-}
-var ReviewAgentFailure = class extends Error {};
-const MAX_VERIFIER_PROTOCOL_REPAIRS = 4;
-function missingVerdictGap(verdict) {
-	return verdict.status !== "Pass" && !verdict.issues.some((issue) => issue.trim().length > 0);
-}
-/** The context and final gate derive facts from the same attempt-local tool events. */
-function collectReviewEvidence(agent, offset, testsRequired, successfulShell, capabilityUnavailable) {
-	const events = agent.session.snapshotEvents().slice(offset);
-	const calls = events.filter((event) => event.type === "tool/call");
-	const results = events.filter((event) => event.type === "tool/result" && !event.data.message.isError);
-	const successfulCalls = calls.filter((call) => results.some((result) => result.type === "tool/result" && result.data.step === call.data.step && result.data.message.toolCallId === call.data.callId));
-	return {
-		rubricRead: successfulCalls.some((call) => call.data.name === moaToolNames.readChecklist),
-		inspectionRecorded: successfulCalls.some((call) => call.data.name !== moaToolNames.readChecklist && call.data.name !== moaToolNames.submitReview),
-		testsRequired,
-		successfulNativeExecution: successfulCalls.some((call) => successfulShell.has(call.seq)) || events.some((event) => event.type === "job/settled" && ["bash", "pwsh"].includes(event.data.kind.toLowerCase()) && event.data.owner === agent.id && event.data.producerReported && event.data.status === "completed" && /^exit code: 0(?:;|$)/.test(event.data.detail ?? "") && successfulCalls.some((call) => call.data.name.toLowerCase() === event.data.kind && call.data.callId === event.data.toolCall?.rootCallId)),
-		capabilityUnavailable
-	};
-}
-function missingReviewEvidence(evidence) {
-	return [
-		...evidence.rubricRead ? [] : [`Read the current rubric with ${moaToolNames.readChecklist}.`],
-		...evidence.inspectionRecorded ? [] : [`Inspect the actual deliverable with tools; use ${moaToolNames.readDelivery} for the frozen chat answer.`],
-		...!evidence.testsRequired || evidence.successfulNativeExecution ? [] : ["Personally perform the required execution using native Bash or PowerShell with confirmed successful exit."]
-	];
-}
-function readReviewVerdict(submitted, body) {
-	if (submitted) return submitted;
-	let value;
-	try {
-		value = JSON.parse(body.trim().replace(/^```(?:json)?\s*|\s*```$/g, ""));
-	} catch {
-		const fenced = body.trim().split("```");
-		if (fenced.length !== 3) throw new Error("Missing or ambiguous JSON verdict");
-		value = JSON.parse(fenced[1].replace(/^\s*json\b/i, ""));
-	}
-	return verdictSchema.parse(value);
-}
-function assertReviewAgentHealthy(agent, role, from = 0) {
-	const end = agent.session.snapshotEvents().slice(from).findLast((event) => event.type === "turn/end");
-	if (end?.type === "turn/end" && end.data.reason.kind === "error") throw new ReviewAgentFailure(`MoA+ ${role} failed: ${end.data.reason.error.message}`);
-}
-/** New native loops record selection before preparing a step; legacy loops use request hooks. */
-function hasNativeModelSelection$1(agent) {
-	const model = Reflect.get(agent, "model");
-	return typeof model === "object" && model !== null && typeof Reflect.get(model, "current") === "function" && typeof Reflect.get(model, "select") === "function";
-}
-/** Bind to native pre-step and candidate-end events after the existing turn guard. */
-function bindDeliveryReview(host) {
-	host.ctx.systemPrompt.context({
-		name: "project-mode:task",
-		order: 655,
-		required: true,
-		interpolate: false,
-		text: ({ agent }) => {
-			const record = agent && host.record(agent.id);
-			if (!agent || record?.project.mode !== "enabled") return "";
-			const input = inputSchema.safeParse(record.operations[sourceKey]);
-			if (!input.success || input.data.finished) return "";
-			const bound = boundSchema.safeParse(record.operations[`${key}:${record.project.coordinatorSessionId}`]);
-			const reviewRequested = host.config.completionVerification === true || bound.success && bound.data.taskId === input.data.taskId || host.config.completionVerification === "risk-triggered" && hasTaskRiskActivity(agent, record, input.data.startTurn ?? input.data.turn);
-			const compacted = !reviewRequested && (host.config.completionVerification === "on-demand" || host.config.completionVerification === "risk-triggered") && agent.session.surface.nodes.some((seq) => {
-				const event = agent.session.eventAt(seq);
-				if (event?.type !== "user/message") return false;
-				return event.data.source?.kind === "compact-checkpoint";
-			});
-			if (!reviewRequested && !compacted) return "";
-			return `Existing unfinished task: quoted original human requirements and explicitly referenced source snapshots retained by MoA+. This is task context, not a new human message or a new task. Read the human requirements chronologically, preserving unaffected earlier instructions. Progress notes describe work and may contain stale diagnoses; they do not replace these requirements or establish current runtime failures.${reviewRequested ? " Independent verification is already scheduled. Once the work is ready, send your final answer. The Host will check that answer and the artifacts against primary sources before delivery and return any concrete gaps for repair." : ""}\n\n${serializeOriginalInputs(input.data)}`;
-		}
-	});
-	const helpers = /* @__PURE__ */ new Map();
-	const mounted = /* @__PURE__ */ new Map();
-	const running = /* @__PURE__ */ new Map();
-	const reworkAttempts = /* @__PURE__ */ new WeakMap();
-	const requestRework = (agent, taskId, turn, notice, details) => {
-		const previous = reworkAttempts.get(agent);
-		const count = previous?.taskId === taskId ? previous.count + 1 : 1;
-		reworkAttempts.set(agent, {
-			taskId,
-			count
-		});
-		const exhausted = count > host.config.maxVerificationReworks || details?.runtimeBlocked && count >= 2;
-		const phase = exhausted ? "halted" : "rework";
-		if (host.record(agent.id)) {
-			const issues = details?.issues ?? [notice];
-			host.setVerification?.(agent.id, {
-				turn,
-				phase,
-				issuesCount: issues.length,
-				issues: issues.slice(0, 8),
-				...details?.rubric ? { rubric: details.rubric } : {},
-				updatedAt: Date.now()
-			});
-		}
-		if (!exhausted) agent.steer(msg(notice));
-		return phase;
-	};
-	let generations = /* @__PURE__ */ new WeakMap();
-	const writes = /* @__PURE__ */ new WeakMap();
-	const retired = /* @__PURE__ */ new Set();
-	const recordFor = (id) => host.record(id) ?? host.owner(id);
-	const criteriaKey = (id) => `${key}:${id}`;
-	const participant = (agent) => {
-		const record = recordFor(agent.id);
-		return record?.project.mode === "enabled" && (record.project.coordinatorSessionId === agent.id || record.workers.some((worker) => worker.id === agent.id && (worker.lifecycle === "active" || worker.lifecycle === "provisioning")));
-	};
-	const close = async (pair) => {
-		await Promise.all([pair.builder.dispose(), pair.verifier.dispose().finally(pair.verifierMemoryPolicy.dispose)]);
-	};
-	const retire = (pair) => {
-		const pending = close(pair);
-		retired.add(pending);
-		pending.then(() => retired.delete(pending), (error) => {
-			retired.delete(pending);
-			host.ctx.logger.warn(`moa: completion helper cleanup: ${String(error)}`);
-		});
-	};
-	const filesystem = (agent) => host.ctx.get("agentPresets")?.serviceFor(agent, "fs") ?? agent.ctx.get("fs");
-	const retainTaskInputs = async (parent, input, added, signal) => {
-		const root = host.record(parent.id).project.workspacePath;
-		const fs = filesystem(parent);
-		const sources = { ...input.sources };
-		const sourceVersions = input.sourceVersions.length ? [...input.sourceVersions] : Object.entries(sources).map(([path, content]) => ({
-			path,
-			requirement: null,
-			content
-		}));
-		const requirements = added.map(text);
-		for (const [index, body] of requirements.entries()) {
-			const paths = referencedInputPaths(body);
-			const directories = [.../* @__PURE__ */ new Set([...paths.filter((path) => /[\\/]/.test(path)).map((path) => dirname(path)), ...referencedDirectories(body)])];
-			for (const token of paths) {
-				let path = token;
-				let content = null;
-				let missing = false;
+// \0@oxc-project+runtime@0.155.0/helpers/esm/usingCtx.js
+function _usingCtx() {
+	var r = "function" == typeof SuppressedError ? SuppressedError : function(r, e) {
+		var n = Error();
+		return n.name = "SuppressedError", n.error = r, n.suppressed = e, n;
+	}, e = {}, n = [];
+	function using(r, e) {
+		if (null != e) {
+			if (Object(e) !== e) throw new TypeError("using declarations can only be used with objects, functions, null, or undefined.");
+			if (r) var o = e[Symbol.asyncDispose || Symbol["for"]("Symbol.asyncDispose")];
+			if (void 0 === o && (o = e[Symbol.dispose || Symbol["for"]("Symbol.dispose")], r)) var t = o;
+			if ("function" != typeof o) throw new TypeError("Object is not disposable.");
+			t && (o = function o() {
 				try {
-					content = await fs.readText(await fs.resolve(token, {
-						cwd: root,
-						signal
-					}), signal);
-				} catch (error) {
-					signal.throwIfAborted();
-					missing = isMissingSource(error);
+					t.call(e);
+				} catch (r) {
+					return Promise.reject(r);
 				}
-				if (missing && !/[\\/]/.test(token)) {
-					const siblings = [];
-					let unresolved = false;
-					for (const directory of directories) {
-						const sibling = join(directory, token);
-						try {
-							siblings.push({
-								path: sibling,
-								content: await fs.readText(await fs.resolve(sibling, {
-									cwd: root,
-									signal
-								}), signal)
-							});
-						} catch (error) {
-							signal.throwIfAborted();
-							unresolved ||= !isMissingSource(error);
-						}
-					}
-					if (!unresolved && siblings.length === 1) ({path, content} = siblings[0]);
-				}
-				sources[path] = content;
-				sourceVersions.push({
-					path,
-					requirement: input.requirements.length + index + 1,
-					content
-				});
-			}
-		}
-		const attachments = added.flatMap((message) => message.content.filter((block) => block.type === "file" || block.type === "image"));
-		for (const block of attachments) if (block.type === "file") {
-			const label = `attachment:${block.attachment.attachmentId}:${block.attachment.name}`;
-			if (Object.hasOwn(sources, label)) continue;
-			sources[label] = null;
-			try {
-				const hostPath = host.ctx.get("attachments")?.fileHostPath(block.attachment);
-				const path = hostPath && fs.processPathFromHostPath(hostPath);
-				if (path) sources[label] = await fs.readText(await fs.resolve(path, { signal }), signal);
-			} catch {
-				signal.throwIfAborted();
-			}
-		}
-		return {
-			...input,
-			requirements: [...input.requirements, ...requirements],
-			sources,
-			sourceVersions,
-			attachments: [...input.attachments, ...attachments]
-		};
-	};
-	const create = async (parent, input, signal) => {
-		const record = host.record(parent.id);
-		const root = record.project.workspacePath;
-		const rubricPath = resolve(dirname(record.project.paths.notes), "rubrics.md");
-		const generation = randomUUID();
-		generations.set(parent, generation);
-		let rubric;
-		let submitted;
-		let candidate;
-		const freezeCandidate = (answer, signal, attempt) => {
-			const snapshot = {
-				answer,
-				receipts: assignmentReceipts(host.record(parent.id), input.startTurn ?? input.turn),
-				signal,
-				attempt,
-				protocolRepairs: 0
-			};
-			candidate = snapshot;
-			return {
-				readVerdict: () => snapshot.verdict,
-				dispose: () => {
-					if (candidate === snapshot) candidate = void 0;
-				}
-			};
-		};
-		const read = async (signal) => {
-			const fs = filesystem(parent);
-			const actual = await fs.readText(await fs.resolve(rubricPath, {
-				cwd: root,
-				signal
-			}), signal);
-			if (generations.get(parent) !== generation || rubric === void 0 || actual !== rubric) throw new Error("Rubric superseded; repeat verification against this task's original requirements.");
-			return actual;
-		};
-		const publish = async (signal) => {
-			const write = (writes.get(parent) ?? Promise.resolve()).catch(() => {}).then(async () => {
-				if (generations.get(parent) !== generation || rubric === void 0) throw new Error("Rubric Builder superseded");
-				const fs = filesystem(parent);
-				const policy = (host.ctx.get("agentPresets")?.serviceFor(parent, "sandboxPolicy") ?? parent.ctx.get("sandboxPolicy"))?.resolve({ session: parent.session });
-				if (fs.sandboxMode && !policy) throw new Error("Missing rubric filesystem policy");
-				await fs.writeText(await fs.resolve(rubricPath, {
-					cwd: root,
-					signal
-				}), rubric, void 0, signal, policy);
+			}), n.push({
+				v: e,
+				d: o,
+				a: r
 			});
-			writes.set(parent, write);
-			await write;
-		};
-		const hiddenDelegation = [.../* @__PURE__ */ new Set([
-			...host.config.coordinatorHiddenTools,
-			"subagent",
-			"subagent_fork",
-			"workflow",
-			"send_message",
-			"control_workers",
-			moaToolNames.dispatch,
-			moaToolNames.branch,
-			moaToolNames.message,
-			moaToolNames.observe,
-			moaToolNames.stop
-		])];
-		const inherited = parent.session.requestHeader()?.config ?? parent.options;
-		const selected = hasNativeModelSelection$1(parent) ? parent.model.current() : void 0;
-		const { reasoningEffort: _inheritedEffort, ...controls } = inherited;
-		const agentOptions = selected === void 0 ? inherited : {
-			...controls,
-			...selected
-		};
-		const make = async (role) => host.ctx.agents.create({
-			sessionId: SessionId(`moa-${role}-${randomUUID()}`),
-			parentAgent: parent,
-			meta: {
-				cwd: root,
-				parentSession: parent.id,
-				origin: "subagent"
-			},
-			agentOptions,
-			signal,
-			async setup(ctx, agent) {
-				ctx.get("agentPresets")?.composeFrom(ctx, parent.ctx);
-				await presentNativeTools(ctx);
-				if (role === "builder") {
-					if (hasNativeModelSelection$1(agent)) {
-						const current = agent.model.current();
-						if (current) {
-							const effort = (await ctx.llm.resolveModelInfo(current.provider, current.model, signal)).reasoning?.efforts[0]?.id;
-							if (effort !== void 0) agent.model.select({
-								...current,
-								reasoningEffort: effort
-							});
-						}
-					} else ctx.on("agent/request", async ({ signal }, next) => {
-						const config = await next();
-						const effort = (await ctx.llm.resolveModelInfo(config.provider, config.model, signal)).reasoning?.efforts[0]?.id;
-						return effort === void 0 ? config : {
-							...config,
-							reasoningEffort: effort
-						};
-					}, { prepend: true });
-					ctx.tools.restrict({ allow: [] });
-					ctx.tools.register(defineTool({
-						name: moaToolNames.publishChecklist,
-						description: "Submit the acceptance rubric derived from the supplied original requirements and source snapshots, completing rubric building.",
-						parameters: {
-							rubric: {
-								type: "string",
-								required: true,
-								description: "Short Markdown checks in the user's language, anchored to requirement numbers or sources"
-							},
-							tests_required: {
-								type: "boolean",
-								required: true,
-								description: "True whenever the original requirements or specifications require build or test execution"
-							}
-						},
-						output: output$1,
-						async execute(args, exec) {
-							submitted = rubricSchema.parse(args);
-							exec.concludeTurn();
-							return "Rubric submitted.";
-						}
-					}));
-					ctx.tools.guard((exec) => exec.name === moaToolNames.publishChecklist ? void 0 : "Rubric Builder cannot access execution tools or implementation outputs");
-				} else {
-					ctx.systemPrompt.context({
-						name: "project-mode:review-evidence",
-						order: 665,
-						required: true,
-						interpolate: false,
-						text: () => !candidate || candidate.signal.aborted ? "" : `Host progress facts for this frozen candidate. inspectionRecorded records another successful tool call; successfulNativeExecution records a confirmed native exit zero. Determine whether each rubric obligation is satisfied from the actual tool results.\n${JSON.stringify(candidate.attempt.evidence())}`
-					});
-					ctx.on("agent/turn-stopping", async ({ agent: stopping, signal }) => {
-						const current = candidate;
-						if (stopping !== agent || !current || current.signal.aborted || signal.aborted) return;
-						if (current.protocolRepairs >= MAX_VERIFIER_PROTOCOL_REPAIRS) return;
-						const problem = await current.attempt.protocolIssue(current.verdict);
-						if (!problem || candidate !== current || current.signal.aborted || signal.aborted) return;
-						current.protocolRepairs++;
-						current.verdict = void 0;
-						agent.steer(msg(problem));
-					});
-					ctx.tools.register(defineTool({
-						name: moaToolNames.readChecklist,
-						description: "Read the current rubric from disk and this task's chronological human requirements.",
-						parameters: {},
-						output: output$1,
-						async execute(_args, exec) {
-							return `${await read(exec.signal)}\n\nOriginal human requirements (quoted, 1-based order):\n${JSON.stringify(input.requirements)}${candidate?.receipts ?? ""}`;
-						}
-					}));
-					ctx.tools.register(defineTool({
-						name: moaToolNames.readDelivery,
-						description: "Read this review attempt's complete frozen final answer, including an empty answer. Inspect file or test claims through native artifact or execution tools.",
-						parameters: {},
-						output: output$1,
-						execute: async () => {
-							if (!candidate) throw new Error("No active candidate review");
-							candidate.signal.throwIfAborted();
-							return candidate.answer;
-						}
-					}));
-					ctx.tools.register(defineTool({
-						name: moaToolNames.submitReview,
-						description: "Submit this candidate review's structured outcome after inspecting the rubric and deliverables. This requests native completion; resolve any returned protocol or evidence gap in the same review.",
-						parameters: {
-							status: {
-								type: "string",
-								required: true,
-								enum: [
-									"Pass",
-									"Partial",
-									"Block"
-								]
-							},
-							issues: {
-								type: "array",
-								required: true,
-								items: { type: "string" },
-								description: "Concrete remaining gaps; empty when no issues remain"
-							},
-							runtime_blocked: {
-								type: "boolean",
-								description: "True when an unavailable runtime capability prevents independent verification with the remaining tools; false or omitted for ordinary deliverable gaps"
-							}
-						},
-						output: output$1,
-						async execute(args, exec) {
-							if (!candidate) throw new Error("No active candidate review");
-							exec.signal.throwIfAborted();
-							candidate.signal.throwIfAborted();
-							candidate.verdict = verdictSchema.parse(args);
-							exec.concludeTurn();
-							return "Verdict submitted.";
-						}
-					}));
-				}
-				ctx.tools.suppress({ deny: [
-					...hiddenDelegation,
-					"create_goal",
-					"get_goal",
-					"update_goal",
-					"todo_write"
-				] });
-			}
+		} else r && n.push({
+			d: e,
+			a: r
 		});
-		const builder = await make("builder");
-		let verifier;
-		let verifierMemoryPolicy;
-		try {
-			verifier = await make("verifier");
-			verifierMemoryPolicy = bindWorkerMemoryPolicy(host.ctx, verifier.agent, record.project.paths);
-			builder.agent.followup(createUserMessage({
-				source: { kind: "user" },
-				content: [{
-					type: "text",
-					text: buildChecklistInstructions(serializeOriginalInputs(input))
-				}, ...input.attachments]
-			}));
-			const build = builder.agent.whenIdle().then(async () => {
-				assertReviewAgentHealthy(builder.agent, "Rubric Builder");
-				if (!submitted) throw new Error(`Rubric Builder ended without a validated ${moaToolNames.publishChecklist} call`);
-				rubric = `# MoA acceptance rubric\n\nTask: ${input.taskId}\nGeneration: ${generation}\n\n${submitted.rubric}`;
-				await publish(signal);
-				return submitted.tests_required;
-			});
-			build.catch(() => {});
-			return {
-				builder,
-				verifier,
-				verifierMemoryPolicy,
-				build,
-				rubricPath,
-				publish,
-				read,
-				freezeCandidate
-			};
-		} catch (error) {
-			await Promise.all([builder.dispose(), verifier?.dispose().finally(() => verifierMemoryPolicy?.dispose())]);
-			throw error;
+		return e;
+	}
+	return {
+		e,
+		u: using.bind(null, !1),
+		a: using.bind(null, !0),
+		d: function d() {
+			var o, t = this.e, s = 0;
+			function next() {
+				for (; o = n.pop();) try {
+					if (!o.a && 1 === s) return s = 0, n.push(o), Promise.resolve().then(next);
+					if (o.d) {
+						var r = o.d.call(o.v);
+						if (o.a) return s |= 2, Promise.resolve(r).then(next, err);
+					} else s |= 1;
+				} catch (r) {
+					return err(r);
+				}
+				if (1 === s) return t !== e ? Promise.reject(t) : Promise.resolve();
+				if (t !== e) throw t;
+			}
+			function err(n) {
+				return t = t !== e ? new r(n, t) : n, next();
+			}
+			return next();
 		}
 	};
-	const mount = (agent) => {
-		if (!participant(agent)) {
-			const off = mounted.get(agent);
-			mounted.delete(agent);
-			off?.();
-			return;
-		}
-		if (mounted.has(agent)) return;
-		mounted.set(agent, () => {});
-		const off = agent.ctx.tools.register(defineTool({
-			name: moaToolNames.review,
-			description: host.record(agent.id) && (host.config.completionVerification === "on-demand" || host.config.completionVerification === "risk-triggered") ? `Request independent blind acceptance for the current task (also triggered automatically in risk-triggered mode for direct commands, file edits or execution assignments). Bind concrete criteria and an exact, natural completion statement, then present your final candidate. The Host runs hidden blind acceptance before closing; ${moaToolNames.observe} is for managed Worker children. The Builder derives its rubric from original human requirements.` : "Bind this task's completion criteria and exact completion promise to include in the final answer.",
-			parameters: {
-				criteria: {
-					type: "string",
-					required: true,
-					description: "Task completion criteria"
-				},
-				promise: {
-					type: "string",
-					required: true,
-					description: "Exact complete promise"
-				}
-			},
-			output: output$1,
-			async execute(args, exec) {
-				if (exec.agent !== agent || !participant(agent)) throw new Error("moa/not-participant");
-				const record = recordFor(agent.id);
-				const own = host.record(agent.id);
-				const input = inputSchema.safeParse(record.operations[sourceKey]);
-				if (own && (!input.success || input.data.finished)) throw new Error("No unfinished human task is available for independent verification.");
-				const taskId = own && input.success ? input.data.taskId : agent.id;
-				const start = agent.session.snapshotEvents().filter((event) => event.type === "turn/start").at(-1);
-				if (!start || start.type !== "turn/start") throw new Error("Missing completion task turn");
-				const value = {
-					...criteriaSchema.parse(args),
-					taskId,
-					turn: start.data.turn
-				};
-				await host.update(SessionId(record.project.coordinatorSessionId), (r) => ({
-					...r,
-					operations: {
-						...r.operations,
-						[criteriaKey(agent.id)]: value
-					}
-				}));
-				return own ? `Independent acceptance registered. Complete the task and present your final candidate with this exact promise when its criteria are met: ${value.promise}\nThe Host reviews the candidate before closure and returns any concrete gaps. Acceptance helpers are hidden; do not wait for them with ${moaToolNames.observe}.` : "Completion criteria and exact promise bound. Include the promise when this assignment's criteria are met; this does not create independent acceptance helpers.";
-			}
-		}));
-		mounted.set(agent, off);
-	};
-	host.ctx.on("agent/pre-step", async ({ agent, signal }, next) => {
-		const decision = await next();
-		if (host.record(agent.id)?.project.mode !== "enabled") return decision;
-		mount(agent);
-		if (decision.kind !== "enter") return decision;
-		const human = decision.messages.filter((m) => m.source.kind === "user");
-		const prior = inputSchema.safeParse(host.record(agent.id)?.operations[sourceKey]);
-		const events = agent.session.snapshotEvents();
-		const start = events.filter((event) => event.type === "turn/start").at(-1);
-		if (!start || start.type !== "turn/start") throw new Error("Missing turn identity");
-		const priorCompleted = prior.success && events.some((event) => event.type === "turn/end" && event.data.turn === prior.data.turn && event.data.reason.kind === "completed");
-		if (!human.length) {
-			if (prior.success && !prior.data.finished && !priorCompleted && prior.data.turn !== start.data.turn) await host.update(agent.id, (r) => ({
-				...r,
-				operations: {
-					...r.operations,
-					[sourceKey]: z.json().parse({
-						...prior.data,
-						turn: start.data.turn
-					})
-				}
-			}));
-			return decision;
-		}
-		const base = prior.success && !prior.data.finished && !priorCompleted ? {
-			...prior.data,
-			turn: start.data.turn,
-			startTurn: prior.data.startTurn ?? prior.data.turn
-		} : {
-			taskId: randomUUID(),
-			turn: start.data.turn,
-			startTurn: start.data.turn,
-			finished: false,
-			requirements: [],
-			sources: {},
-			sourceVersions: [],
-			attachments: [],
-			answeredQuestionIds: []
-		};
-		const input = await retainTaskInputs(agent, base, human, signal);
-		reworkAttempts.delete(agent);
-		await host.update(agent.id, (r) => ({
-			...r,
-			operations: {
-				...r.operations,
-				[sourceKey]: z.json().parse(input)
-			}
-		}));
-		const old = helpers.get(agent);
-		helpers.delete(agent);
-		if (old) retire(old);
-		const bound = boundSchema.safeParse(host.record(agent.id)?.operations[criteriaKey(agent.id)]);
-		if (host.config.completionVerification !== true && (!bound.success || bound.data.taskId !== input.taskId)) return decision;
-		const pending = create(agent, input, signal);
-		running.set(agent, pending);
-		try {
-			const pair = await pending;
-			helpers.set(agent, pair);
-		} finally {
-			if (running.get(agent) === pending) running.delete(agent);
-		}
-		return decision;
-	});
-	host.ctx.on("agent/turn-stopping", async ({ agent, signal }) => {
-		if (!participant(agent)) return;
-		const gate = boundSchema.safeParse(recordFor(agent.id)?.operations[criteriaKey(agent.id)]);
-		const current = inputSchema.safeParse(host.record(agent.id)?.operations[sourceKey]);
-		const answer = lastText(agent, agent.session.snapshotEvents().findLastIndex((event) => event.type === "turn/start"));
-		const gateCompleted = gate.success && agent.session.snapshotEvents().some((event) => event.type === "turn/end" && event.data.turn >= gate.data.turn && event.data.reason.kind === "completed");
-		const currentTask = host.record(agent.id) ? current.success && !current.data.finished && gate.success && gate.data.taskId === current.data.taskId : gate.success;
-		if (gate.success && currentTask && !gateCompleted && !answer.includes(gate.data.promise)) {
-			const taskId = current.success ? current.data.taskId : `${gate.data.taskId}:${gate.data.turn}`;
-			requestRework(agent, taskId, current.success ? current.data.turn : gate.data.turn, `The exact completion promise is missing. Continue until these criteria are met: ${gate.data.criteria}\nInclude this exact promise in your final response: ${gate.data.promise}`);
-			return;
-		}
-		const ownRecord = host.record(agent.id);
-		if (!ownRecord || !current.success || current.data.finished) return;
-		const riskTriggered = host.config.completionVerification === "risk-triggered" && hasTaskRiskActivity(agent, ownRecord, current.data.startTurn ?? current.data.turn);
-		if (host.config.completionVerification !== true && !riskTriggered && (!gate.success || !currentTask || gateCompleted)) return;
-		if (agent.inbox.nextStep.length) return;
-		const latestTurnStart = [...agent.session.snapshotEvents()].reverse().find((event) => event.type === "turn/start");
-		const activeTurn = latestTurnStart?.type === "turn/start" ? latestTurnStart.data.turn : current.data.turn;
-		const wake = new AbortController();
-		const listener = () => {
-			if (agent.inbox.nextStep.length) wake.abort();
-		};
-		host.listeners.add(listener);
-		const timeoutMs = Math.max(0, host.config.verificationTimeoutMs ?? 3e5);
-		const timeoutAbort = new AbortController();
-		const timeoutTimer = timeoutMs > 0 ? setTimeout(() => timeoutAbort.abort(/* @__PURE__ */ new Error(`MoA+ blind verification timed out after ${timeoutMs}ms`)), timeoutMs) : void 0;
-		const control = AbortSignal.any([
-			signal,
-			host.closing.signal,
-			wake.signal,
-			timeoutAbort.signal
-		]);
-		let active;
-		let stopEvidence;
-		const capabilitySuppressions = [];
-		let candidateReview;
-		let settledPhase;
-		try {
-			listener();
-			const savedNow = inputSchema.parse(host.record(agent.id)?.operations[sourceKey]);
-			const answered = collectAnsweredQuestions(agent, savedNow.startTurn ?? savedNow.turn, new Set(savedNow.answeredQuestionIds));
-			if (answered.length > 0) {
-				const updatedInput = {
-					...savedNow,
-					requirements: [...savedNow.requirements, ...answered.map((item) => item.text)],
-					answeredQuestionIds: [...savedNow.answeredQuestionIds, ...answered.map((item) => item.callId)]
-				};
-				await host.update(agent.id, (r) => ({
-					...r,
-					operations: {
-						...r.operations,
-						[sourceKey]: z.json().parse(updatedInput)
-					}
-				}));
-				reworkAttempts.delete(agent);
-				const stale = helpers.get(agent);
-				if (stale) {
-					helpers.delete(agent);
-					retire(stale);
-				}
-			}
-			host.setVerification?.(agent.id, {
-				turn: activeTurn,
-				phase: "building-rubric",
-				updatedAt: Date.now()
-			});
-			let pending = running.get(agent);
-			if (!helpers.has(agent) && !pending) {
-				const saved = inputSchema.parse(host.record(agent.id)?.operations[sourceKey]);
-				pending = create(agent, saved, signal);
-				running.set(agent, pending);
-				pending.then((pair) => {
-					helpers.set(agent, pair);
-				}, () => {}).finally(() => {
-					if (running.get(agent) === pending) running.delete(agent);
-				});
-			}
-			const pair = helpers.get(agent) ?? await waitForTurn(pending, control);
-			if (!pair) throw new Error("Missing completion helpers");
-			active = pair;
-			const testsRequired = await waitForTurn(pair.build, control);
-			await pair.publish(control);
-			control.throwIfAborted();
-			let rubricSummary;
-			try {
-				const rawRubric = (await pair.read(control)).trim();
-				if (rawRubric) rubricSummary = rawRubric.length > 800 ? `${rawRubric.slice(0, 800).trimEnd()}…` : rawRubric;
-			} catch {}
-			await waitForTurn(pair.verifier.agent.whenIdle(), control);
-			control.throwIfAborted();
-			host.setVerification?.(agent.id, {
-				turn: activeTurn,
-				phase: "verifying",
-				...rubricSummary ? { rubric: rubricSummary } : {},
-				updatedAt: Date.now()
-			});
-			const offset = pair.verifier.agent.session.snapshotEvents().length;
-			const shellKind = (name) => ["bash", "pwsh"].includes(name.toLowerCase());
-			const successfulShell = /* @__PURE__ */ new Set();
-			let capabilityFailure;
-			let capabilityJoin;
-			const unavailableTools = /* @__PURE__ */ new Set();
-			let capabilityNotice = false;
-			stopEvidence = pair.verifier.agent.ctx.on("tools/result", (exec, result) => {
-				if (exec.agent !== pair.verifier.agent || !shellKind(exec.name) || control.aborted) return;
-				if (result.isError) {
-					if (result.error?.info?.code === "READ_ONLY_PATH_UNSUPPORTED") {
-						capabilityFailure ??= new ReviewAgentFailure(`MoA+ Outcome Verifier cannot run ${exec.name}: ${result.error.message}`);
-						if (testsRequired) {
-							if (!capabilityJoin) {
-								capabilityJoin = pair.verifier.agent.cancelAndJoin({ kind: "parent" });
-								capabilityJoin.catch((error) => host.ctx.logger.warn(`moa: verifier capability-stop cleanup: ${String(error)}`));
-							}
-						} else if (!unavailableTools.has(exec.name)) {
-							unavailableTools.add(exec.name);
-							capabilitySuppressions.push(pair.verifier.agent.ctx.tools.suppress({ deny: [exec.name] }));
-							if (!capabilityNotice) {
-								capabilityNotice = true;
-								pair.verifier.agent.inject(msg(`The native shell backend cannot enforce this review's file protection, so ${exec.name} has been removed for this review. Continue independent verification within the current protected scope using available file inspection tools and ${moaToolNames.readDelivery}. Submit Block with runtime_blocked: true and the missing capability when these tools cannot establish a requirement. Use Partial or Block with runtime_blocked false or omitted for ordinary deliverable gaps.`));
-							}
-						}
-					}
-					return;
-				}
-				const value = result.value;
-				const foregroundPassed = value && typeof value === "object" && !Array.isArray(value) && value.kind === "foreground" && value.exitCode === 0 && value.timedOut === false && value.aborted === false && value.signal === null;
-				const meta = result.meta;
-				const nativeShell = meta && typeof meta === "object" && !Array.isArray(meta) ? meta.nativeShell : void 0;
-				const persistentPassed = nativeShell && typeof nativeShell === "object" && !Array.isArray(nativeShell) && nativeShell.kind === exec.name.toLowerCase() && nativeShell.completed === true && nativeShell.exitCode === 0 && nativeShell.signal === null && nativeShell.timedOut === false && nativeShell.aborted === false;
-				if (!foregroundPassed && !persistentPassed) return;
-				const call = pair.verifier.agent.session.snapshotEvents().filter((event) => event.type === "tool/call" && event.data.callId === exec.callId && event.data.name === exec.name).at(-1);
-				if (call) successfulShell.add(call.seq);
-			});
-			const evidence = () => collectReviewEvidence(pair.verifier.agent, offset, testsRequired, successfulShell, capabilityFailure !== void 0);
-			candidateReview = pair.freezeCandidate(answer, control, {
-				evidence,
-				async protocolIssue(submitted) {
-					if (control.aborted || capabilityFailure) return;
-					try {
-						await pair.read(control);
-					} catch {
-						return;
-					}
-					if (control.aborted) return;
-					let verdict;
-					try {
-						verdict = readReviewVerdict(submitted, lastText(pair.verifier.agent, offset));
-					} catch {
-						return `Review protocol incomplete for this frozen candidate: call ${moaToolNames.submitReview} or return a valid JSON verdict object as plain JSON or exactly one fenced JSON block, with status Pass, Partial or Block and an issues string array. Complete this submission in the same review.`;
-					}
-					if (missingVerdictGap(verdict)) return "Review protocol incomplete for this frozen candidate: for Partial or Block, list the concrete anchored defect, ambiguity or missing evidence in issues. Submit Pass when every rubric obligation is supported.";
-					if (verdict.status !== "Pass") return;
-					const missing = missingReviewEvidence(evidence());
-					if (missing.length) return `Review protocol incomplete for this frozen candidate. Missing Host prerequisites: ${missing.join(" ")} Reuse this attempt's recorded evidence, resolve the missing review steps and submit a fresh verdict. Report a requirement that the available tools cannot verify as a concrete Partial or Block gap.`;
-				}
-			});
-			pair.verifier.agent.followup(msg(buildDeliveryReviewInstructions(pair.rubricPath)));
-			await waitForTurn(pair.verifier.agent.whenIdle(), control);
-			if (capabilityJoin) try {
-				await waitForTurn(capabilityJoin, control);
-			} catch (error) {
-				control.throwIfAborted();
-				throw new ReviewAgentFailure(`${capabilityFailure.message}; native cleanup failed`, { cause: error });
-			}
-			if (capabilityFailure && testsRequired) throw capabilityFailure;
-			assertReviewAgentHealthy(pair.verifier.agent, "Outcome Verifier", offset);
-			await pair.read(control);
-			control.throwIfAborted();
-			const facts = evidence();
-			let verdict;
-			try {
-				verdict = readReviewVerdict(candidateReview.readVerdict(), lastText(pair.verifier.agent, offset));
-			} catch {
-				if (capabilityFailure) throw capabilityFailure;
-				settledPhase = requestRework(agent, current.data.taskId, activeTurn, `Outcome verification did not pass. Verifier must call ${moaToolNames.submitReview} or return a valid JSON verdict object, directly or in exactly one fenced JSON block.`);
-				return;
-			}
-			if (capabilityFailure && (missingVerdictGap(verdict) || verdict.runtime_blocked === true)) throw capabilityFailure;
-			const missingEvidence = missingReviewEvidence(facts);
-			if (verdict.status !== "Pass" || missingEvidence.length) {
-				if (capabilityFailure && verdict.status === "Pass") throw capabilityFailure;
-				const issues = verdict.issues.length ? verdict.issues : missingEvidence;
-				settledPhase = requestRework(agent, current.data.taskId, activeTurn, `Outcome verification did not pass. ${JSON.stringify(issues)}`, {
-					issues,
-					rubric: rubricSummary,
-					runtimeBlocked: verdict.runtime_blocked
-				});
-			} else {
-				reworkAttempts.delete(agent);
-				settledPhase = "passed";
-				host.setVerification?.(agent.id, {
-					turn: activeTurn,
-					phase: "passed",
-					...rubricSummary ? { rubric: rubricSummary } : {},
-					updatedAt: Date.now()
-				});
-			}
-		} catch (error) {
-			signal.throwIfAborted();
-			if (timeoutAbort.signal.aborted && !wake.signal.aborted && !host.closing.signal.aborted) {
-				if (active) {
-					if (active.builder.agent.status === "running") active.builder.agent.cancel({ kind: "parent" });
-					if (active.verifier.agent.status === "running") active.verifier.agent.cancel({ kind: "parent" });
-					if (helpers.get(agent) === active) {
-						helpers.delete(agent);
-						retire(active);
-					}
-				}
-				settledPhase = "halted";
-				const seconds = Math.max(1, Math.round(timeoutMs / 1e3));
-				host.setVerification?.(agent.id, {
-					turn: activeTurn,
-					phase: "halted",
-					issuesCount: 1,
-					issues: [`独立盲检超过 ${seconds}s 未完成，已自动中止核验并放行当前回复。`],
-					updatedAt: Date.now()
-				});
-			} else if (!wake.signal.aborted && !host.closing.signal.aborted) {
-				if (active && helpers.get(agent) === active) {
-					helpers.delete(agent);
-					retire(active);
-				}
-				if (error instanceof ReviewAgentFailure) throw error;
-				settledPhase = requestRework(agent, current.data.taskId, activeTurn, `Outcome verification blocked: ${String(error)}. Repeat verification against the original requirements with a current rubric.`);
-			}
-		} finally {
-			if (timeoutTimer !== void 0) clearTimeout(timeoutTimer);
-			if (!settledPhase) host.setVerification?.(agent.id, void 0);
-			candidateReview?.dispose();
-			stopEvidence?.();
-			for (const remove of capabilitySuppressions) remove();
-			host.listeners.delete(listener);
-			if (control.aborted) {
-				if (active?.builder.agent.status === "running") active.builder.agent.cancel({ kind: "parent" });
-				if (active?.verifier.agent.status === "running") active.verifier.agent.cancel({ kind: "parent" });
-			}
-		}
-	});
-	host.ctx.on("session/event", (session, event) => {
-		if (event.type === "turn/start") {
-			if (host.record(session.id)?.project.mode === "enabled") host.setVerification?.(session.id, void 0);
-			return;
-		}
-		if (event.type === "turn/end" && event.data.reason.kind !== "completed") {
-			const currentVerification = host.getVerification?.(session.id);
-			if (currentVerification) {
-				if (currentVerification.phase === "building-rubric" || currentVerification.phase === "verifying") host.setVerification?.(session.id, void 0);
-				else if (currentVerification.phase === "rework") host.setVerification?.(session.id, {
-					...currentVerification,
-					phase: "halted",
-					updatedAt: Date.now()
-				});
-			}
-			return;
-		}
-		if (event.type !== "turn/end" || event.data.reason.kind !== "completed") return;
-		const owner = recordFor(session.id);
-		if (!owner || owner.project.mode !== "enabled") return;
-		const saved = inputSchema.safeParse(host.record(session.id)?.operations[sourceKey]);
-		host.enqueue(SessionId(owner.project.coordinatorSessionId), async () => {
-			await host.update(SessionId(owner.project.coordinatorSessionId), (record) => {
-				const operations = { ...record.operations };
-				const gate = boundSchema.safeParse(operations[criteriaKey(session.id)]);
-				if (gate.success && gate.data.turn <= event.data.turn) delete operations[criteriaKey(session.id)];
-				const current = inputSchema.safeParse(record.operations[sourceKey]);
-				if (saved.success && saved.data.turn === event.data.turn && current.success && current.data.taskId === saved.data.taskId && current.data.turn === saved.data.turn) operations[sourceKey] = z.json().parse({
-					...saved.data,
-					finished: true
-				});
-				return {
-					...record,
-					operations
-				};
-			});
-		});
-	});
-	host.ctx.on("agent/disposed", async ({ agent }) => {
-		mounted.get(agent)?.();
-		mounted.delete(agent);
-		const pair = helpers.get(agent);
-		helpers.delete(agent);
-		if (pair) await close(pair);
-	});
-	host.ctx.effect(() => async () => {
-		generations = /* @__PURE__ */ new WeakMap();
-		for (const off of mounted.values()) off();
-		mounted.clear();
-		await Promise.all([...helpers.values()].map(close).concat([...retired]));
-		helpers.clear();
-	});
-	return mount;
 }
 // src/host/moa/residency.ts
 const residentChild = Symbol.for("dsh.subagent.withResidentChild");
@@ -2561,73 +1060,17 @@ async function withManagedAgent(host, id, signal, use) {
 		return result;
 	});
 }
-// src/host/moa/roles.ts
-const READ_ONLY_ROLES = /* @__PURE__ */ new Set([
-	"Investigator",
-	"Critic",
-	"Researcher",
-	"Explorer",
-	"Planner",
-	"Deep Research"
-]);
-/** Restrict inherited execution tools by cognitive role; own MoA communication tools remain available. */
-function applyRoleRestrictions(ctx, agent, role) {
-	if (role === "Executor" || role === "General-purpose") return () => {};
-	let names;
-	switch (role) {
-		case "Investigator":
-			names = [
-				"glob",
-				"grep",
-				"read",
-				"read_image",
-				"web_search",
-				"web_fetch",
-				"pwsh",
-				"bash",
-				"job_output"
-			];
-			break;
-		case "Critic":
-			names = [
-				"glob",
-				"grep",
-				"read",
-				"read_image",
-				"pwsh",
-				"bash",
-				"job_output"
-			];
-			break;
-		case "Researcher":
-			names = [
-				"web_search",
-				"web_fetch",
-				"read",
-				"glob",
-				"grep"
-			];
-			break;
-		case "Deep Research":
-			names = ["web_search", "web_fetch"];
-			break;
-		default: names = [
-			"glob",
-			"grep",
-			"read"
-		];
-	}
-	const available = names.filter((name) => !!ctx.tools.get(name, agent));
-	return agent.ctx.tools.restrict({ allow: available });
-}
 // src/host/prompts/identity.ts
 /** Identity is dialogue content; it never personalizes the system prompt. */
 function identityMessage(identity) {
 	if (!isAbsolute(identity.workdir)) throw new Error("project-mode/workdir-not-absolute");
-	return `Agent ID: ${identity.id}\nWorkdir: ${identity.workdir} (${identity.isolated ? "Isolated" : "Shared"})\nReport to: ${identity.reportTo}\nReporting instructions: ${identity.reportingInstructions}`;
+	const role = identity.role ? `Role: ${identity.role}\n` : "";
+	const legacy = identity.reportingInstructions ? `\nReporting instructions: ${identity.reportingInstructions}` : "";
+	return `Agent ID: ${identity.id}\n${role}Workdir: ${identity.workdir} (${identity.isolated ? "Isolated" : "Shared"})\nReport to: ${identity.reportTo}${legacy}`;
 }
-function workerReportingInstructions(contextIndex, notes, archived) {
-	return `Shared context index: ${contextIndex}. Notes: ${notes}; archive: ${archived} (Coordinator-owned, read-only).`;
+/** Match the exact prefix of assignments saved before role-aware identities. */
+function legacyReportingInstructions(contextIndex, notes, archived) {
+	return `Report the finding and its evidence. Optional memory for prior work only: ${contextIndex}, ${notes}, ${archived} (notes and archive are Coordinator-owned, read-only).`;
 }
 // src/host/turn-coordination.ts
 /** Snapshot an idle live worker's lingering background job state (if any). */
@@ -3245,154 +1688,6 @@ var MoAWorkspaceManager = class {
 		await this.runRemove(directory, join(record.gitDirectory, `moa-index-${record.id}`));
 		await this.runRemove(directory, fs.processPath(marker));
 	}
-	async snapshotBaseCommit(record, signal) {
-		const found = await this.git(record.worktreeRoot, [
-			"rev-list",
-			"--reverse",
-			"--grep=^MoA workspace snapshot$",
-			"-n",
-			"1",
-			record.branch
-		], signal);
-		if (found) return found;
-		return this.git(record.worktreeRoot, ["rev-parse", "HEAD"], signal);
-	}
-	async indexPatch(cwd, base, env, signal, output) {
-		return this.runScoped(cwd, [
-			"git",
-			"diff",
-			"--cached",
-			"--binary",
-			"--no-color",
-			"--no-ext-diff",
-			"--no-textconv",
-			"--src-prefix=a/",
-			"--dst-prefix=b/",
-			...output ? [`--output=${output}`] : [],
-			base
-		], signal, env);
-	}
-	async captureWorktreePatch(record, signal, output) {
-		this.restore(record);
-		const baseCommit = await this.snapshotBaseCommit(record, signal);
-		const tempIndex = join(record.gitDirectory, `moa-diff-index-${randomUUID()}`);
-		const env = { GIT_INDEX_FILE: tempIndex };
-		try {
-			await this.git(record.worktreeRoot, ["read-tree", baseCommit], signal, env);
-			await this.git(record.worktreeRoot, [
-				"add",
-				"-A",
-				"--",
-				"."
-			], signal, env);
-			const stat = await this.git(record.worktreeRoot, [
-				"diff",
-				"--cached",
-				"--stat",
-				baseCommit
-			], signal, env);
-			const namesRaw = await this.runScoped(record.worktreeRoot, [
-				"git",
-				"diff",
-				"--cached",
-				"--name-only",
-				"-z",
-				baseCommit
-			], signal, env);
-			const patch = await this.indexPatch(record.worktreeRoot, baseCommit, env, signal, output);
-			return {
-				baseCommit,
-				stat,
-				files: namesRaw.split("\0").filter(Boolean),
-				patch
-			};
-		} finally {
-			try {
-				await this.runRemove(record.worktreeRoot, tempIndex);
-			} catch {}
-		}
-	}
-	/** Inspect net changes inside a Worker's isolated worktree relative to its snapshot base. */
-	async diff(record, signal, maxPatchChars = 12e3) {
-		this.restore(record);
-		if (record.mode === "shared") return {
-			mode: "shared",
-			directory: record.directory,
-			files: [],
-			stat: "",
-			patch: "",
-			truncated: false
-		};
-		const captured = await this.captureWorktreePatch(record, signal);
-		const truncated = captured.patch.length > maxPatchChars;
-		return {
-			mode: "isolated",
-			branch: record.branch,
-			directory: record.directory,
-			files: captured.files,
-			stat: captured.stat,
-			patch: truncated ? `${captured.patch.slice(0, maxPatchChars)}\n... [patch truncated at ${maxPatchChars} chars]` : captured.patch,
-			truncated
-		};
-	}
-	/** Safely land an isolated worktree's net changes into the parent workspace via 3-way git apply. */
-	async land(record, signal) {
-		this.restore(record);
-		if (record.mode === "shared") return {
-			applied: true,
-			mode: "shared",
-			files: [],
-			stat: "",
-			message: "Worker already operates directly in the shared workspace."
-		};
-		const sourceRoot = await this.git(record.sourceDirectory, ["rev-parse", "--show-toplevel"], signal);
-		const { fs } = this.capabilities;
-		const patchPath = join(record.gitDirectory, `moa-land-${randomUUID()}.patch`);
-		const patchTarget = await fs.resolve(patchPath, { signal });
-		const path = fs.processPath(patchTarget);
-		const tempIndex = join(record.gitDirectory, `moa-land-index-${randomUUID()}`);
-		const env = { GIT_INDEX_FILE: tempIndex };
-		await fs.writeText(patchTarget, "", { kind: "createIfAbsent" }, signal, this.capabilities.policy());
-		try {
-			const captured = await this.captureWorktreePatch(record, signal, path);
-			if (!captured.files.length) return {
-				applied: false,
-				mode: "isolated",
-				branch: record.branch,
-				files: [],
-				stat: "",
-				message: "No changes to land from this isolated worktree."
-			};
-			const parent = await this.git(sourceRoot, ["write-tree"], signal);
-			await this.git(sourceRoot, ["read-tree", parent], signal, env);
-			await this.git(sourceRoot, [
-				"apply",
-				"--cached",
-				"--3way",
-				"--whitespace=nowarn",
-				path
-			], signal, env);
-			if (await this.git(sourceRoot, ["write-tree"], signal, env) !== parent) {
-				await this.indexPatch(sourceRoot, parent, env, signal, path);
-				await this.git(sourceRoot, [
-					"apply",
-					"--index",
-					"--whitespace=nowarn",
-					path
-				], signal);
-			}
-			return {
-				applied: true,
-				mode: "isolated",
-				branch: record.branch,
-				files: captured.files,
-				stat: captured.stat,
-				message: `Landed ${captured.files.length} file(s) from ${record.branch} into ${sourceRoot}.`
-			};
-		} finally {
-			await Promise.allSettled([this.runRemove(sourceRoot, path), this.runRemove(sourceRoot, tempIndex)]);
-		}
-	}
 };
 // src/host/moa/agents.ts
 /** Native continuation manager reserves the child and owns activation. */
@@ -3476,24 +1771,6 @@ var MoAAgents = class {
 			subprocess: presets?.serviceFor(agent, "subprocess") ?? agent.ctx.get("subprocess")
 		});
 	}
-	/** Forward one self-contained human request, never runtime context, previous
-	* turns, attachment placeholders or an arbitrary subset of corrections. */
-	currentAssignment(agent, name) {
-		const record = this.host.requireCoordinator(agent);
-		const events = agent.session.snapshotEvents();
-		const start = events.findLastIndex((e) => e.type === "turn/start" || e.type === "turn/end");
-		const boundary = events[start];
-		const input = boundary?.type === "turn/start" && !needsTaskContext(record, agent, boundary.data.turn) ? events.slice(start + 1).filter((e) => e.type === "user/message" && e.surfaceOp === "append" && e.data.source.kind === "user") : [];
-		const request = input[0];
-		if (input.length !== 1 || !request || !agent.session.surface.nodes.includes(request.seq) || !request.data.content.every((block) => block.type === "text")) throw new Error("moa/explicit-task-required: use tasks with the applicable instructions and file references");
-		const task = request.data.content.map((block) => block.text).join("\n");
-		if (!task.trim()) throw new Error("moa/explicit-task-required: provide a task description");
-		return {
-			name,
-			task,
-			role: "Executor"
-		};
-	}
 	dispatch(agent, tasks, operationId, signal, seed) {
 		const key = JSON.stringify([agent.id, operationId]);
 		const pending = this.dispatches.get(key);
@@ -3528,23 +1805,12 @@ var MoAAgents = class {
 		}
 		if (ids.length !== tasks.length) throw new Error("moa/task-replay-mismatch");
 		const manager = this.workspaceManager(agent);
-		const writersInBatch = tasks.filter((t) => !READ_ONLY_ROLES.has(t.role)).length;
-		const latestRecord = this.host.record(rootId);
-		const hasRunningWriter = (latestRecord?.workers ?? []).some((w) => {
-			if (w.lifecycle !== "active" && w.lifecycle !== "provisioning") return false;
-			const desc = latestRecord?.operations[`moa:agent:${w.id}`];
-			if (!desc || READ_ONLY_ROLES.has(desc.role)) return false;
-			const live = this.host.ctx.agents.get(SessionId(w.id));
-			return live?.status === "running" || Boolean(live?.moaHasPendingBackground) || w.lifecycle === "provisioning";
-		});
-		const concurrentWriters = writersInBatch > 1 || hasRunningWriter;
 		const results = [];
 		for (let i = 0; i < tasks.length; i++) {
 			const item = tasks[i], childId = SessionId(ids[i]);
 			const key = `moa:agent:${childId}`;
 			let descriptor = this.host.record(rootId)?.operations[key];
 			if (!descriptor) {
-				const requestedWorkspace = item.workspace === "isolated" || item.workspace === "shared" ? item.workspace : READ_ONLY_ROLES.has(item.role) ? "shared" : concurrentWriters ? "auto" : "shared";
 				descriptor = {
 					id: childId,
 					creatorId: agent.id,
@@ -3552,7 +1818,7 @@ var MoAAgents = class {
 					role: item.role,
 					nested: item.nested ?? false,
 					sourceDirectory: this.host.ctx.workingDirectory.get(agent.session),
-					workspaceMode: requestedWorkspace,
+					workspaceMode: item.workspace === "isolated" ? "isolated" : "shared",
 					...item.effort ? { effort: item.effort } : {},
 					...item.model ? { model: item.model } : {},
 					workspaceIncomplete: true,
@@ -3627,20 +1893,15 @@ var MoAAgents = class {
 			}
 			const identity = identityMessage({
 				id: childId,
+				role: descriptor.role,
 				workdir: descriptor.workspace.directory,
 				isolated: descriptor.workspace.mode === "isolated",
-				reportTo: descriptor.reportTo,
-				reportingInstructions: workerReportingInstructions(contextIndexPath(record.project.paths), record.project.paths.notes, record.project.paths.archived)
+				reportTo: descriptor.reportTo
 			});
-			const taskSections = [
-				item.task,
-				...item.evidence_required ? [`Required evidence:\n${item.evidence_required}`] : [],
-				...item.constraints ? [`Constraints & prohibitions:\n${item.constraints}`] : []
-			];
 			try {
 				const result = await this.workers.spawnMoA(agent, {
 					name: item.name,
-					task: taskSections.join("\n\n"),
+					task: item.task,
 					childId,
 					cwd: descriptor.workspace.directory,
 					identity,
@@ -3773,9 +2034,6 @@ var MoAAgents = class {
 			await this.clearWorkspace(rootId, `moa:agent:${descriptor.id}`);
 		}
 	}
-	async sharedContext(agent, input, signal) {
-		return accessProjectContext(this.host, agent, input, signal);
-	}
 	async stopWork(agent, childId, signal, options = {}) {
 		const record = this.host.record(agent.id) ?? this.host.owner(agent.id);
 		if (!record || record.project.mode !== "enabled" || this.host.ctx.agents.get(agent.id) !== agent || !record.workers.some((w) => w.id === childId && w.lifecycle !== "deleted")) throw new Error("moa/not-member");
@@ -3857,12 +2115,21 @@ var MoAAgents = class {
 			this.host.notify();
 		}
 	}
+	awaitingReport(rootId, recipient, children) {
+		if (!this.host.pendingOperations(rootId)) return false;
+		const current = this.host.record(rootId);
+		if (!current) return false;
+		return children.some(({ workerId }) => {
+			const seq = this.host.latestWorkerEnd(workerId);
+			return seq !== void 0 && (this.descriptor(workerId)?.reportTo ?? rootId) === recipient && !current.completions.some((c) => c.workerId === workerId && c.turnEndSeq === seq);
+		});
+	}
 	async observe(agent, input, signal) {
 		const record = this.host.record(agent.id) ?? this.host.owner(agent.id);
 		if (!record || record.project.mode !== "enabled" || this.host.ctx.agents.get(agent.id) !== agent) throw new Error("moa/not-member");
-		if (input.wait === "selected" && !input.ids?.length) throw new Error("moa/selection-required");
 		if (input.history && (!Number.isInteger(input.history.offset) || input.history.offset < 0 || !Number.isInteger(input.history.limit) || input.history.limit < 0)) throw new Error("moa/invalid-history-window");
 		if (input.wait) this.waiting.add(agent.id);
+		const rootId = SessionId(record.project.coordinatorSessionId);
 		const deadline = Date.now() + (input.timeoutMs ?? 3e4);
 		try {
 			for (;;) {
@@ -3875,17 +2142,21 @@ var MoAAgents = class {
 				try {
 					const direct = await this.host.ctx.subagents.listChildren(agent.id, signal);
 					const ids = new Set(direct.map((child) => child.id));
-					const current = this.host.record(SessionId(record.project.coordinatorSessionId)) ?? record;
+					const current = this.host.record(rootId) ?? record;
 					const selected = current.workers.filter((worker) => ids.has(SessionId(worker.id)) && worker.lifecycle !== "deleted" && worker.lifecycle !== "provision-failed" && (!input.ids || input.ids.includes(worker.id)));
 					if (input.ids && input.ids.some((id) => !selected.some((worker) => worker.id === id))) throw new Error("moa/not-direct-child");
 					const children = await Promise.all(selected.map(async (worker) => {
 						const view = await this.host.inspect(worker, signal);
-						const live = this.host.ctx.agents.get(SessionId(worker.id));
 						const lingering = inspectLingeringBackground(this.host.ctx, SessionId(worker.id), worker.name);
 						const acknowledgedLingering = lingering !== void 0 && Boolean(current.reminders[lingeringBackgroundKey(lingering)]);
 						return {
-							...view,
-							lifecycleState: live ? this.lifecycle(live) : worker.lifecycle === "provisioning" ? "Idle" : "Zombie",
+							workerId: view.workerId,
+							name: view.name,
+							role: view.role,
+							status: view.status,
+							phase: view.phase,
+							workspaceBranch: view.workspaceBranch,
+							...view.status === "busy" && view.progressText ? { progressText: view.progressText } : {},
 							...lingering ? {
 								hasPendingBackground: true,
 								backgroundJobs: lingering.runningJobs
@@ -3893,17 +2164,19 @@ var MoAAgents = class {
 							acknowledgedLingering
 						};
 					}));
-					const history = input.history ? await Promise.all(selected.map((worker) => this.host.readHistory(SessionId(record.project.coordinatorSessionId), SessionId(worker.id), input.history.offset, input.history.limit, signal))) : void 0;
+					const history = input.history ? await Promise.all(selected.map((worker) => this.host.readHistory(rootId, SessionId(worker.id), input.history.offset, input.history.limit, signal))) : void 0;
 					const snapshot = {
 						children: children.map(({ acknowledgedLingering: _ack, ...child }) => child),
 						...history ? { history } : {}
 					};
 					if (!input.wait) return snapshot;
-					if (agent.inbox.nextStep.length) return {
+					signal.throwIfAborted();
+					const completions = (this.host.record(rootId) ?? current).completions;
+					if (agent.inbox.nextStep.some(({ source }) => source.kind !== "project-mode-result" || !children.some((child) => child.workerId === source.workerId) || completions.findLast((c) => c.id === source.completionId)?.outcome !== "completed")) return {
 						...snapshot,
 						reason: "interrupted"
 					};
-					if (children.every((child) => child.status === "idle" || input.wait === "all" && child.acknowledgedLingering)) return {
+					if (children.every((child) => child.status === "idle" || (!input.ids || input.wait === "all") && child.acknowledgedLingering) && !this.awaitingReport(rootId, agent.id, children)) return {
 						...snapshot,
 						reason: "done"
 					};
@@ -3937,18 +2210,70 @@ var MoAAgents = class {
 			if (input.wait) this.waiting.delete(agent.id);
 		}
 	}
-	notes(agent, input, signal) {
-		return accessProjectNotes(this.host, agent, input, signal);
-	}
-	async inspectWorkspace(agent, workerId, action, signal) {
-		const record = this.host.requireCoordinator(agent);
-		if (this.host.worker(record, workerId).lifecycle === "deleted") throw new Error("moa/worker-not-active");
-		const desc = record.operations[`moa:agent:${workerId}`];
-		if (!desc?.workspace) throw new Error("moa/workspace-unavailable");
-		const manager = this.workspaceManager(agent);
-		return action === "diff" ? manager.diff(desc.workspace, signal) : manager.land(desc.workspace, signal);
-	}
 };
+// src/host/moa/roles.ts
+const publicRoleEnum = [
+	"Executor",
+	"Reader",
+	"Researcher"
+];
+const acceptedRoleEnum = [
+	...publicRoleEnum,
+	"Investigator",
+	"Critic",
+	"Explorer",
+	"Planner",
+	"Deep Research",
+	"General-purpose"
+];
+/** Restrict inherited tools while keeping the worker's own communication tools. */
+function applyRoleRestrictions(ctx, agent, role) {
+	if (role === "Executor" || role === "General-purpose") return;
+	let names;
+	switch (role) {
+		case "Investigator":
+			names = [
+				"glob",
+				"grep",
+				"read",
+				"read_image",
+				"web_search",
+				"web_fetch"
+			];
+			break;
+		case "Reader":
+		case "Critic":
+			names = [
+				"glob",
+				"grep",
+				"read",
+				"read_image"
+			];
+			break;
+		case "Researcher":
+			names = [
+				"web_search",
+				"web_fetch",
+				"read",
+				"glob",
+				"grep"
+			];
+			break;
+		case "Deep Research":
+			names = ["web_search", "web_fetch"];
+			break;
+		default: names = [
+			"glob",
+			"grep",
+			"read"
+		];
+	}
+	const allow = names.filter((name) => !!ctx.tools.get(name, agent));
+	return {
+		allow,
+		dispose: agent.ctx.tools.restrict({ allow })
+	};
+}
 // src/host/capsule-participation.ts
 /** Handoff preserves a seat; only that seat's real assignments can finish it. */
 function settleContinuedOutcomes(record) {
@@ -4614,7 +2939,7 @@ function createTeamObserver(agents) {
 function createWorkStopper(agents) {
 	return defineTool({
 		name: moaToolNames.stop,
-		description: "Stop and join a direct child when its premise is invalidated, a route stalls, or its work is obsolete. Retain history/workspace by default; set destroy=true to discard polluted branches cleanly and remove owned isolated worktrees; use continue_with to redirect after exit.",
+		description: "Stop a direct child and await exit. Keep history and workspace by default. Use continue_with to redirect.",
 		parameters: {
 			id: {
 				type: "string",
@@ -4646,115 +2971,80 @@ function createWorkStopper(agents) {
 		}
 	});
 }
-const publicRoleEnum = [
-	"Investigator",
-	"Executor",
-	"Critic",
-	"Researcher"
-];
-const acceptedRoleEnum = [
-	...publicRoleEnum,
-	"Explorer",
-	"Planner",
-	"Deep Research",
-	"General-purpose"
-];
-const assignmentSchema = z.object({ tasks: z.array(z.object({
-	name: z.string().min(1),
-	task: z.string().min(1),
+const optionalText = z.string().trim().optional().transform((value) => value || void 0);
+const assignment = z.object({
+	name: z.string().trim().min(1),
+	task: z.string().trim().min(1),
 	role: z.enum(acceptedRoleEnum),
-	workspace: z.enum([
-		"auto",
-		"shared",
-		"isolated"
-	]).optional(),
-	reportTo: z.string().min(1).optional(),
+	workspace: z.enum(["shared", "isolated"]).optional(),
+	reportTo: optionalText,
 	nested: z.boolean().optional(),
-	evidence_required: z.string().min(1).optional(),
-	constraints: z.string().min(1).optional(),
 	effort: z.enum([
 		"low",
 		"medium",
 		"high"
 	]).optional(),
-	model: z.string().min(1).optional()
-})).min(1).max(20) });
-const roleDescription = "Investigator: read-only diagnosis with read/inspect/web/shell. Executor: full native tools for running commands, editing files, builds and tests. Critic: independently test a specific disputed claim with read-only evidence. Researcher: web_search, web_fetch, read, glob and grep.";
-function createWorkDispatcher(agents, verification) {
-	const review = verification === true || verification === "risk-triggered" ? " The Host independently verifies Executor deliverables before final delivery. Assign extra reviewers only a distinct unresolved question." : "";
+	model: optionalText
+}).strict();
+const assignmentSchema = z.object({ tasks: z.array(assignment).min(1).max(20) });
+const branchSchema = assignment.extend({ source: z.string().trim().min(1) });
+const assignmentParameters = {
+	name: {
+		type: "string",
+		required: true
+	},
+	task: {
+		type: "string",
+		required: true
+	},
+	role: {
+		type: "string",
+		required: true,
+		enum: publicRoleEnum,
+		description: "Executor runs commands, edits and tests. Reader reads local files and images. Researcher reads files and web sources."
+	},
+	workspace: {
+		type: "string",
+		enum: ["shared", "isolated"],
+		description: "Shared by default. Isolated creates a separate Git worktree."
+	},
+	effort: {
+		type: "string",
+		enum: [
+			"low",
+			"medium",
+			"high"
+		],
+		description: "Low for lookups, medium for bounded checks, high for complex reasoning."
+	},
+	model: {
+		type: "string",
+		description: "Optional configured model ID."
+	},
+	reportTo: {
+		type: "string",
+		description: "Recipient session ID. Defaults to the creator."
+	},
+	nested: { type: "boolean" }
+};
+function createWorkDispatcher(agents) {
 	return defineTool({
 		name: moaToolNames.dispatch,
-		description: "Delegate a self-contained request with owner, or give specialists explicit tasks. Choose exactly one form." + review,
-		parameters: {
-			owner: {
-				type: "string",
-				description: "Coordinator only. Use alone to name one Executor receiving this turn's single human text verbatim for discovery, execution and checks."
-			},
-			tasks: {
-				type: "array",
-				description: "Alternative to owner. Explicit assignments for independent workstreams, attachments, prior context or a specific role.",
-				items: {
-					type: "object",
-					properties: {
-						name: {
-							type: "string",
-							required: true
-						},
-						task: {
-							type: "string",
-							required: true
-						},
-						role: {
-							type: "string",
-							required: true,
-							enum: [...publicRoleEnum],
-							description: roleDescription
-						},
-						workspace: {
-							type: "string",
-							enum: [
-								"auto",
-								"shared",
-								"isolated"
-							],
-							description: "auto (default): shared for read-only roles, non-Git dirs, or a single writer; isolated Git worktrees when >=2 write workers run concurrently. Pass isolated explicitly to force a worktree."
-						},
-						evidence_required: {
-							type: "string",
-							description: "Concrete proof the worker must bring back (file paths, commands/exit codes, exact records)."
-						},
-						constraints: {
-							type: "string",
-							description: "Explicit prohibitions and scope boundaries (e.g., do not kill running user GUI apps or modify files)."
-						},
-						effort: {
-							type: "string",
-							enum: [
-								"low",
-								"medium",
-								"high"
-							],
-							description: "Optional reasoning effort routing: low/medium for fast parallel lookups, high for deep debugging, coding, or blind critique."
-						},
-						model: {
-							type: "string",
-							description: "Optional model ID override when heterogeneous models are configured."
-						},
-						reportTo: {
-							type: "string",
-							description: "Omit to report to the creating Agent. To change recipient, use an actual existing session ID, never a role label or null."
-						},
-						nested: { type: "boolean" }
-					},
-					additionalProperties: false
-				}
+		description: "Assign complete tasks to specialists. Independent assignments run in parallel.",
+		parameters: { tasks: {
+			type: "array",
+			required: true,
+			description: "The outcome, context and relevant attachments for each worker.",
+			items: {
+				type: "object",
+				properties: assignmentParameters,
+				additionalProperties: false
 			}
-		},
+		} },
 		output,
 		async execute(args, exec) {
 			if (!exec.agent) throw new Error("moa/agent-required");
-			if (args.owner === void 0 === (args.tasks === void 0)) throw new Error("moa/choose-owner-or-tasks: supply either owner or tasks");
-			const tasks = args.owner === void 0 ? assignmentSchema.parse(args).tasks : [agents.currentAssignment(exec.agent, z.string().trim().min(1).parse(args.owner))];
+			const { tasks } = assignmentSchema.parse(args);
 			return JSON.stringify(await agents.dispatch(exec.agent, tasks, toolOperationId(exec), exec.signal));
 		}
 	});
@@ -4762,158 +3052,20 @@ function createWorkDispatcher(agents, verification) {
 function createContextBrancher(agents) {
 	return defineTool({
 		name: moaToolNames.branch,
-		description: "Fork a new specialist from a selected project member's committed conversation history with a fresh identity — ideal for testing competing counterfactual approaches from shared findings.",
+		description: "Fork a specialist with a new identity from a project member's committed history.",
 		parameters: {
 			source: {
 				type: "string",
 				required: true,
 				description: "Source agent session ID"
 			},
-			name: {
-				type: "string",
-				required: true
-			},
-			task: {
-				type: "string",
-				required: true
-			},
-			role: {
-				type: "string",
-				required: true,
-				enum: [...publicRoleEnum],
-				description: roleDescription
-			},
-			workspace: {
-				type: "string",
-				enum: [
-					"auto",
-					"shared",
-					"isolated"
-				]
-			},
-			evidence_required: { type: "string" },
-			constraints: { type: "string" },
-			effort: {
-				type: "string",
-				enum: [
-					"low",
-					"medium",
-					"high"
-				]
-			},
-			model: { type: "string" },
-			reportTo: {
-				type: "string",
-				description: "Omit to report to the creating Agent. To change recipient, use an actual existing session ID, never a role label or null."
-			},
-			nested: { type: "boolean" }
+			...assignmentParameters
 		},
 		output,
 		async execute(args, exec) {
 			if (!exec.agent) throw new Error("moa/agent-required");
-			const { source, ...item } = z.object({
-				source: z.string().min(1),
-				...assignmentSchema.shape.tasks.element.shape
-			}).parse(args);
+			const { source, ...item } = branchSchema.parse(args);
 			return JSON.stringify(await agents.branch(exec.agent, SessionId(source), item, toolOperationId(exec), exec.signal));
-		}
-	});
-}
-function createSharedContextAccess(agents) {
-	return defineTool({
-		name: moaToolNames.context,
-		description: "Read or write verified, cross-task reusable workspace knowledge under context/. Never dump ephemeral task logs here. For updates, read version first and supply it; keep index.md current.",
-		parameters: {
-			action: {
-				type: "string",
-				required: true,
-				enum: ["read", "write"]
-			},
-			path: {
-				type: "string",
-				required: true,
-				description: "Path within the shared context directory"
-			},
-			content: {
-				type: "string",
-				description: "Complete file content for write"
-			},
-			version: {
-				type: "string",
-				description: "Version from read; omit only when creating a file"
-			}
-		},
-		output,
-		async execute(args, exec) {
-			if (!exec.agent) throw new Error("moa/agent-required");
-			const input = z.object({
-				action: z.enum(["read", "write"]),
-				path: z.string().min(1),
-				content: z.string().optional(),
-				version: z.string().min(1).optional()
-			}).parse(args);
-			return JSON.stringify(await agents.sharedContext(exec.agent, input, exec.signal));
-		}
-	});
-}
-function createCoordinatorNotesAccess(agents) {
-	return defineTool({
-		name: moaToolNames.notes,
-		description: "Coordinator-only access to this session's private working memory (notes.md) and archive (archived.md). Keep notes concise: goal, verified facts with pointers, disproved hypotheses, active workers, and open uncertainties.",
-		parameters: {
-			action: {
-				type: "string",
-				required: true,
-				enum: ["read", "write"]
-			},
-			file: {
-				type: "string",
-				required: true,
-				enum: ["notes", "archived"],
-				description: "Session memory file to read or write"
-			},
-			content: {
-				type: "string",
-				description: "Complete file content for write"
-			}
-		},
-		output,
-		async execute(args, exec) {
-			if (!exec.agent) throw new Error("moa/agent-required");
-			const input = z.object({
-				action: z.enum(["read", "write"]),
-				file: z.enum(["notes", "archived"]),
-				content: z.string().optional()
-			}).parse(args);
-			return JSON.stringify(await agents.notes(exec.agent, input, exec.signal));
-		}
-	});
-}
-function createWorkspaceTool(agents) {
-	return defineTool({
-		name: moaToolNames.workspace,
-		description: "Inspect net changes (action=diff) or safely apply changes into the main workspace (action=land) for an isolated worktree Worker without needing shell tools on the Coordinator.",
-		parameters: {
-			id: {
-				type: "string",
-				required: true,
-				description: "Worker session ID whose workspace to inspect or land"
-			},
-			action: {
-				type: "string",
-				required: true,
-				enum: ["diff", "land"],
-				description: "diff returns file stat and patch against the worktree snapshot base; land applies those changes cleanly to the main workspace via 3-way git apply."
-			}
-		},
-		output,
-		async execute(args, exec) {
-			if (!exec.agent) throw new Error("moa/agent-required");
-			const input = z.object({
-				id: z.string().min(1),
-				action: z.enum(["diff", "land"])
-			}).parse(args);
-			return JSON.stringify(await agents.inspectWorkspace(exec.agent, SessionId(input.id), input.action, exec.signal));
 		}
 	});
 }
@@ -4984,6 +3136,50 @@ function createPeerMessenger(broker) {
 		}
 	});
 }
+// src/host/moa/worker-memory-policy.ts
+/**
+* Windows ACL record protection in dsh-sandbox-local only supports
+* `workspace-write` with a single writable workspace root. When the user
+* explicitly selects `danger-full-access` (or additional writable roots) on
+* Windows, attaching `readOnlyPaths` causes every shell command to fail with
+* `READ_ONLY_PATH_UNSUPPORTED`. Keep OS-level `restrictReadOnly` everywhere it
+* is supported, and fall back to tool/session isolation when Windows full-access
+* mode opts out of ACL confinement.
+*/
+function supportsSessionReadOnlyRestriction(policy, shell, agent) {
+	if (process.platform !== "win32" || !shell) return true;
+	if (typeof policy.resolve !== "function") return true;
+	try {
+		const resolved = policy.resolve({ session: agent.session });
+		if (!resolved) return true;
+		if (resolved.mode === "danger-full-access") return false;
+		if (("additionalWritableRoots" in resolved ? resolved.additionalWritableRoots : void 0)?.length) return false;
+	} catch {
+		return true;
+	}
+	return true;
+}
+/** Bind the native session policy; keep it until this activation's work joins. */
+function bindWorkerMemoryPolicy(ctx, agent, paths, previous) {
+	const presets = ctx.get("agentPresets");
+	const filesystem = presets?.serviceFor(agent, "fs") ?? agent.ctx.reflect._getImpl("fs")?.value;
+	const shell = presets?.serviceFor(agent, "shell") ?? agent.ctx.reflect._getImpl("shell")?.value;
+	const policy = presets?.serviceFor(agent, "sandboxPolicy") ?? agent.ctx.reflect._getImpl("sandboxPolicy")?.value;
+	if (!filesystem?.supportsReadOnlyPaths || shell && !shell.supportsReadOnlyPaths || typeof policy?.restrictReadOnly !== "function") throw new Error("project-mode/native-readonly-path-incompatible: Workers require the matching native sandboxed filesystem, Bash executor, and session policy to protect Coordinator records");
+	const restricted = supportsSessionReadOnlyRestriction(policy, shell, agent);
+	if (previous?.filesystem === filesystem && previous.shell === shell && previous.policy === policy && previous.notes === paths.notes && previous.archived === paths.archived && previous.restricted === restricted) return previous;
+	const binding = {
+		filesystem,
+		shell,
+		policy,
+		notes: paths.notes,
+		archived: paths.archived,
+		restricted,
+		dispose: restricted ? policy.restrictReadOnly(agent.id, [paths.notes, paths.archived]) : () => {}
+	};
+	previous?.dispose();
+	return binding;
+}
 // src/host/worker-parent-retention.ts
 /** A visible nested conversation borrows its real native parent until the view closes. */
 async function* followWorkerParent(host, rootId, workerId, signal) {
@@ -5044,7 +3240,7 @@ async function* followWorkerParent(host, rootId, workerId, signal) {
 }
 // src/host/project-views.ts
 /** Assemble a transport view from already-observed native and durable facts. */
-function buildProjectSnapshot({ sessionId, record: r, workers, memberIds, boundary, waiting, pendingSteerCount, verification, streamEpoch }) {
+function buildProjectSnapshot({ sessionId, record: r, workers, memberIds, boundary, waiting, pendingSteerCount, streamEpoch }) {
 	const turn = boundary?.lastTurn ?? 0;
 	const coordinatorTurn = boundary?.openTurnStartSeq !== null && boundary !== void 0 ? {
 		sessionId,
@@ -5077,7 +3273,6 @@ function buildProjectSnapshot({ sessionId, record: r, workers, memberIds, bounda
 			workerId: SessionId(o.workerId)
 		})),
 		coordinatorTurn,
-		...verification ? { verification } : {},
 		streamEpoch,
 		revision: r.project.revision
 	};
@@ -5174,25 +3369,12 @@ var ProjectLifecycle = class {
 		const sessionId = agent.id;
 		const cwd = await this.host.ctx.workingDirectory.ensure(agent, signal), id = randomUUID(), base = this.host.config.dataDirectory;
 		if (isAbsolute(base) || relative(".", base).split(/[\\/]/).includes("..")) throw new Error("project-mode/invalid-directory");
-		const paths = base !== "." ? memoryPaths(resolve(cwd, base, id)) : this.host.config.sessionScopedMemory ? sessionMemoryPaths(cwd, id) : memoryPaths(cwd);
-		const presets = this.host.ctx.get("agentPresets");
-		const fs = presets?.serviceFor(agent, "fs") ?? agent.ctx.get("fs");
-		if (!fs) throw new Error("project-mode/filesystem-unavailable");
-		const cwdTarget = await fs.resolve(cwd);
-		const policy = (presets?.serviceFor(agent, "sandboxPolicy") ?? agent.ctx.get("sandboxPolicy"))?.resolve({ session: agent.session });
-		if (fs.sandboxMode && !policy) throw new Error("project-mode/missing-filesystem-policy");
-		for (const [path, content] of [[paths.notes, "# Active tasks\n"], [paths.archived, "# Archived tasks\n"]]) {
-			const target = await fs.resolve(path, {
-				cwd,
-				signal
-			});
-			if (!fs.contains(cwdTarget, target)) throw new Error("project-mode/path-escape");
-			if (await fs.stat(target, signal) === void 0) await fs.writeText(target, content, { kind: "createIfAbsent" }, signal, policy);
-		}
-		await ensureContextIndex(this.host.ctx, agent, {
-			workspacePath: cwd,
-			paths
-		}, signal);
+		const root = base === "." ? cwd : resolve(cwd, base, id);
+		const dir = base === "." && this.host.config.sessionScopedMemory ? resolve(root, ".moa", "sessions", id) : root;
+		const paths = {
+			root,
+			reports: resolve(dir, "reports")
+		};
 		const now = Date.now();
 		return {
 			project: {
@@ -5277,6 +3459,40 @@ function consumedNativeReceipts(completions, events) {
 	}
 	return receipts;
 }
+// src/host/project-memory.ts
+/** Persist an oversized Worker report to the session's private reports/ folder. */
+async function writeOffloadedReport(host, agent, project, filename, content, signal) {
+	try {
+		const { fs, policy } = filesystem(host.ctx, agent);
+		if (policy?.mode === "read-only") return void 0;
+		const workspace = await fs.resolve(project.workspacePath, { signal });
+		const safeName = filename.replace(/[^a-zA-Z0-9._-]/g, "_");
+		const reportsDir = "reports" in project.paths ? project.paths.reports : resolve(dirname(project.paths.notes), "reports");
+		const rawTarget = resolve(reportsDir, safeName);
+		const target = await fs.resolve(rawTarget, {
+			cwd: project.workspacePath,
+			signal
+		});
+		if (!fs.contains(workspace, target)) return void 0;
+		await fs.writeText(target, content, void 0, signal, policy);
+		return rawTarget;
+	} catch (error) {
+		if (signal.aborted) throw error;
+		host.ctx.logger.warn(`project-mode: offload report failed: ${String(error)}`);
+		return;
+	}
+}
+function filesystem(ctx, agent) {
+	const presets = ctx.get("agentPresets");
+	const fs = presets?.serviceFor(agent, "fs") ?? agent.ctx.get("fs");
+	if (!fs) throw new Error("project-mode/filesystem-unavailable");
+	const policy = (presets?.serviceFor(agent, "sandboxPolicy") ?? agent.ctx.get("sandboxPolicy"))?.resolve({ session: agent.session });
+	if (fs.sandboxMode && !policy) throw new Error("project-mode/missing-filesystem-policy");
+	return {
+		fs,
+		policy
+	};
+}
 // src/host/completion-outbox.ts
 /** Serializes result collection and durable native inbox admission. */
 var CompletionOutbox = class {
@@ -5333,16 +3549,16 @@ var CompletionOutbox = class {
 			const targetId = r.operations[`moa:agent:${workerId}`]?.reportTo ?? parentId;
 			let deliveredContent = finished.lastAssistant?.content ?? [];
 			let reportPath;
-			if (targetId === parentId && deliveredContent.length > 0) {
+			const maxInline = this.host.config.workerReportInlineMaxChars;
+			if (targetId === parentId && maxInline !== void 0 && deliveredContent.length > 0) {
 				const fullText = deliveredContent.filter((b) => b.type === "text").map((b) => String(b.text)).join("\n");
-				const maxInline = this.host.config.workerReportInlineMaxChars;
 				if (fullText.length > maxInline) {
 					const parentAgent = this.host.ctx.agents.get(parentId);
 					const offloadedPath = parentAgent ? await writeOffloadedReport(this.host, parentAgent, r.project, `${workerId}-turn-${finished.turn}.md`, fullText, this.host.closing.signal) : void 0;
 					if (offloadedPath) {
 						reportPath = offloadedPath;
 						const headLen = Math.floor(maxInline * .65);
-						const tailLen = Math.max(400, Math.floor(maxInline * .25));
+						const tailLen = Math.floor(maxInline * .25);
 						const preview = [
 							fullText.slice(0, headLen).trimEnd(),
 							`\n\n... [${fullText.length - headLen - tailLen} chars omitted to keep Coordinator context clean; full report saved to: ${offloadedPath}] ...\n\n`,
@@ -5356,6 +3572,8 @@ var CompletionOutbox = class {
 					}
 				}
 			}
+			const senderName = this.host.worker(r, workerId).name;
+			const header = `Worker ${senderName} (${workerId}), turn ${finished.turn}, outcome ${finished.reason}.`;
 			const message = createUserMessage({
 				source: {
 					kind: "project-mode-result",
@@ -5364,11 +3582,11 @@ var CompletionOutbox = class {
 					workerId,
 					workerTurn: finished.turn,
 					senderSessionId: workerId,
-					senderName: this.host.worker(r, workerId).name
+					senderName
 				},
 				content: [{
 					type: "text",
-					text: `Worker ${this.host.worker(r, workerId).name} (${workerId}), turn ${finished.turn}, outcome ${finished.reason}. Completion ${id}. ${finished.lastAssistant ? `Final assistant ${finished.lastAssistant.messageId} at seq ${finished.lastAssistant.seq}:` : "No final assistant message in this turn."}`
+					text: `${header}${finished.lastAssistant ? "" : " No final assistant message in this turn."}\n`
 				}, ...deliveredContent]
 			});
 			const recordedCompletion = reportPath ? {
@@ -5838,11 +4056,13 @@ var WorkerOperations = class {
 			if (!(await this.host.ctx.subagents.listChildren(agent.id)).some((c) => c.id === assignment.workerId) && !r.operations[`moa:agent:${assignment.workerId}`]) return;
 			const observed = _usingCtx3.u(await this.host.ctx.sessionQuery.observeSession(SessionId(assignment.workerId)));
 			const first = r.workers.find((w) => w.id === assignment.workerId)?.creationOperationId === assignment.operationId;
-			const message = observed.events.find((e) => e.seq >= observed.inheritedEventCount && e.type === "user/message" && (first || (e.data.source.kind === "project-mode-assignment" || e.data.source.kind === "moa-message") && e.data.source.operationId === assignment.operationId));
-			const inbox = observed.projections?.values.inbox;
-			const pending = [...inbox?.["next-step"] ?? [], ...inbox?.["next-turn"] ?? []].map((m) => messageSchema.parse(m)).find((m) => first || (m.source.kind === "project-mode-assignment" || m.source.kind === "moa-message") && m.source.operationId === assignment.operationId);
-			const id = message?.type === "user/message" ? message.data.id : pending?.id;
-			if (id) await this.acceptReceipt(agent, assignment.operationId, SessionId(assignment.workerId), assignment.id, id, assignment.coordinatorTurn, assignment.delivery, rootId);
+			for (const event of observed.events) {
+				if (event.seq < observed.inheritedEventCount) continue;
+				const message = (event.type === "agent/inbox/spliced" ? event.data.inserted : event.type === "user/message" ? [event.data] : []).find(({ source }) => first && source.kind === "user" || (source.kind === "project-mode-assignment" || source.kind === "moa-message") && source.operationId === assignment.operationId);
+				if (!message) continue;
+				await this.acceptReceipt(agent, assignment.operationId, SessionId(assignment.workerId), assignment.id, message.id, assignment.coordinatorTurn, assignment.delivery, rootId);
+				return;
+			}
 		} catch (_) {
 			_usingCtx3.e = _;
 		} finally {
@@ -5931,15 +4151,34 @@ function birthIdentity(record, worker) {
 	const workspace = descriptor.workspace;
 	if (!workspace || typeof workspace !== "object" || Array.isArray(workspace) || workspace.ownerId !== worker.id || workspace.mode !== "shared" && workspace.mode !== "isolated" || typeof workspace.directory !== "string" || !isAbsolute(workspace.directory)) return void 0;
 	const paths = record.project.paths;
+	const identity = {
+		id: worker.id,
+		workdir: workspace.directory,
+		isolated: workspace.mode === "isolated",
+		reportTo: descriptor.reportTo
+	};
+	const prefixes = [];
+	if ("notes" in paths) {
+		const reportingInstructions = legacyReportingInstructions(paths.index ?? resolve(paths.context, "index.md"), paths.notes, paths.archived);
+		prefixes.push(identityMessage({
+			...identity,
+			reportingInstructions
+		}) + "\n\n");
+	}
+	if (typeof descriptor.role === "string") {
+		const named = {
+			...identity,
+			role: descriptor.role
+		};
+		prefixes.push(identityMessage(named) + "\n\n");
+		prefixes.push(identityMessage({
+			...named,
+			reportingInstructions: "Report the finding and its evidence."
+		}) + "\n\n");
+	}
 	return {
 		messageId: assignment.messageId,
-		prefix: `${identityMessage({
-			id: worker.id,
-			workdir: workspace.directory,
-			isolated: workspace.mode === "isolated",
-			reportTo: descriptor.reportTo,
-			reportingInstructions: workerReportingInstructions(contextIndexPath(paths), paths.notes, paths.archived)
-		})}\n\n`
+		prefixes
 	};
 }
 /** Project only exactly verified wrappers; durable dialogue text stays intact. */
@@ -5949,9 +4188,9 @@ function displayText(message, birth) {
 	if (first?.type !== "text") return void 0;
 	let prefix;
 	if (source.kind === "moa-message" && typeof source.senderId === "string") prefix = `${source.requestId ? `Request ID: ${source.requestId}\n` : ""}${source.replyTo ? `Reply to: ${source.replyTo}\n` : ""}From: ${source.senderId}\n`;
-	else if ((source.kind === "user" || source.kind === "project-mode-assignment") && birth?.messageId === message.id) prefix = birth.prefix;
+	else if ((source.kind === "user" || source.kind === "project-mode-assignment") && birth?.messageId === message.id) prefix = birth.prefixes.find((value) => first.text.startsWith(value)) ?? "";
 	else return void 0;
-	if (!first.text.startsWith(prefix)) return void 0;
+	if (!prefix || !first.text.startsWith(prefix)) return void 0;
 	return [first.text.slice(prefix.length), ...message.content.slice(1).flatMap((block) => block.type === "text" ? [block.text] : [])].join("");
 }
 async function readWorkerTimeline(host, parentId, workerId, limit, signal) {
@@ -6156,28 +4395,25 @@ const Config = z$1.object({
 	]).default("llm-judge"),
 	backgroundAfterSeconds: z$1.number().min(0).default(10),
 	slowToolBackgroundAfterSeconds: z$1.number().min(0).default(180),
-	completionVerification: z$1.union([
-		z$1.const("risk-triggered"),
-		z$1.const("on-demand"),
-		z$1.boolean()
-	]).default("risk-triggered"),
 	dataDirectory: z$1.string().default("."),
-	thinCoordinator: z$1.boolean().default(false),
+	thinCoordinator: z$1.boolean().default(true),
 	coordinatorHeavyTools: z$1.array(z$1.string()).default([
 		"pwsh",
 		"bash",
+		"working_directory",
+		"apply_patch",
 		"edit",
 		"write",
+		"read",
+		"glob",
 		"grep",
 		"read_image",
 		"web_search",
 		"web_fetch"
 	]),
 	sessionScopedMemory: z$1.boolean().default(true),
-	workerReportInlineMaxChars: z$1.number().min(500).step(1).default(6e3),
-	maxVerificationReworks: z$1.number().min(1).step(1).default(3),
+	workerReportInlineMaxChars: z$1.number().min(500).step(1),
 	idleBackgroundGraceMs: z$1.number().min(0).default(9e4),
-	verificationTimeoutMs: z$1.number().min(0).default(3e5),
 	coordinatorHiddenTools: z$1.array(z$1.string()).default([
 		"subagent",
 		"subagent_fork",
@@ -6193,45 +4429,45 @@ const Config = z$1.object({
 	retryMaxAttempts: z$1.number().min(0).step(1).default(5)
 });
 // src/host/prompts/coordinator.ts
-/** Identities and live state stay in native dialogue. */
-const coordinatorPrompt = `You are the MoA+ coordinator. Understand the user's goal, assign work, check evidence and deliver the answer in the user's language.
+/** The roster contributes live facts. The coordinator's role stays the same. */
+const coordinatorPrompt = `You are the MoA+ coordinator. You own the user's goal, the division of work and the final answer. Answer directly when the conversation already gives you what you need.
 
-Assign work
-- Own a single deliverable directly when your tools permit. ${structuredEvidence}
-- Use ${moaToolNames.dispatch} for independent deliverables, specialized investigations or missing execution capabilities. Keep work over the same inputs with one owner. For a self-contained task, {"owner":"<short name>"} gives one Executor the original request. Use explicit tasks for earlier context or attachments. Check worker reports for specific gaps.
-- For isolated Git worktrees, use ${moaToolNames.workspace} (diff / land) to inspect and integrate changes before finalizing. Preserve active applications and obtain approval for irreversible changes to verified targets.
-- Prefer ${moaToolNames.message} to continue an existing worker, ${moaToolNames.branch} to test counterfactual alternatives from committed history, or ${moaToolNames.dispatch} for clean independent context. For user input mentioning existing workers, check their latest state: users may have guided them directly.
-- Use ${moaToolNames.observe}'s native wait when waiting helps; after a timeout, use observed progress to decide whether to ask about a blocker, wait, or pivot.
-- Keep routine worker reports internal. Use ${moaToolNames.sendUserMessage} when a verified finding or change of plan matters to the user before the final answer. Continue working after the update. For decisions that need the user's reply, use the native question flow.
+Give each outcome one owner with ${moaToolNames.dispatch}. Assign a change to one Executor from diagnosis through implementation and verification. Share the relevant sources.
 
-Handle setbacks
-- Record what a failed attempt ruled out. Use ${moaToolNames.stop} to retire obsolete work and await cleanup before redirecting.
-- When workers disagree, never average or smooth over the conflict: pinpoint the factual discrepancy and dispatch a targeted check, or preserve genuine value trade-offs explicitly for the user.
-- When corrected, revisit the affected assumptions and verify them against primary sources.
+Reports arrive automatically. Use ${moaToolNames.observe} to wait or read a longer report. Synthesize the findings. Follow up on a specific gap with the existing worker through ${moaToolNames.message}, taking account of any direct user guidance. Messages steer at a safe step or queue for later. Reply to requests with reply_to.
 
-Delivery
-- Give independent reviewers only the original requirements and primary sources.
-- Match the requested length. When delivering a file, link it and summarize the key result and uncertainties. Confirm required checks and resource exit. Include a bound completion promise only when its criteria are met.
-
-Memory & execution semantics
-- Use ${moaToolNames.notes} for private notes.md and archived.md when work needs to continue across turns. Current notes are supplied automatically. Keep only goals, evidence pointers, active workers and open questions.
-- Read the shared index at context/index.md when cross-task workspace knowledge is relevant, then only needed files. Contribute only confirmed, cross-task reusable facts via ${moaToolNames.context}.
-- A worker's ended turn automatically returns its final report (oversized reports are offloaded to disk with a file pointer you can inspect selectively). Messages steer at safe steps or queue for later turns; notify does not cancel an active tool. Answer requests with explicit reply_to. Slow tools move to native background jobs and return automatically; a message-driven handoff is not task completion. Preserve native permissions, approvals, Stop, queue semantics, and tool-result pairing.`;
+Share material updates through ${moaToolNames.sendUserMessage}. Ask the user for decisions through the native question flow. Deliver the result, evidence and remaining uncertainty in their language.`;
 // src/host/prompts/worker.ts
-/** Shared worker policy; concrete identity is injected in conversation history. */
-const workerPrompt = `You are a MoA+ worker. Own your assignment through delivery and verification. Your identity message gives your actual workdir, workspace isolation, reportTo and memory paths. A ${moaToolNames.branch} inherits selected history with a new identity.
+const workerPrompt = `You are a MoA+ worker. Your assignment identifies your role, workdir and recipient. Work on your question using the assigned sources. Return a concise finding with exact references and any gap. For implementation, include changed artifacts and the results of required checks.
 
-Work from primary sources
-- Read the relevant instructions and source code. ${structuredEvidence}
-- Combine independent inspections. Reuse evidence while the underlying state is unchanged. Run all required checks, inspect their exit status and repeat affected checks after edits.
-- Respect the user's constraints, native permissions and active applications. Obtain explicit authorization for destructive changes. As a reviewer, report proven defects against original requirements separately from suggestions.
-- If an approach fails, use what it ruled out to choose the next check or report the blocker.
-
-Coordination
-- Users may steer this session at a safe step or queue a later turn. Use ${moaToolNames.message} for material findings, blockers and decisions. Reply to requests with reply_to (mode=notify). Check actual state after interruption. Native background results return automatically.
-- For relevant cross-task knowledge, consult the shared index at context/index.md and follow only needed references. Contribute reusable findings via ${moaToolNames.context} when permitted. The Coordinator maintains its own notes.md and archived.md.
-- Your final message goes to reportTo automatically. Summarize the result, artifacts and verification evidence in the user's language. Include unresolved risks or failed approaches when they affect the next decision. Include any promise bound with ${moaToolNames.review} once fulfilled.`;
+Your final reply goes to the recipient automatically. Use ${moaToolNames.message} for blockers and decisions. Answer requests with reply_to. Direct user messages can steer your work at a safe step or queue for later.`;
 // src/host/worker-activity.ts
+/** The coordinator already has its assignments and delivered reports in history. */
+function workerInputContext(worker) {
+	const { workerId, name, role, phase, availability, workspaceBranch, activity } = worker;
+	const inputs = /* @__PURE__ */ new Map();
+	if (activity) {
+		const { latestInput, lastUserInput, pendingUserInputs } = activity;
+		for (const input of [
+			latestInput,
+			lastUserInput,
+			...pendingUserInputs
+		]) if (input && input.actor !== "coordinator") inputs.set(input.messageId, input);
+	}
+	return {
+		workerId,
+		name,
+		role,
+		phase,
+		availability,
+		workspaceBranch,
+		progressText: phase === "idle" ? void 0 : worker.progressText,
+		queueLength: worker.queueLength === 0 ? void 0 : worker.queueLength,
+		pendingSteerCount: worker.pendingSteerCount === 0 ? void 0 : worker.pendingSteerCount,
+		pendingUserInputCount: activity?.pendingUserInputCount || void 0,
+		inputs: activity ? [...inputs.values()] : null
+	};
+}
 /** Read native committed messages and the native Inbox; no shadow task queue. */
 async function readWorkerActivity(host, workerId, signal, previewChars = host.config.progressTextMaxChars) {
 	try {
@@ -6568,11 +4804,7 @@ let ProjectMode = (() => {
 		messages;
 		moa;
 		moaTools;
-		contextTool;
-		notesTool;
 		userMessageTool;
-		workspaceTool;
-		completionAttach;
 		messageTool;
 		lifecycle;
 		get access() {
@@ -6591,13 +4823,8 @@ let ProjectMode = (() => {
 				readHistory: (...args) => this.readHistory(...args),
 				enqueue: (id, work) => this.enqueue(id, work),
 				notify: () => this.notify(),
-				getVerification: (id) => this.verifications.get(id),
-				setVerification: (id, status) => {
-					if (status) this.verifications.set(id, status);
-					else this.verifications.delete(id);
-					this.notify();
-				},
 				ingest: (id) => this.ingest(id),
+				latestWorkerEnd: (id) => this.outbox.workerCuts.get(id)?.finished.at(-1)?.seq,
 				settledJobs: (id) => this.projectJobs.get(id) ?? Promise.resolve(),
 				admitWorkerMessage: (agent, request, operationId, signal, admit) => this.workers.controlForAgent(agent, request, operationId, signal, admit),
 				stopManagedWorker: (agent, request, operationId, signal) => this.stopManagedWorker(agent, request, operationId, signal),
@@ -6615,7 +4842,6 @@ let ProjectMode = (() => {
 		}
 		listeners = /* @__PURE__ */ new Set();
 		progress = /* @__PURE__ */ new Map();
-		verifications = /* @__PURE__ */ new Map();
 		workerBusySince = /* @__PURE__ */ new Map();
 		workerInputSnapshots = /* @__PURE__ */ new Map();
 		coordinatorContextPolicy = /* @__PURE__ */ new WeakSet();
@@ -6634,15 +4860,12 @@ let ProjectMode = (() => {
 			this.workers = new WorkerOperations(this.access);
 			this.moa = new MoAAgents(this.access, this.workers);
 			this.moaTools = [
-				createWorkDispatcher(this.moa, this.config.completionVerification),
+				createWorkDispatcher(this.moa),
 				createContextBrancher(this.moa),
 				createTeamObserver(this.moa),
 				createWorkStopper(this.moa)
 			];
-			this.contextTool = createSharedContextAccess(this.moa);
-			this.notesTool = createCoordinatorNotesAccess(this.moa);
 			this.userMessageTool = createUserMessenger(this.access);
-			this.workspaceTool = createWorkspaceTool(this.moa);
 			this.turns = new TurnCoordination(this.access);
 			this.messages = createNativeMessageBroker(this.access, (agent, messages, description, signal) => judgeInterrupt(this.ctx, agent, messages, {
 				kind: "request",
@@ -6655,15 +4878,13 @@ let ProjectMode = (() => {
 				recover: (id) => this.recover(id)
 			});
 			await registerProjection(this.ctx);
-			const hiddenToolSections = new Set(this.config.coordinatorHiddenTools.map((name) => `tool:${name}`));
-			const heavyToolSections = new Set(this.config.coordinatorHeavyTools.map((name) => `tool:${name}`));
 			this.ctx.on("system-prompt/assemble", async (_assembly, { agent }, next) => {
 				const prompt = await next();
-				if (!agent || !this.participant(agent)) return prompt;
-				const hideHeavy = this.config.thinCoordinator && this.record(agent.id)?.project.mode === "enabled";
+				const scope = agent && this.mounted.get(agent);
+				if (!scope) return prompt;
 				return {
 					...prompt,
-					sections: prompt.sections.filter((s) => !hiddenToolSections.has(s.name) && !(hideHeavy && heavyToolSections.has(s.name)))
+					sections: prompt.sections.filter(({ name }) => !name.startsWith("tool:") || scope.allowsGuidance(name.slice(5)))
 				};
 			});
 			this.ctx.systemPrompt.context({
@@ -6735,7 +4956,6 @@ let ProjectMode = (() => {
 				this.memoryBindings.get(agent)?.dispose();
 				this.memoryBindings.delete(agent);
 			});
-			if (this.config.completionVerification !== false) this.completionAttach = bindDeliveryReview(this.access);
 			this.ctx.effect(() => async () => {
 				this.available = false;
 				this.closing.abort();
@@ -6860,7 +5080,6 @@ let ProjectMode = (() => {
 		async prepareAgent(agent) {
 			this.attach(agent);
 			await this.applyNativeWorkerModelRouting(agent);
-			this.completionAttach?.(agent);
 			if (!this.participant(agent)) {
 				await this.releaseBackground(agent);
 				return;
@@ -6889,13 +5108,8 @@ let ProjectMode = (() => {
 			const controls = enabled || descriptor?.nested === true;
 			if (this.reconcilingTools || this.closing.signal.aborted) return;
 			const owner = this.owner(agent.id);
-			if (participant && !enabled && owner?.project.mode === "enabled") this.memoryBindings.set(agent, bindWorkerMemoryPolicy(this.ctx, agent, owner.project.paths, this.memoryBindings.get(agent)));
-			const deny = participant ? [.../* @__PURE__ */ new Set([
-				...this.config.coordinatorHiddenTools,
-				...enabled && this.config.thinCoordinator ? this.config.coordinatorHeavyTools : [],
-				"send_message",
-				"control_workers"
-			])].sort() : [];
+			if (participant && !enabled && owner?.project.mode === "enabled" && "notes" in owner.project.paths) this.memoryBindings.set(agent, bindWorkerMemoryPolicy(this.ctx, agent, owner.project.paths, this.memoryBindings.get(agent)));
+			const deny = participant ? [.../* @__PURE__ */ new Set([...this.config.coordinatorHiddenTools, ...enabled && this.config.thinCoordinator ? this.config.coordinatorHeavyTools : []])].sort() : [];
 			const key = JSON.stringify([
 				enabled,
 				participant,
@@ -6916,16 +5130,13 @@ let ProjectMode = (() => {
 					const tools = [];
 					try {
 						if (controls) for (const tool of this.moaTools) tools.push(agent.ctx.tools.register(tool));
-						if (enabled) {
-							tools.push(agent.ctx.tools.register(this.userMessageTool));
-							tools.push(agent.ctx.tools.register(this.notesTool));
-							tools.push(agent.ctx.tools.register(this.workspaceTool));
-						}
+						if (enabled) tools.push(agent.ctx.tools.register(this.userMessageTool));
 						tools.push(agent.ctx.tools.register(this.messageTool));
-						tools.push(agent.ctx.tools.register(this.contextTool));
-						if (descriptor) tools.push(applyRoleRestrictions(this.ctx, agent, descriptor.role));
+						const role = descriptor && applyRoleRestrictions(this.ctx, agent, descriptor.role);
+						if (role) tools.push(role.dispose);
 						this.mounted.set(agent, {
 							key,
+							allowsGuidance: (name) => !deny.includes(name) && (!role || role.allow.includes(name)),
 							dispose: () => {
 								for (const off of tools.reverse()) off();
 								restrictions();
@@ -6946,19 +5157,8 @@ let ProjectMode = (() => {
 			}
 		}
 		roleText(agent) {
-			const own = this.record(agent.id);
-			if (own?.project.mode === "enabled") {
-				const completion = this.config.completionVerification === true ? "MoA+ prepares the project's host-managed rubrics.md from human requirements and explicitly referenced specification snapshots. Before normal completion of your human-assigned task, MoA+ automatically runs an independent tool-backed Outcome Verifier that inspects the actual candidate answer and artifacts and runs required checks. Review gaps return to you for continued work before final delivery." : this.config.completionVerification === "risk-triggered" ? `Independent verification is risk-triggered. Commands, file changes and Executor assignments include independent review of the answer and artifacts against the original requirements. Multiple assignments, failed workers and explicit ${moaToolNames.review} requests also trigger review. Chat and single read-only lookups need no extra review.` : this.config.completionVerification === "on-demand" ? `Independent acceptance is available on demand through ${moaToolNames.review}. Request it when a separate check adds value for this task. Until then, no Builder or Verifier is created. The original human requirements and source snapshots remain authoritative. Once requested, meet the criteria and include the short natural completion promise; concrete review gaps return for rework. Completion clears the binding for the next task.` : "Automatic outcome verification is not enabled in this runtime.";
-				return `${this.coordinatorContextPolicy.has(agent) ? `${coordinatorPrompt}\n` : ""}Paths: ${JSON.stringify({
-					...own.project.paths,
-					contextIndex: contextIndexPath(own.project.paths)
-				})}\n${completion}`;
-			}
-			const parent = this.owner(agent.id);
-			return parent ? parent.operations[`moa:agent:${agent.id}`] ? workerPrompt : `${workerPrompt}\nPaths: ${JSON.stringify({
-				...parent.project.paths,
-				contextIndex: contextIndexPath(parent.project.paths)
-			})}` : "";
+			if (this.record(agent.id)?.project.mode === "enabled") return this.coordinatorContextPolicy.has(agent) ? coordinatorPrompt : "";
+			return this.owner(agent.id) ? workerPrompt : "";
 		}
 		notify() {
 			for (const fn of [...this.listeners]) fn();
@@ -7049,10 +5249,10 @@ let ProjectMode = (() => {
 					workers = null;
 				}
 				signal.throwIfAborted();
-				this.workerInputSnapshots.set(agent.id, `Worker state sampled for this user input (null means unavailable).\n${JSON.stringify({
+				this.workerInputSnapshots.set(agent.id, workers?.length === 0 ? "" : `Worker state sampled for this user input (null means unavailable).\n${JSON.stringify({
 					sampledAt: Date.now(),
 					inputMessageIds,
-					workers
+					workers: workers?.map(workerInputContext) ?? null
 				})}`);
 			} finally {
 				this.listeners.delete(wake);
@@ -7170,7 +5370,6 @@ let ProjectMode = (() => {
 				boundary: agent ? this.ctx.sessionProjections.stateOf(agent.session, "turnBoundary") : void 0,
 				waiting: this.turns.waiting.has(sessionId),
 				pendingSteerCount: agent?.inbox.nextStep.length ?? 0,
-				verification: this.verifications.get(sessionId),
 				streamEpoch: this.epoch
 			});
 		}

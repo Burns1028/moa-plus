@@ -7,7 +7,7 @@ import type { HostAccess } from "../../packages/project-mode/src/host/host-acces
 import type { MoAAgents } from "../../packages/project-mode/src/host/moa/agents.ts";
 import { fixture, response } from "./fixture.ts";
 
-async function heldWorker() {
+async function heldWorker(reportTo: "keeper" | "root" = "keeper") {
   const f = await fixture();
   const keeperRelease = Promise.withResolvers<void>();
   const workerRelease = Promise.withResolvers<void>();
@@ -50,14 +50,15 @@ async function heldWorker() {
         { type: "finish", reason: { kind: "tool-calls" } },
       ];
     };
-    // Keep reports off the waiting parent's inbox, so a native completed
-    // child can exercise "done" independently of next-step interruption.
+    // By default keep reports off the waiting parent's inbox, so a native
+    // completion can exercise "done" independently of next-step interruption.
     const [keeper] = await controls.dispatch(root, [{
       name: "keeper", task: "Receive the worker's result.", role: "General-purpose", workspace: "shared",
     }], "keeper", new AbortController().signal);
     await keeperStarted.promise;
     const [worker] = await controls.dispatch(root, [{
-      name: "worker", task: "Produce a report after the held work.", role: "General-purpose", workspace: "shared", reportTo: keeper.workerId,
+      name: "worker", task: "Produce a report after the held work.", role: "General-purpose", workspace: "shared",
+      reportTo: reportTo === "keeper" ? keeper.workerId : root.id,
     }], "worker", new AbortController().signal);
     await workStarted.promise;
     return {
@@ -75,6 +76,40 @@ async function heldWorker() {
     throw error;
   }
 }
+
+it.each(["root", "keeper"] as const)(
+  "only waits for the selected idle worker's unrecorded report when addressed to the observer (recipient %s)",
+  async recipient => {
+    const h = await heldWorker(recipient);
+    const gate = Promise.withResolvers<void>();
+    const unrelated = Promise.withResolvers<void>();
+    const signal = new AbortController().signal;
+    const ids = [h.workerId];
+    try {
+      // Hold the real turn/end ingestion behind an earlier project job.
+      h.host.enqueue(h.root.id, () => gate.promise);
+      h.release();
+      await vi.waitFor(async () => {
+        const snapshot = await h.controls.observe(h.root, { ids }, signal);
+        expect(snapshot.children[0].status).toBe("idle");
+      });
+      const reports = () => h.host.record(h.root.id)!.completions.filter(c => c.workerId === h.workerId);
+      expect(reports()).toHaveLength(0);
+      const result = await h.controls.observe(h.root, { ids, wait: "selected", timeoutMs: 0 }, signal);
+      expect(result.reason).toBe(recipient === "root" ? "timeout" : "done");
+      gate.resolve();
+      await h.host.settledJobs(h.root.id);
+      expect(reports()).toHaveLength(1);
+      h.host.enqueue(h.root.id, () => unrelated.promise);
+      const after = await h.controls.observe(h.root, { ids, wait: "selected", timeoutMs: 0 }, signal);
+      expect(after.reason).toBe("done");
+    } finally {
+      gate.resolve();
+      unrelated.resolve();
+      await h.dispose();
+    }
+  },
+);
 
 it.each(["done", "timeout", "interrupted"] as const)(
   "returns the current native history window when moa_observe wait ends with %s",

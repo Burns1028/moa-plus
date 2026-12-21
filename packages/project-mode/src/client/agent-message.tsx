@@ -5,6 +5,7 @@ import {
   extractMarkdownPlainText,
 } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { ContentBlock } from "@deepseek-ai/dsh-llm/types";
+import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type { SharedProps } from "./components.tsx";
 import type { IncomingAgentMessage } from "./tail.ts";
 import { useSelected, useStylesheet } from "./hooks.ts";
@@ -24,16 +25,21 @@ function messageBody(message: IncomingAgentMessage): readonly ContentBlock[] {
         ...message.content.slice(1),
       ];
   }
-  if (
-    source.kind === "project-mode-result" &&
-    typeof source.completionId === "string" &&
-    first.text.startsWith("Worker ") &&
-    first.text.includes(
-      ` (${source.workerId}), turn ${source.workerTurn}, outcome `,
-    ) &&
-    first.text.includes(`Completion ${source.completionId}. `)
-  )
-    return message.content.slice(1);
+  if (source.kind === "project-mode-result" && typeof source.completionId === "string") {
+    // Only a standalone header matching this delivery is presentation metadata.
+    const header = /^Worker (.+) \(([^)\n]+)\), turn (\d+), outcome (?:completed|aborted|error|max-tokens|refusal)\.(.*)$/s.exec(first.text);
+    if (!header || header[2] !== source.workerId || Number(header[3]) !== source.workerTurn ||
+        (source.senderName !== undefined && header[1] !== source.senderName)) return message.content;
+    const suffix = header[4];
+    const empty = "No final assistant message in this turn.";
+    if (suffix === "\n" || suffix === ` ${empty}\n`) return message.content.slice(1);
+    const legacy = ` Completion ${source.completionId}. `;
+    if (suffix.startsWith(legacy)) {
+      const receipt = suffix.slice(legacy.length);
+      if (receipt === empty || /^Final assistant \S+ at seq \d+:$/.test(receipt))
+        return message.content.slice(1);
+    }
+  }
   return message.content;
 }
 
@@ -90,17 +96,17 @@ export function AgentMessage({
     source.senderId,
     source.workerId,
     source.coordinatorSessionId,
-  ].find((value): value is string => typeof value === "string" && value !== "");
+  ].find((value): value is SessionId => typeof value === "string" && value !== "");
   const name = useSelected(client.store.subscribe, () => {
+    if (id && (id === source.rootId || client.store.project(id)))
+      return t("fromCoordinator");
     if (typeof source.senderName === "string" && source.senderName)
       return source.senderName;
     for (const project of client.store.projects()) {
       const worker = project.workers.find((worker) => worker.workerId === id);
       if (worker) return worker.name;
-      if (project.project.coordinatorSessionId === id)
-        return t("fromCoordinator");
     }
-    return id === source.rootId || source.kind === "project-mode-assignment"
+    return source.kind === "project-mode-assignment"
       ? t("fromCoordinator")
       : t("fromAgent");
   });

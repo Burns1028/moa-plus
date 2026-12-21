@@ -1,5 +1,6 @@
 import { expect, it, onTestFinished, vi } from "vitest";
-import { writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
 import { AttachmentId } from "@deepseek-ai/dsh-attachment";
 import { createUserMessage, type StreamChunk } from "@deepseek-ai/dsh-llm";
 import { SessionId } from "@deepseek-ai/dsh-session";
@@ -7,7 +8,6 @@ import { defineTool } from "@deepseek-ai/dsh-tools";
 import { fixture, response } from "./fixture.ts";
 
 const user = (text: string) => createUserMessage({ source: { kind: "user" }, content: [{ type: "text", text }] });
-const owner = { owner: "分析员" };
 
 function call(args: object, name = "moa_dispatch"): StreamChunk[] {
   const block = { type: "tool-call" as const, id: name, name, arguments: JSON.stringify(args) };
@@ -23,79 +23,206 @@ async function start() {
   const f = await fixture();
   onTestFinished(() => f.dispose());
   const { agent } = await f.ctx.agents.create({
-    sessionId: SessionId("dispatch-owner"), meta: { cwd: f.root },
+    sessionId: SessionId("dispatch"), meta: { cwd: f.root },
     agentOptions: { provider: "test", model: "test" },
   });
   const mode = await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
-  return { ...f, agent, notes: mode.paths!.notes };
+  return { ...f, agent, notes: join(f.root, ".moa", "sessions", mode.projectId!, "notes.md") };
 }
 
-it("forwards only this turn's human text to one Executor and returns one native result", async () => {
+it.each([
+  ["all", "stop"],
+  ["selected", "stop"],
+  ["all", "max-tokens"],
+] as const)("wait=%s without IDs groups successful reports and wakes on incomplete results (%s)", async (wait, reason) => {
+  const { ctx, agent, adapter } = await start();
+  const first = Promise.withResolvers<void>();
+  const last = Promise.withResolvers<void>();
+  let steps = 0;
+  adapter.handler = async request => {
+    if (request.sessionId !== agent.id) {
+      const trace = JSON.stringify(request.messages).includes("Trace the payment");
+      await (trace ? first : last).promise;
+      if (!trace) return response("No duplicate charge");
+      const chunks = response("Payment settled");
+      chunks[chunks.length - 1] = { type: "finish", reason: { kind: reason } };
+      return chunks;
+    }
+    if (++steps === 1) return call({ tasks: [
+      { name: "trace", role: "Reader", task: "Trace the payment" },
+      { name: "check", role: "Reader", task: "Check for duplicates" },
+    ] });
+    if (steps === 2) return call({ wait, timeout_ms: 5000 }, "moa_observe");
+    return response("One payment.");
+  };
+  agent.followup(user("Check the payment."));
+  try {
+    await vi.waitFor(() => expect((ctx.projectMode as any).moa.lifecycle(agent)).toBe("Waiting"));
+    first.resolve();
+    await vi.waitFor(() => {
+      if (reason === "max-tokens") expect(steps).toBeGreaterThan(2);
+      else expect(agent.inbox.nextStep.some(m => m.source.kind === "project-mode-result")).toBe(true);
+    });
+  } finally {
+    first.resolve();
+    last.resolve();
+    await agent.whenIdle();
+  }
+  const parent = adapter.requests.filter(r => r.sessionId === agent.id);
+  const answer = JSON.stringify(parent[2]!.messages);
+  expect(answer).toContain("Payment settled");
+  if (reason === "stop") {
+    expect(answer).toContain("No duplicate charge");
+    const observed = parent[2]!.messages.find(m => m.role === "tool" && m.toolCallId === "moa_observe");
+    expect(observed).toBeDefined();
+    expect(JSON.stringify(observed)).not.toMatch(/Zombie|Payment settled|No duplicate charge|progressText/);
+    expect(answer.match(/Payment settled/g)).toHaveLength(1);
+    expect(answer.match(/No duplicate charge/g)).toHaveLength(1);
+    expect(parent).toHaveLength(3);
+  } else {
+    expect(answer).not.toContain("No duplicate charge");
+    expect(JSON.stringify(parent.at(-1)!.messages)).toContain("No duplicate charge");
+  }
+});
+
+it("offers parallel assignments for one answer and consumes both specialists' reports", async () => {
+  const { ctx, agent, adapter } = await start();
+  for (const name of ["pwsh", "working_directory", "apply_patch", "glob", "read", "web_search", "job_output", "get_goal"]) ctx.tools.register(defineTool({
+    name, description: "Test tool", parameters: {},
+    output: { schema: { type: "string" }, render: (_, text: string) => [{ type: "text", text }] },
+    execute: async () => "ok",
+  }));
+  for (const name of ["pwsh", "working_directory", "apply_patch", "glob", "read", "web_search", "jobs", "goal"])
+    ctx.systemPrompt.section({ name: `tool:${name}`, order: 1200, text: `GUIDE(${name})` });
+  const tasks = [
+    {
+      name: "trace", role: "Researcher", task: "Trace the payment status in the ledger.",
+      model: "", reportTo: "",
+    },
+    { name: "check", role: "Reader", task: "Check the duplicate charge claim against the ledger." },
+  ];
+  let dispatched = false;
+  adapter.handler = request => {
+    if (request.sessionId !== agent.id) {
+      const input = JSON.stringify(request.messages);
+      return response(input.includes(tasks[0]!.task) ? "settled once" : "same transaction ID");
+    }
+    if (dispatched) return response("One payment was settled.");
+    dispatched = true;
+    return call({ tasks });
+  };
+  agent.followup(user("Explain the disputed payment in one answer."));
+  await agent.whenIdle();
+  const events = agent.session.snapshotEvents();
+  expect(events.filter(e => e.type === "tool/result" && e.data.message.isError)).toEqual([]);
+  expect(events.filter(e => e.type === "turn/start")).toHaveLength(1);
+  expect(events.filter(e => e.type === "user/message" && e.data.source.kind === "project-mode-result")).toHaveLength(2);
+
+  const parent = adapter.requests.filter(r => r.sessionId === agent.id);
+  const dispatch = parent[0]!.tools!.find(t => t.name === "moa_dispatch")!;
+  expect(dispatch.parameters).toMatchObject({ required: ["tasks"] });
+  expect(dispatch.parameters).not.toHaveProperty("properties.owner");
+  expect(dispatch.description).toContain("Independent assignments run in parallel");
+  for (const request of parent) {
+    for (const tool of ["pwsh", "working_directory", "apply_patch"])
+      expect(request.tools?.map(t => t.name)).not.toContain(tool);
+    expect(JSON.stringify(request.messages)).not.toMatch(/GUIDE\((pwsh|working_directory|apply_patch|glob|read|web_search)\)/);
+    expect(JSON.stringify(request.messages)).toContain("GUIDE(jobs)");
+    expect(request.tools).toEqual(parent[0]!.tools);
+  }
+  const roster = await ctx.projectMode.controlForAgent(agent, { action: "list" }, "list", new AbortController().signal);
+  expect(roster).toHaveLength(2);
+  for (const { name, role, task } of tasks) {
+    const worker = adapter.requests.find(r => r.sessionId !== agent.id && JSON.stringify(r.messages).includes(task));
+    expect(worker).toBeDefined();
+    expect(worker!.tools!.some(t => t.name === "pwsh")).toBe(false);
+    const input = JSON.stringify(worker!.messages);
+    expect(input).not.toMatch(/GUIDE\((pwsh|working_directory|apply_patch|jobs|goal)\)/);
+    expect(input).toContain("GUIDE(read)");
+    expect(input).toContain("GUIDE(glob)");
+    expect(input.includes("GUIDE(web_search)")).toBe(role === "Researcher");
+    expect(worker!.tools!.some(t => t.name === "web_search")).toBe(role === "Researcher");
+    const identity = worker!.messages.flatMap(m => m.content).find(b => b.type === "text" && b.text.startsWith("Agent ID:"));
+    expect(identity?.type === "text" && identity.text.split("\n\n")[0]).toContain(`Role: ${role}\n`);
+    expect(roster).toContainEqual(expect.objectContaining({ name, role, workerId: worker!.sessionId }));
+  }
+  const received = JSON.stringify(parent.slice(1).map(r => r.messages));
+  expect(received).toContain("settled once");
+  expect(received).toContain("same transaction ID");
+});
+
+it("sends only the assigned text to a single specialist and returns one native result", async () => {
   const { ctx, agent, adapter, notes } = await start();
   agent.followup(user("旧指令：导出历史记录"));
   await agent.whenIdle();
+  await mkdir(dirname(notes), { recursive: true });
   await writeFile(notes, "私有笔记标记");
-  const task = "核对 inputs/报表.csv 的金额。\n保留原始数据，写入 outputs/结果.json。";
+  const task = { name: "分析员", role: "Reader", task: "核对 inputs/报表.csv 的金额。\n只读检查。" };
   let invoked = false;
   adapter.handler = request => {
     if (request.sessionId !== agent.id) return response("报表核对完成");
     if (invoked) return response("已收到");
     invoked = true;
-    return call(owner);
+    return call({ tasks: [task] });
   };
-  agent.followup(user(task));
+  agent.followup(createUserMessage({
+    source: { kind: "user" }, content: [
+      { type: "text", text: "只读核对报表，另附的内部说明仅供主助手参考。" },
+      { type: "file", attachment: { attachmentId: AttachmentId("f".repeat(64)), name: "内部说明.txt", bytes: 17 } },
+    ],
+  }));
   const results = () => agent.session.snapshotEvents().filter(e =>
     e.type === "user/message" && e.data.source.kind === "project-mode-result");
-  await vi.waitFor(() => expect(results()).toHaveLength(1));
   await agent.whenIdle();
-  expect(results()).toMatchObject([{ data: { source: { senderName: owner.owner } } }]);
+  expect(results()).toHaveLength(1);
+  expect(results()).toMatchObject([{ data: { source: { senderName: task.name } } }]);
   expect(JSON.stringify(results())).toContain("报表核对完成");
   expect(await ctx.subagents.listChildren(agent.id)).toHaveLength(1);
   const workers = adapter.requests.filter(r => r.sessionId !== agent.id);
   expect(workers).toHaveLength(1);
   const worker = workers[0]!;
   const roster = await ctx.projectMode.controlForAgent(agent, { action: "list" }, "list", new AbortController().signal);
-  expect(roster).toMatchObject([{ workerId: worker.sessionId, name: owner.owner, role: "Executor" }]);
+  expect(roster).toMatchObject([{ workerId: worker.sessionId, name: task.name, role: task.role }]);
   const assignment = worker.messages.flatMap(m => m.content).find(b => b.type === "text" && b.text.startsWith("Agent ID:"));
-  expect(assignment?.type === "text" && assignment.text.slice(assignment.text.indexOf("\n\n") + 2)).toBe(task);
-  expect(JSON.stringify(adapter.requests.filter(r => r.sessionId === agent.id))).toContain("私有笔记标记");
-  expect(JSON.stringify(worker.messages)).not.toMatch(/旧指令|私有笔记标记/);
+  expect(assignment?.type === "text" && assignment.text).toContain("Role: Reader\n");
+  expect(assignment?.type === "text" && assignment.text).not.toContain("Reporting instructions:");
+  expect(assignment?.type === "text" && assignment.text.slice(assignment.text.indexOf("\n\n") + 2)).toBe(task.task);
+  expect(JSON.stringify(adapter.requests.filter(r => r.sessionId === agent.id))).not.toContain("私有笔记标记");
+  expect(JSON.stringify(worker.messages)).not.toMatch(/旧指令|私有笔记标记|内部说明/);
+  agent.followup(user("继续使用这个助手。"));
+  await agent.whenIdle();
+  const context = adapter.requests.at(-1)!.messages.findLast(m => m.source.kind === "runtime-context");
+  expect(JSON.stringify(context)).toContain("Worker state sampled for this user input");
+  expect(JSON.stringify(context)).toContain(worker.sessionId);
+  expect(JSON.stringify(context)).not.toContain("报表核对完成");
 });
 
-it.each(["both", "neither", "correction", "attachment"])("rejects %s before native admission", async scenario => {
+it.each([
+  ["missing tasks", {}],
+  ["legacy owner without tasks", { owner: "分析员" }],
+  ["empty batch", { tasks: [] }],
+  ["empty assignment", { tasks: [{ name: "reader", role: "Reader", task: "" }] }],
+  ["missing role", { tasks: [{ name: "reader", task: "Read the report." }] }],
+  ["unrecognized assignment fields instead of silently dropping limits", {
+    tasks: [{ name: "author", role: "Executor", task: "Check the patch", constraints: "Read only" }],
+  }],
+] as const)("rejects %s before native admission", async (_, args) => {
   const { ctx, agent, adapter } = await start();
-  const args = scenario === "both" ? { ...owner, tasks: [{ name: "writer", task: "write", role: "Executor" }] }
-    : scenario === "neither" ? {} : owner;
-  let step = 0;
   adapter.handler = request => {
     if (request.sessionId !== agent.id) return response("unexpected worker");
-    if (scenario === "correction" && step++ === 0) {
-      agent.steer(user("更正：只读"));
-      return call({}, "working_directory");
-    }
     if (request.messages.some(m => m.role === "tool" && m.toolCallId === "moa_dispatch")) return response("retry later");
     return call(args);
   };
-  agent.followup(scenario === "attachment" ? createUserMessage({
-    source: { kind: "user" }, content: [
-      { type: "text", text: "按附件处理" },
-      { type: "file", attachment: { attachmentId: AttachmentId("f".repeat(64)), name: "表.csv", bytes: 17 } },
-    ],
-  }) : user("处理报表"));
+  agent.followup(user("处理报表"));
   await agent.whenIdle();
-  if (scenario === "correction") {
-    const inputs = agent.session.snapshotEvents().filter(e => e.type === "user/message" && e.data.source.kind === "user");
-    expect(inputs).toHaveLength(2);
-  }
   const result = adapter.requests.at(-1)?.messages.findLast(m => m.role === "tool");
-  expect(result).toMatchObject({ isError: true });
-  expect(JSON.stringify(result?.content)).toContain(scenario === "both" || scenario === "neither"
-    ? "moa/choose-owner-or-tasks" : "moa/explicit-task-required");
+  expect(result).toMatchObject({ toolCallId: "moa_dispatch", isError: true });
   expect(await ctx.subagents.listChildren(agent.id)).toEqual([]);
 });
 
-it.each(["ask_user_question", "ask_user"])("requires explicit tasks after a %s answer changes the assignment", async name => {
+it("passes the corrected assignment after clarification without forwarding the superseded request", async () => {
   const { ctx, agent, adapter } = await start();
+  const name = "ask_user_question";
   const clarification = "改为只读检查，保留原文件。";
   ctx.tools.register(defineTool({
     name,
@@ -109,18 +236,20 @@ it.each(["ask_user_question", "ask_user"])("requires explicit tasks after a %s a
   }));
   let step = 0;
   adapter.handler = request => {
-    if (request.sessionId !== agent.id) return response("unexpected worker");
+    if (request.sessionId !== agent.id) return response("只读检查完成");
     if (++step === 1) return call({ question: "允许覆盖原文件吗？" }, name);
-    if (step === 2) return call(owner);
-    return response("改用显式任务");
+    if (step === 2) return call({ tasks: [{ name: "reader", role: "Reader", task: clarification }] });
+    return response("已收到");
   };
   agent.followup(user("更新报表并写入原文件。"));
   await agent.whenIdle();
   const results = adapter.requests.at(-1)?.messages.filter(m => m.role === "tool");
   expect(results).toMatchObject([
     { toolCallId: name, content: [{ type: "text", text: clarification }] },
-    { toolCallId: "moa_dispatch", isError: true },
+    { toolCallId: "moa_dispatch", isError: false },
   ]);
-  expect(JSON.stringify(results?.[1]?.content)).toContain("moa/explicit-task-required");
-  expect(await ctx.subagents.listChildren(agent.id)).toEqual([]);
+  expect(await ctx.subagents.listChildren(agent.id)).toHaveLength(1);
+  const worker = adapter.requests.find(r => r.sessionId !== agent.id)!;
+  expect(JSON.stringify(worker.messages)).toContain(clarification);
+  expect(JSON.stringify(worker.messages)).not.toContain("更新报表并写入原文件");
 });

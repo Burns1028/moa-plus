@@ -2,7 +2,6 @@ import type { Agent, PreStepDecision } from "@deepseek-ai/dsh-agent";
 import { SessionId } from "@deepseek-ai/dsh-session";
 import { freezeMessage } from "@deepseek-ai/dsh-llm";
 import { projected, waitForTurn } from "./native.ts";
-import { bindProjectMemory } from "./project-memory.ts";
 import type { HostAccess } from "./host-access.ts";
 import type { CompletionOutbox } from "./completion-outbox.ts";
 import type { WorkerOperations } from "./worker-operations.ts";
@@ -30,7 +29,6 @@ export function bindAgentEvents(
   options: AgentEventOptions,
 ): void {
   const { outbox, progress } = options;
-  bindProjectMemory(host);
   host.ctx.on("tools/change", options.reconcileTools);
   host.ctx.on("agent/created", async ({ agent }) => {
     options.attach(agent);

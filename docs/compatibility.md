@@ -1,23 +1,30 @@
 # Compatibility
 
-MoA+ **v0.3.4** supplies audited profiles for **DSH 0.2.1-rc.3** and
+MoA+ **v0.4.0** supplies audited profiles for **DSH 0.2.1-rc.3** and
 **DSH 0.2.2-rc.1 / DSH Next 2.0.22-next**, with **Node 24.9+**.
 Every installation needs the matching explicit native extensions from the same
 release. These are local compatibility extensions, not claims of upstream
 acceptance or support for every DSH version.
 
 The rc.3 profile covers **22 packages / 50 file paths**, including Worker
-ordinary-file uploads and attachment-aware query views. The separate rc.2
-profile preserves the newer native pipeline and UI; its exact runtime files,
-hashes, and upgrade variants are listed in `compat/rc2/manifest.json`.
+ordinary-file uploads and attachment-aware query views. The rc.2 profile for
+Desktop Next covers **33 packages / 38 file paths**. Counts use distinct
+package/path pairs across variants. See [the rc.2 manifest](../compat/rc2/manifest.json)
+for the exact runtime files, hashes and upgrade variants.
 Read [native compatibility profiles](native-compatibility.md) and the rc.2
 [execution](native-rc2-execution-contract.md),
 [client](native-rc2-client-contract.md), and
 [record ownership](native-rc2-memory-contract.md) contracts for that baseline.
 
+When [upgrading from v0.3.x](quickstart.md#upgrade-from-v03x), prepare the
+native profile as well as the plugin. In v0.4.0 the native background notice
+points to automatic result delivery. Matching previously patched builds have
+an explicit upgrade path for `dsh-agent-loop` on rc.3 or `dsh-tools` on rc.2.
+The helper verifies the whole profile before applying any change.
+
 The historical **v0.2.0** tag uses its earlier **19-package / 43-path** rc.3
 manifest and does not include Worker ordinary-file uploads or attachment-aware
-query views. Do not combine v0.3.4 with that older prepared runtime.
+query views. Do not combine v0.4.0 with that older prepared runtime.
 
 The historical **v0.1.23** tag used three earlier extensions: Agent-local tool suppression, per-session steer submission, and native sidebar branches. It does not include the current Agent/background/residency runtime. Keep a plugin checkout, runtime template/lockfile, and compatibility manifest from the same revision.
 
@@ -54,7 +61,7 @@ All names in this table have the `@deepseek-ai/` prefix. Some changes are declar
 
 Read the [background/cancellation contract](native-moa-contract.md), [promptless residency contract](native-moa-residency-contract.md), [Worker attachment contract](native-worker-attachments-contract.md), [protocol presentation contract](native-moa-protocol-presentation-contract.md), and [record ownership contract](native-memory-ownership-contract.md) before altering these seams. Existing batch-local ordering remains native-owned. There is no universal cross-turn tool lease, alternate scheduler, or bypass for model control calls.
 
-Workers need the matching native sandboxed filesystem and Bash providers to protect the Coordinator's notes/archive. Restricted Bash uses macOS Seatbelt or Linux bubblewrap; Linux installations must have a working `bwrap` backend. Landlock-only, Windows ACL and custom-runner restriction dialects currently refuse restricted Bash rather than discard the record policy. Hardlinked or symlinked record entries also refuse that call; on bwrap, the Coordinator must recreate a missing record before restricted Bash runs. Other files and Coordinator/ordinary sessions keep their native permissions. These requirements apply to Worker record ownership even in full-access mode.
+New projects deliver full reports directly. Saving a separate report file requires an explicit [archive threshold](tool-api.md#configuration). For legacy projects with protected notes and archives, rc.3 restricted Bash requires macOS Seatbelt or Linux bubblewrap. Landlock-only, Windows ACL and custom runners cannot enforce these restrictions on rc.3. Hardlinked or symlinked entries also block a restricted call. On Linux, restore any missing protected file before running restricted Bash. See the Windows exceptions below.
 
 ## Desktop Next and Windows scope
 
@@ -64,15 +71,20 @@ seams. A job-backed foreground PowerShell failure retains its original native
 error identity instead of becoming an unclassified error reconstructed from job
 text. Package versions alone do not establish that these capabilities exist.
 
-The updated rc.2 profile supports protected Worker commands through native
+For existing protected records, the rc.2 profile supports Worker commands through native
 nonpersistent PowerShell and Bash where available. The existing Windows ACL
 owner protects regular, single-link records and their verified owned ancestors;
 the native filesystem preserves protection through Coordinator atomic updates.
 Every protected execution requires the actual Windows Job range, including
 background exit and cleanup. Initial missing records, reparse/multiply-linked
-records, unsupported ownership or MIC boundaries, additional writable roots and
-full-access policies refuse the restricted call. The backend retains its
-`partial` enforcement classification.
+records and unsupported ownership or MIC boundaries block a restricted call.
+The backend retains its `partial` enforcement classification.
+
+On Windows, a shell-backed Worker running with full access or extra writable
+roots does not receive the plugin's protection for legacy records. A direct shell
+command can modify those files if DSH permits it. Use a single writable root
+with the rc.2 `workspace-write` policy for this protection. Host-imposed
+restrictions remain in force.
 
 Persistent PowerShell/PTY, PTC's persistent Node process and the experimental
 worktree/forge command owners do not implement the new protection lifetime and
@@ -80,14 +92,7 @@ still refuse protected Windows use. Ordinary Coordinator execution retains its
 native behavior. This is a profile-specific native extension; the rc.3 profile
 does not implement it and retains the platform requirements above.
 
-When shell execution is optional, an independent Verifier can remove a tool that
-reports the native unsupported-protection error for the current review and
-continue through available filesystem tools or `moa_read_delivery`. Passing still
-requires the rubric, actual inspection, and a valid independent verdict. Genuine
-deliverable gaps remain ordinary review findings. A required command, failed
-helper, or explicitly reported runtime block does not become a pass: it reports
-the failure and joins native cleanup. Stop and incoming human direction keep
-priority. This is not a claim that every Windows build or test workflow works.
+If a Worker cannot run a required command under the current policy, report the failed command and the missing check. An independent file review can help diagnose a failure. Only an actual test run can establish its exit status.
 
 ### Running Node tests in a Windows Worker
 

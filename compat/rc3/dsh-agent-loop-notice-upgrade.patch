@@ -1,0 +1,11 @@
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -607,7 +607,7 @@
+   try {
+    const handle = JSON.stringify([this.identity.owner, this.identity.callSeq]);
+    appendToolResult(session, turn, step, block, {
+-    content: [{ type: "text", text: `Tool running in background. tool_call_id: ${handle}; native job: ${this.receipt.jobId}. Use query_background_tool or cancel_background_tool. The complete result will be delivered automatically.` }],
++    content: [{ type: "text", text: `Tool running in background. tool_call_id: ${handle}; native job: ${this.receipt.jobId}. The complete result will be delivered automatically.` }],
+     isError: false, meta: { moaBackground: this.receipt, tool_call_id: handle }
+    }, callSeq);
+    await this.ctx.sessions.flush(session);

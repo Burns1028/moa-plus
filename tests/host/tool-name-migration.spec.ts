@@ -7,8 +7,7 @@ import { createNativeMessageBroker } from "../../packages/project-mode/src/host/
 
 const legacyNames = ["Task", "Fork", "SendMessage", "QueryAgent", "KillAgent", "ProjectContext",
   "set_completion_criteria", "query_background_tool", "cancel_background_tool"];
-const currentNames = [moaToolNames.dispatch, moaToolNames.branch, moaToolNames.message,
-  moaToolNames.observe, moaToolNames.stop, moaToolNames.context, moaToolNames.jobStatus, moaToolNames.jobStop];
+const currentNames = Object.values(moaToolNames);
 
 it.each(["completed", "interrupted"] as const)(
   "resumes %s legacy calls through native history repair without redispatch or schema aliases",

@@ -2,6 +2,16 @@ import { mkdir, mkdtemp, readdir, rename, rmdir, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
+// A parent-directory search from the project must not pick up the runner's
+// own sessions, dependencies or copies of the plugin under test.
+export function casePaths(stage, archive) {
+  return {
+    project: join(stage, 'project'),
+    home: join(archive, 'home'),
+    agentsHome: join(archive, 'agents-home'),
+  };
+}
+
 // Native workspace-write can allow reads outside the workspace. Keep other
 // arms' scores and working directories out of the project's parent directories.
 export async function stageCase(archive) {

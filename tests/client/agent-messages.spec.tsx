@@ -12,7 +12,7 @@ import { segmentTail } from "../../packages/project-mode/src/client/tail.ts";
 import { nativeLoader } from "./native-loader.ts";
 import { snapshot, sid } from "./fixture.ts";
 import { submissionFixture } from "./submission-fixture.ts";
-import { en } from "../../packages/project-mode/src/client/locales.ts";
+import { en, zh } from "../../packages/project-mode/src/client/locales.ts";
 
 const roots: Context[] = [];
 afterEach(async () => {
@@ -26,7 +26,7 @@ const event = (type: string, seq: number, data: unknown) => ({
 const input = (seq: number, source: Record<string, unknown>, text: string) =>
   event("user/message", seq, { id: `input-${seq}`, role: "user", source, content: [{ type: "text", text }] });
 
-async function bench() {
+async function bench(locale: Record<keyof typeof en, string> = en) {
   const capture = nativeLoader();
   capture("@deepseek-ai/dsh-client-modules");
   const renderer = capture<typeof Renderer>("@deepseek-ai/dsh-client-ui-renderer");
@@ -58,7 +58,7 @@ async function bench() {
   const assembler = new conv.ConversationNodeAssembler(conversation.events, conversation.views, conversation.groups);
   assembler.activateTarget("chat");
   const read = () => { assembler.flush(); return assembler.get("chat")!; };
-  const t = (key: keyof typeof en, args?: Record<string, string>) => Object.entries(args ?? {}).reduce((text, [k, v]) => text.replace(`{${k}}`, v), en[key] as string);
+  const t = (key: keyof typeof en, args?: Record<string, string>) => Object.entries(args ?? {}).reduce((text, [k, v]) => text.replace(`{${k}}`, v), locale[key]);
   const draw = (node: Chat.ChatNode<"project-mode-workers-tail">, sessionId: string) => {
     const element = () => React.createElement(entry.component as React.ComponentType<any>, {
     ...entry.inject?.(), sessionId: sid(sessionId), node, t,
@@ -153,14 +153,17 @@ it("keeps the Worker capsule in the main chat without duplicating its final repo
   expect(ui.container.querySelectorAll(".pm-capsule")).toHaveLength(1);
 });
 
-it("previews the actual final answer and keeps reasoning separate from the message disclosure", async () => {
+it.each([
+  { format: "legacy", header: "Worker Builder (child), turn 1, outcome completed. Completion reasoned-done. Final assistant answer at seq 11:" },
+  { format: "current", header: "Worker Builder (child), turn 1, outcome completed.\n", senderName: "Builder" },
+])("previews the actual final answer and keeps reasoning separate with a $format receipt", async ({ header, senderName }) => {
   const b = await bench();
   b.assembler.replaceWindow([
     event("turn/start", 1, { turn: 1 }), event("step/start", 2, { turn: 1, step: 1 }),
     event("user/message", 4, { id: "reasoned-result", role: "user", source: {
-      kind: "project-mode-result", form: "relay", workerId: "child", workerTurn: 1, completionId: "reasoned-done",
+      kind: "project-mode-result", form: "relay", workerId: "child", workerTurn: 1, completionId: "reasoned-done", senderName,
     }, content: [
-      { type: "text", text: "Worker Builder (child), turn 1, outcome completed. Completion reasoned-done. Final assistant answer at seq 11:" },
+      { type: "text", text: header },
       { type: "reasoning", text: "Internal comparison of the two approaches." },
       { type: "text", text: "### Deliverable\n\n**Ready**. [View artifact](https://example.invalid/artifact)." },
     ] }),
@@ -169,6 +172,7 @@ it("previews the actual final answer and keeps reasoning separate from the messa
   const ui = b.draw(node, "another-worker");
   const message = ui.container.querySelector<HTMLDetailsElement>("[data-moa-message]")!;
   expect(message.querySelector("summary")?.textContent).toContain("Deliverable Ready");
+  expect(ui.container.textContent).not.toContain("outcome completed");
   expect(ui.container.textContent).not.toContain("Internal comparison");
   expect(ui.container.textContent).not.toContain("Message content");
   expect(screen.getByText("Report")).toBeDefined();
@@ -186,6 +190,26 @@ it("previews the actual final answer and keeps reasoning separate from the messa
   expect(message.open).toBe(true);
 });
 
+it.each([
+  ["Worker Builder (child), turn 1, outcome aborted. No final assistant message in this turn.\n", en.emptyReply],
+  ["Worker Builder (child), turn 1, outcome error. Completion done. No final assistant message in this turn.", en.emptyReply],
+  ["Worker Builder (child), turn 1, outcome completed.\nKeep this paragraph.", "Keep this paragraph."],
+  ["Worker Builder (child), turn 1, outcome completed. Completion done. Keep this sentence.", "Keep this sentence."],
+  ["Worker Builder (other), turn 1, outcome completed.\n", "(other)"],
+  ["Worker Builder (child), turn 2, outcome completed.\n", "turn 2"],
+  ["Worker Someone (child), turn 1, outcome completed.\n", "Someone"],
+])("hides only an exact standalone receipt for this Worker and turn: %s", async (text, expected) => {
+  const b = await bench();
+  b.assembler.replaceWindow([
+    event("turn/start", 1, { turn: 1 }), event("step/start", 2, { turn: 1, step: 1 }),
+    input(3, { kind: "project-mode-result", form: "relay", workerId: "child",
+      senderName: "Builder", workerTurn: 1, completionId: "done" }, text),
+  ], false);
+  const node = [...b.read().nodes.values()].find(n => n.kind === "project-mode-workers-tail") as Chat.ChatNode<"project-mode-workers-tail">;
+  const ui = b.draw(node, "another-worker");
+  expect(ui.container.querySelector(".pm-agent-preview")?.textContent).toContain(expected);
+});
+
 it("shows a loaded MoA message even when its turn boundary is outside the history window", async () => {
   const b = await bench();
   b.assembler.replaceWindow([
@@ -197,6 +221,25 @@ it("shows a loaded MoA message even when its turn boundary is outside the histor
   b.draw(node, "child");
   expect(screen.getByText("From Coordinator")).toBeDefined();
   expect(screen.getByText("Continue the investigation.")).toBeDefined();
+});
+
+it.each([
+  { kind: "moa-message", senderId: "parent", expected: zh.fromCoordinator },
+  { kind: "project-mode-assignment", senderId: "parent", expected: zh.fromCoordinator },
+  { kind: "moa-message", senderId: "child", expected: "Coordinator" },
+])("localizes the $kind sender by identity and keeps a real worker name ($senderId)", async ({ kind, senderId, expected }) => {
+  const b = await bench(zh);
+  const source = {
+    kind, form: "relay", senderSessionId: senderId, senderName: "Coordinator", operationId: "localized",
+    ...(kind === "moa-message" ? { rootId: "parent", senderId } : { coordinatorSessionId: senderId }),
+  };
+  b.assembler.replaceWindow([
+    event("turn/start", 1, { turn: 1 }), event("step/start", 2, { turn: 1, step: 1 }),
+    input(3, source, "核对结论"),
+  ], false);
+  const node = [...b.read().nodes.values()].find(n => n.kind === "project-mode-workers-tail") as Chat.ChatNode<"project-mode-workers-tail">;
+  b.draw(node, "another-worker");
+  expect(screen.getByText(`来自 ${expected}`)).toBeDefined();
 });
 
 it.each([

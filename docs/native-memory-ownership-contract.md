@@ -4,7 +4,7 @@ This separately reviewed compatibility contract closes the whitepaper's notes/ar
 
 ## Ownership and scope
 
-The Coordinator maintains the actual paths in `project.paths.notes` and `project.paths.archived`. Shared, isolated and nested Workers may read those records but cannot change them through the native filesystem or Bash providers. Other output files, a Worker's unrelated private `notes.md`, and shared Context retain the caller's normal permissions. Paths come from the project record, rather than filename or command matching.
+For existing protected records, the actual paths come from `project.paths.notes` and `project.paths.archived`. Shared, isolated and nested Workers may read those records but cannot change them through the native filesystem or Bash providers. Other output files and a Worker's unrelated private `notes.md` retain the caller's normal permissions.
 
 This composes the existing trusted filesystem checks and OS process sandbox. It retains their canonicalization and filesystem-race assumptions. It is not a claim of isolation from hostile host processes, outside inherited file descriptors or filesystem/kernel attacks.
 
@@ -49,10 +49,8 @@ The bubblewrap policy must not turn the native ephemeral temp mount into an unin
 
 The Host keeps memory-policy bindings separate from tool registrations. Removing tools does not release the policy of still-running work. Actual Agent disposal and plugin teardown release contributions only after existing native background/child cleanup has joined. Already-resolved execution policies retain their immutable path snapshot.
 
-The hidden Outcome Verifier has execution tools and receives the same record restriction for its native handle lifetime. Its disposal joins before releasing that contribution. The Rubric Builder cannot execute filesystem or shell tools.
-
 ## Evidence and compatibility
 
 `tests/native-contract/moa-memory-readonly.spec.ts` uses stock rc.3 file and Bash tools with the native providers. It checks scoped policy/disposal and escalation, actual writes/edits and aliases, Bash replacement/deletion/ancestor moves, healthy sibling operations, and unsupported backend/state refusal before side effects. macOS/Linux run the actual OS backend cases in the existing CI matrix; argv snapshots alone are insufficient.
 
-`tests/host/moa-memory-readonly.spec.ts` covers the project binding, shared/isolated records, Context writes, native restoration and joined cleanup. Compatibility tests retain preflight, exact hashes, backups, rollback and idempotence. Package-consumer and real-model/UI evidence are recorded separately in [verification](verification.md).
+`tests/host/moa-memory-readonly.spec.ts` covers the project binding, shared/isolated records, native restoration and joined cleanup. Compatibility tests retain preflight, exact hashes, backups, rollback and idempotence. Package-consumer and real-model/UI evidence are recorded separately in [verification](verification.md).

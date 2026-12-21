@@ -1,5 +1,7 @@
 # Verification
 
+The entries below describe earlier releases and development runs. For v0.4.0, see the [release notes](https://github.com/Burns1028/moa-plus/releases/tag/v0.4.0), [six-tool API](tool-api.md) and [manual checks](manual-verification.md). Historical model results and test counts apply only to their recorded builds.
+
 ## MoA+ 0.2.8: prompt cleanup and release checks — 2026-11-15
 
 Role and acceptance prompts now state responsibilities, evidence requirements and delivery directly. Fixed Worker guidance lives in its role prompt; identity messages carry actual IDs, reporting targets, paths and ownership facts. Chinese collaboration prompts retain their workflows while removing repeated reporting warnings and unrelated implementation explanations. Original-source chronology, independent evidence, native permissions and joined Stop retain their existing contracts.

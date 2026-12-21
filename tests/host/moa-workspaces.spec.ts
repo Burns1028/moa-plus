@@ -120,53 +120,6 @@ describe.each([
   "danger-full-access",
   ...(process.platform === "darwin" ? ["workspace-write"] : []),
 ] as const)("MoA workspaces (%s)", (mode) => {
-  it.each([
-    ["文档 1.md", Buffer.from("Markdown hard break  \n")],
-    ["binary.dat", Buffer.from([0, 22, 255, 45])],
-    ["legacy.txt", Buffer.from([0xe9, 0x20, 0x0a])],
-  ] as const)("lands %s without re-encoding the patch", (name, bytes) =>
-    withWorkspace(mode, async ({ root, manager, signal }) => {
-      execFileSync("git", ["config", "core.autocrlf", "false"], { cwd: root });
-      const worker = await manager.prepare({ ownerId: "a", sourceDirectory: root, mode: "isolated", signal });
-      await writeFile(join(worker.directory, name), bytes);
-      const diff = await manager.diff(worker, signal);
-      expect(diff.files).toEqual([name]);
-      if (name.endsWith(".md")) expect(diff.patch).toMatch(/hard break  \n$/);
-      expect((await manager.land(worker, signal)).applied).toBe(true);
-      expect(await readFile(join(root, name))).toEqual(bytes);
-    }), 30_000);
-
-  it.each(["conflicting", "disjoint"] as const)("handles %s parent edits without partial writes", (kind) =>
-    withWorkspace(mode, async ({ root, manager, signal }) => {
-      const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "pipe", encoding: "utf8" });
-      git("config", "core.autocrlf", "false");
-      const base = "first\n1\n2\n3\n4\n5\n6\n7\nlast\n";
-      await writeFile(join(root, "a"), "original\n");
-      await writeFile(join(root, "z"), base);
-      git("add", "a", "z");
-      const worker = await manager.prepare({ ownerId: "a", sourceDirectory: root, mode: "isolated", signal });
-      await writeFile(join(worker.directory, "a"), "new\n");
-      await writeFile(join(worker.directory, "z"), base.replace("last", "worker"));
-      const parent = base.replace(kind === "conflicting" ? "last" : "first", "parent");
-      await writeFile(join(root, "z"), parent);
-      git("add", "z");
-      const before = git("status", "--porcelain");
-      const index = git("write-tree");
-      if (kind === "conflicting") {
-        await expect(manager.land(worker, signal)).rejects.toThrow();
-        expect(git("status", "--porcelain")).toBe(before);
-        expect(git("write-tree")).toBe(index);
-        expect(await readFile(join(root, "a"), "utf8")).toBe("original\n");
-        expect(await readFile(join(root, "z"), "utf8")).toBe(parent);
-      } else {
-        expect((await manager.land(worker, signal)).applied).toBe(true);
-        expect(await readFile(join(root, "a"), "utf8")).toBe("new\n");
-        expect(await readFile(join(root, "z"), "utf8")).toBe(parent.replace("last", "worker"));
-      }
-      expect(git("show", ":staged")).toBe("staged");
-      expect(await readFile(join(root, "tracked"), "utf8")).toBe("dirty");
-    }), 30_000);
-
   it("snapshots current content, isolates writes, and removes only owned worktrees", () =>
     withWorkspace(mode, async ({ root, manager, signal }) => {
       const originalIndex = await readFile(join(root, ".git", "index"));

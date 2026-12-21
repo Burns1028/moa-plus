@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-project-mode",
-  "version": "0.3.4",
+  "version": "0.4.0",
   "type": "module",
   "license": "MIT",
   "main": "lib/index.js",
@@ -120,7 +120,7 @@
   "engines": {
     "node": ">=24.9.0"
   },
-  "description": "Multi-agent collaboration for DeepSeek Harness: persistent agents, shared knowledge, direct communication, and independent review. Uses audited native compatibility profiles.",
+  "description": "Coordinate parallel Workers in DeepSeek Harness, guide them in their own conversations, and get one answer in the main chat.",
   "keywords": [
     "deepseek",
     "deepseek-harness",
@@ -130,7 +130,7 @@
     "agent-orchestration",
     "typescript",
     "mixture-of-agents",
-    "shared-memory"
+    "parallel-tasks"
   ],
   "icon": "./assets/icon.svg",
   "dsh": {

@@ -10,7 +10,7 @@ import type {
   WorkerView,
 } from "../shared/index.ts";
 import { controlSchema } from "./control.ts";
-import { messageSchema, projection, type RecordState } from "./state.ts";
+import { projection, type RecordState } from "./state.ts";
 
 /** Native admission owns the copied history once its receipt is committed. */
 function withoutAdmittedForkSeed(
@@ -549,39 +549,29 @@ export class WorkerOperations {
     const first =
       r.workers.find((w) => w.id === assignment.workerId)
         ?.creationOperationId === assignment.operationId;
-    const message = observed.events.find(
-      (e) =>
-        e.seq >= observed.inheritedEventCount &&
-        e.type === "user/message" &&
-        (first ||
-          ((e.data.source.kind === "project-mode-assignment" ||
-            e.data.source.kind === "moa-message") &&
-            e.data.source.operationId === assignment.operationId)),
-    );
-    const inbox = observed.projections?.values.inbox;
-    const pending = [
-      ...(inbox?.["next-step"] ?? []),
-      ...(inbox?.["next-turn"] ?? []),
-    ]
-      .map((m) => messageSchema.parse(m))
-      .find(
-        (m) =>
-          first ||
-          ((m.source.kind === "project-mode-assignment" ||
-            m.source.kind === "moa-message") &&
-            m.source.operationId === assignment.operationId),
+    // Admission survives the gap between dequeuing input and committing user/message.
+    for (const event of observed.events) {
+      if (event.seq < observed.inheritedEventCount) continue;
+      const messages = event.type === "agent/inbox/spliced"
+        ? event.data.inserted
+        : event.type === "user/message" ? [event.data] : [];
+      const message = messages.find(({ source }) =>
+        (first && source.kind === "user") ||
+        ((source.kind === "project-mode-assignment" || source.kind === "moa-message") &&
+          source.operationId === assignment.operationId),
       );
-    const id = message?.type === "user/message" ? message.data.id : pending?.id;
-    if (id)
+      if (!message) continue;
       await this.acceptReceipt(
         agent,
         assignment.operationId,
         SessionId(assignment.workerId),
         assignment.id,
-        id,
+        message.id,
         assignment.coordinatorTurn,
         assignment.delivery,
         rootId,
       );
+      return;
+    }
   }
 }

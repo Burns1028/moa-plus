@@ -1,20 +1,18 @@
 import { moaToolNames } from "../../shared/tool-names.ts";
 import type { Context } from "@deepseek-ai/cordis";
-import { appendPluginRecord, pluginRecordOf } from "@deepseek-ai/dsh-session";
+import { appendPluginRecord, pluginRecordOf, SessionSeq } from "@deepseek-ai/dsh-session";
 import type { Agent, BackgroundReceipt, ToolActivityStarted } from "@deepseek-ai/dsh-agent";
 import { createUserMessage, type UserMessage } from "@deepseek-ai/dsh-llm";
 import type { ToolExecutionResult } from "@deepseek-ai/dsh-tools";
 import type { JobId } from "@deepseek-ai/dsh-jobs";
-import type { JobView } from "@deepseek-ai/dsh-jobs/view";
 import type { Config } from "../config.ts";
 import { contentSchema, messageSchema } from "../state.ts";
 import { z } from "zod";
 import { judgeInterrupt } from "./judge.ts";
-import { waitForTurn, requireNativeBackground } from "../native.ts";
+import { requireNativeBackground } from "../native.ts";
 
 export interface BackgroundResultData {
   readonly receipt: BackgroundReceipt;
-  readonly job?: JobView;
   readonly result: Pick<ToolExecutionResult, "content" | "isError" | "error" | "meta">;
   readonly additionalContexts: readonly UserMessage[];
   readonly delivery: UserMessage;
@@ -35,7 +33,7 @@ declare module "@deepseek-ai/dsh-llm" {
 declare module "@deepseek-ai/dsh-jobs/view" {
   interface JobKindMap { "moa-tool": "moa-tool"; }
 }
-export const backgroundHandle = (receipt: Pick<BackgroundReceipt, "owner" | "callSeq">) =>
+const backgroundHandle = (receipt: Pick<BackgroundReceipt, "owner" | "callSeq">) =>
   JSON.stringify([receipt.owner, receipt.callSeq]);
 
 const backgroundRecordType = "plugin:moa/background-result";
@@ -58,23 +56,34 @@ const backgroundRecordSchema = z.object({
   delivery: messageSchema,
 }).passthrough();
 
-function records(agent: Agent): BackgroundResultData[] {
-  return agent.session.snapshotEvents().flatMap(event => {
-    const record = pluginRecordOf(event);
-    if (record?.type !== backgroundRecordType) return [];
-    const data = backgroundRecordSchema.parse(record.data) as unknown as BackgroundResultData;
-    return data.receipt.owner === agent.id ? [data] : [];
-  });
-}
-function receipts(agent: Agent): BackgroundReceipt[] {
-  return agent.session.snapshotEvents().flatMap(e => {
-    if (e.type !== "tool/result" || !e.data.meta || typeof e.data.meta !== "object" || Array.isArray(e.data.meta)) return [];
-    const receipt = e.data.meta.moaBackground as unknown as BackgroundReceipt | undefined;
-    return receipt?.owner === agent.id ? [receipt] : [];
-  });
-}
-function consumed(agent: Agent, message: UserMessage): boolean {
-  return agent.session.snapshotEvents().some(e => e.type === "user/message" && e.data.id === message.id);
+/** Fold the native append-only log once per binding. Forks never inherit jobs. */
+function backgroundHistory(agent: Agent) {
+  const receipts = new Map<string, BackgroundReceipt>();
+  const results = new Map<string, BackgroundResultData>();
+  const committed = new Set<string>();
+  let cursor = agent.session.inheritedEventCount;
+  return () => {
+    const end = agent.session.seq;
+    if (end !== cursor) {
+      for (const event of agent.session.snapshotEvents(cursor, end)) {
+        if (event.type === "user/message") committed.add(event.data.id);
+        if (event.type === "tool/result") {
+          const meta = event.data.meta;
+          if (!meta || typeof meta !== "object" || Array.isArray(meta)) continue;
+          const receipt = meta.moaBackground as unknown as BackgroundReceipt | undefined;
+          if (receipt?.owner === agent.id) receipts.set(backgroundHandle(receipt), receipt);
+        }
+        const record = pluginRecordOf(event);
+        if (record?.type !== backgroundRecordType) continue;
+        // Validate once, then retain the immutable event rather than a copy of its payload.
+        backgroundRecordSchema.parse(record.data);
+        const data = record.data as BackgroundResultData;
+        if (data.receipt.owner === agent.id) results.set(backgroundHandle(data.receipt), data);
+      }
+      cursor = end;
+    }
+    return { receipts, results, committed };
+  };
 }
 
 /** Install policy and receipts on one native owner; the loop retains all execution ownership. */
@@ -90,54 +99,28 @@ export async function bindBackground(
   if (!Number.isFinite(slowSeconds) || slowSeconds < 0) throw new Error("slowToolBackgroundAfterSeconds must be finite and nonnegative");
   const detachController = jobs.attachController("moa-background");
   const disposers: (() => void)[] = [];
-  const toolNameForReceipt = (receipt: Pick<BackgroundReceipt, "callSeq">): string | undefined => {
-    const call = agent.session
-      .snapshotEvents()
-      .find((e) => e.type === "tool/call" && e.seq === receipt.callSeq);
-    return call?.type === "tool/call" ? call.data.name : undefined;
-  };
-  const systemPrompt = agent.ctx.get("systemPrompt");
-  if (systemPrompt) {
-    disposers.push(
-      systemPrompt.context({
-        name: "project-mode:background-tools",
-        order: 660,
-        required: true,
-        interpolate: false,
-        text: () => {
-          const completed = new Set(records(agent).map((item) => backgroundHandle(item.receipt)));
-          const active = receipts(agent).filter((receipt) => !completed.has(backgroundHandle(receipt)));
-          if (!active.length) return "";
-          const lines = active.map((receipt) => {
-            const handle = backgroundHandle(receipt);
-            const name = toolNameForReceipt(receipt);
-            return `- ${name ?? "tool"} | tool_call_id: ${handle} | job: ${receipt.jobId}`;
-          });
-          return `[后台工具状态] 以下工具已自动转后台执行（该工具已转后台执行）：\n${lines.join("\n")}\n请勿重复调用同一工具。可使用 ${moaToolNames.jobStatus} 查询/等待进度，或使用 ${moaToolNames.jobStop} 取消；工具运行完成后系统会自动补发一条系统消息将完整结果送达给你。`;
-        },
-      }),
-    );
-  }
-  const live = new Map<string, Promise<void>>();
+  const history = backgroundHistory(agent);
   const watchers = new Set<() => void>();
   const pending = new Map<string, { receipt: BackgroundReceipt; result: BackgroundResultData["result"]; additionalContexts: readonly UserMessage[] }>();
   const disable = agent.enableToolBackground({ hasPendingResult: () => {
     if (pending.size) return true;
     // A successful Kill may park a fully persisted result for deliberate resume.
     if (agent.moaStopped) return false;
-    const completed = records(agent);
-    return receipts(agent).some(receipt => {
-      const result = completed.find(item => backgroundHandle(item.receipt) === backgroundHandle(receipt));
-      return !result || !consumed(agent, result.delivery);
-    });
+    const { receipts, results, committed } = history();
+    for (const key of receipts.keys()) {
+      const result = results.get(key);
+      if (!result || !committed.has(result.delivery.id)) return true;
+    }
+    return false;
   } });
   let disposing = false;
   let admission = Promise.resolve();
   async function deliver(record: BackgroundResultData): Promise<void> {
-    if (disposing || agent.moaStopped || consumed(agent, record.delivery)) return;
+    const { committed } = history();
+    if (disposing || agent.moaStopped || committed.has(record.delivery.id)) return;
     const messages = [record.delivery, ...record.additionalContexts];
     const pending = new Set([...agent.inbox.nextStep, ...agent.inbox.nextTurn].map(m => m.id));
-    const missing = messages.filter(m => !pending.has(m.id) && !consumed(agent, m));
+    const missing = messages.filter(m => !pending.has(m.id) && !committed.has(m.id));
     const checkpoint = Promise.withResolvers<void>();
     admission = checkpoint.promise;
     admission.catch(() => {});
@@ -149,11 +132,14 @@ export async function bindBackground(
   }
   async function recordResult(receipt: BackgroundReceipt, result: BackgroundResultData["result"], additionalContexts: readonly UserMessage[] = []): Promise<void> {
     const handle = backgroundHandle(receipt);
-    let record = records(agent).find(r => backgroundHandle(r.receipt) === handle);
+    let record = history().results.get(handle);
     if (!record) {
-      let job: JobView | undefined;
-      try { job = jobs!.get(receipt.jobId, agent.id); } catch { /* recovered process-local job is unavailable */ }
-      const toolName = toolNameForReceipt(receipt);
+      const call = agent.session.eventAt(SessionSeq(receipt.callSeq));
+      const toolName = call?.type === "tool/call" ? call.data.name : undefined;
+      // Native producers can report their exit reason separately from tool output.
+      let detail: string | undefined;
+      try { detail = jobs.get(receipt.jobId, agent.id).detail; }
+      catch { /* Process-local jobs may no longer exist during recovery. */ }
       const delivery = createUserMessage({
         source: {
           kind: "moa-background-result",
@@ -164,12 +150,12 @@ export async function bindBackground(
         content: [
           {
             type: "text",
-            text: `[系统消息] 后台工具${toolName ? `「${toolName}」` : ""}已执行完成（该工具此前已转后台执行）。tool_call_id: ${handle}；original call: ${receipt.callId}；job: ${receipt.jobId}。\nBackground tool completed: ${handle}; original call ${receipt.callId}; job ${receipt.jobId}.\n${JSON.stringify({ isError: result.isError, error: result.error, meta: result.meta, job })}`,
+            text: `[系统消息] 后台工具 ${toolName ?? receipt.callId}（${receipt.jobId}）已结束。\n${JSON.stringify({ isError: result.isError, detail, error: result.error, meta: result.meta })}`,
           },
           ...result.content,
         ],
       });
-      record = { receipt, result, additionalContexts, delivery, ...(job ? { job } : {}) };
+      record = { receipt, result, additionalContexts, delivery };
       appendPluginRecord(agent.session, backgroundRecordType, record);
     }
     await ctx.sessions.flush(agent.session);
@@ -184,12 +170,10 @@ export async function bindBackground(
     pending.delete(key);
   }));
   disposers.push(agent.ctx.on("agent/tool-activity-started", (activity) => {
-    const key = backgroundHandle(activity.identity);
-    live.set(key, activity.finished);
     const stop = watchActivity(ctx, agent, activity, config);
     watchers.add(stop);
     const cleanup = () => { stop(); watchers.delete(stop); };
-    void activity.finished.then(() => { live.delete(key); cleanup(); }, cleanup);
+    void activity.finished.then(cleanup, cleanup);
   }));
   // A Stop-cleared or transiently claimed message is still owed until user/message commits.
   disposers.push(agent.ctx.on("agent/pre-step", async (_payload, next) => {
@@ -197,65 +181,25 @@ export async function bindBackground(
     // re-admitting messages currently in this pre-step's claimed batch.
     const claimed = new Set(_payload.messages.map(m => m.id));
     for (const [key, value] of pending) {
-      const logged = records(agent).find(r => backgroundHandle(r.receipt) === key);
+      const logged = history().results.get(key);
       if (logged && claimed.has(logged.delivery.id)) continue;
       await recordResult(value.receipt, value.result, value.additionalContexts);
       pending.delete(key);
     }
-    for (const record of records(agent)) if (!claimed.has(record.delivery.id) && !consumed(agent, record.delivery)) await deliver(record);
+    const { results, committed } = history();
+    for (const record of [...results.values()]) {
+      if (!claimed.has(record.delivery.id) && !committed.has(record.delivery.id)) await deliver(record);
+    }
     // A failed flush prevents inference. A later explicit wake retries the same
     // canonical result and stable message identity before entering the model.
     await admission;
     return next();
   }));
-  function resolveHandle(handle: string): BackgroundReceipt {
-    const receipt = receipts(agent).find(r => backgroundHandle(r) === handle);
-    if (!receipt) throw new Error("Background handle is unknown or belongs to another Agent");
-    return receipt;
-  }
-  async function query(handle: string, seconds: number, signal: AbortSignal) {
-    const receipt = resolveHandle(handle);
-    if (!Number.isFinite(seconds) || seconds < 0) throw new Error("wait_timeout must be a finite nonnegative number of seconds");
-    let record = records(agent).find(r => backgroundHandle(r.receipt) === handle);
-    if (!record && seconds > 0) {
-      const deadline = Date.now() + Math.min(seconds * 1000, 300_000);
-      await jobs!.wait(receipt.jobId, Math.max(1, deadline - Date.now()), agent.id, signal);
-      const finalizing = live.get(handle);
-      if (finalizing && Date.now() < deadline) {
-        const timeout = AbortSignal.timeout(Math.max(1, deadline - Date.now()));
-        try { await waitForTurn(finalizing, AbortSignal.any([signal, timeout])); }
-        catch (error) { if (!timeout.aborted || signal.aborted) throw error; }
-      }
-      record = records(agent).find(r => backgroundHandle(r.receipt) === handle);
-    }
-    if (record) {
-      let job: JobView | undefined;
-      try { job = jobs.get(receipt.jobId, agent.id); }
-      catch {
-        // The native registry is process-local; a live historical snapshot is not current state.
-        if (record.job && ["completed", "killed", "failed"].includes(record.job.status)) job = record.job;
-      }
-      return { status: "finished", tool_call_id: handle, job_id: receipt.jobId, ...(job ? { job } : {}), ...record.result };
-    }
-    const job = jobs!.get(receipt.jobId, agent.id);
-    return { status: job.status, finalization_pending: job.status !== "running" && job.status !== "stopping", job, output: jobs!.readAt(receipt.jobId, 0, agent.id) };
-  }
-  const parameters = { type: "object", properties: { tool_call_id: { type: "string" }, wait_timeout: { type: "number", minimum: 0 } }, required: ["tool_call_id"], additionalProperties: false };
-  disposers.push(agent.ctx.tools.register({
-    name: moaToolNames.jobStatus, description: "Read the full repeatable result or actual native job progress. wait_timeout is seconds (maximum 300).",
-    parameters, output: { schema: { type: "object" }, render: (_args, value) => [{ type: "text", text: JSON.stringify(value) }] },
-    async execute(raw, exec) { const args = raw as { tool_call_id: string; wait_timeout?: number }; return query(args.tool_call_id, args.wait_timeout ?? 0, exec.signal); },
-  }));
-  disposers.push(agent.ctx.tools.register({
-    name: moaToolNames.jobStop, description: "Request cancellation of an owned background tool. Stopping remains visible until actual resource exit.",
-    parameters: { ...parameters, properties: { tool_call_id: { type: "string" } } },
-    output: { schema: { type: "object" }, render: (_args, value) => [{ type: "text", text: JSON.stringify(value) }] },
-    async execute(raw) { const { tool_call_id } = raw as { tool_call_id: string }; const receipt = resolveHandle(tool_call_id); const result = jobs!.kill(receipt.jobId, agent.id, "model requested cancellation"); return { result, state: jobs!.get(receipt.jobId, agent.id) }; },
-  }));
   try {
-    const recovered = records(agent);
-    for (const receipt of receipts(agent)) {
-      if (records(agent).some(r => backgroundHandle(r.receipt) === backgroundHandle(receipt))) continue;
+    const { receipts, results } = history();
+    const recovered = [...results.values()];
+    for (const [key, receipt] of receipts) {
+      if (results.has(key)) continue;
       try { jobs.get(receipt.jobId as JobId, agent.id); }
       catch { await recordResult(receipt, { isError: true, content: [{ type: "text", text: "Background execution interrupted: native job is unavailable after recovery." }], error: { message: "Background execution interrupted", info: { name: "BackgroundInterrupted", code: "MOA_BACKGROUND_UNAVAILABLE" } } }); }
     }
@@ -270,7 +214,7 @@ export async function bindBackground(
     // Draft mode changes run inside native maintenance. With no admitted work
     // there is nothing to join; joining that maintenance would await itself.
     try {
-      if (live.size || agent.status === "running") await agent.cancelAndJoin({ kind: "disposed" });
+      if (watchers.size || agent.moaAborting || agent.status === "running") await agent.cancelAndJoin({ kind: "disposed" });
       for (const [key, value] of pending) {
         await recordResult(value.receipt, value.result, value.additionalContexts);
         pending.delete(key);
@@ -292,8 +236,8 @@ function watchActivity(
 ): () => void {
   // Protocol waits own their timeout, inbox interruption and final Tool Result.
   const args = activity.execution.arguments as { mode?: unknown; wait?: unknown } | undefined;
-  if (([moaToolNames.message, "SendMessage"].includes(activity.execution.name) && args?.mode === "request") ||
-      ([moaToolNames.observe, "QueryAgent"].includes(activity.execution.name) && (args?.wait === "all" || args?.wait === "selected"))) return () => {};
+  if ((activity.execution.name === moaToolNames.message && args?.mode === "request") ||
+      (activity.execution.name === moaToolNames.observe && args?.wait)) return () => {};
   const started = Date.now();
   const abort = new AbortController();
   const signal = AbortSignal.any([activity.execution.signal, abort.signal]);

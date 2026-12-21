@@ -1,5 +1,7 @@
 # Native MOA execution contract
 
+> This document records the reviewed rc.3 design from November 2026. See the [Tool API](tool-api.md) for the current tool list. MoA+ sends background results to the owning agent automatically. DSH provides native job controls. The independent review gate described below is historical.
+
 Status: independently reviewed native contract, implemented against pinned rc.3 artifacts on 2026-11-08. The exact production patches and declaration counterparts are listed in `compat/rc3/manifest.json`. Focused scripted native-loop and real Bash/PTC tests cover the behavior below; full application and real-model acceptance are recorded separately in the [whitepaper plan](superpowers/plans/2026-11-08-moa-whitepaper.md).
 
 ## Baseline and ownership
@@ -169,7 +171,7 @@ MOA Bash binds `exited` to unbounded `managed.waitForExit()` and requires `true`
 
 For bound Bash, keep native output pumping and use `jobs.get/readAt` to report running/stopping state, retained stdout/stderr deltas, lossy markers and spill locations through the MOA handle. Queries use their own offset and must not consume the producer's model cursor or lose its final value. Direct foreground readers use the existing `processSources` adapter at root job registration. Progress is the producer's native progress/status plus actual stream output, never an invented percentage.
 
-A managed foreground Bash registers its native job with `completionNotice: "producer"`; a generic MOA root does likewise. jobs-local carries this field into JobView and published tool-jobs skips its status-only notice for those records. This per-job ownership leaves independent `bash` jobs and ordinary sessions unchanged, unlike excluding the entire Bash kind. MOA observes the canonical root result, not `job/settled` alone, and wakes only after the complete result is flushed. A bound job can settle before post-policy finishes; query reports that result finalization is pending until the canonical record exists. Native kill still targets the same producer ID.
+A managed foreground Bash job and a generic MoA+ root both set `completionNotice: "producer"`. The jobs-local provider carries this field into JobView, so tool-jobs skips the status-only notice for those records. Independent Bash jobs and ordinary sessions keep their usual reporting. A bound job may settle before post-policy finishes. MoA+ waits for the complete result to be recorded and flushed before waking the owner. Native cancellation targets the same producer ID.
 
 A direct root adopts its one already-bound producer ID. A composite root such as run_code retains all descendant producer exit/cancel bindings, but uses one root job rather than picking one child ID; nested promote requests target that root and still return canonical values to the program. If a generic root transfer occurs before asynchronous producer preparation finishes, its job remains the root identity and a later binding adds that producer to its exit/cancel join, without changing the published handle. These are ordinary producer lifetimes, not queued sibling jobs.
 
@@ -177,7 +179,7 @@ There are no provisional multi-job admissions. Each root transfer either adopts 
 
 ## Placeholder and history pairing
 
-For each committed background outcome, append exactly one native `tool/result`, linked to its original `tool/call` sequence and original model `callId`, in the batch's normal result order. Use `createToolResultMessage` with ordinary Tool role and `isError: false`; content names the background handle and how to query/cancel it. Its metadata identifies the `BackgroundReceipt` and says execution remains pending. This is a scheduler acknowledgment, not an output-schema value or completed task. The original call receives no second surface Tool Message when its work later completes.
+For each committed transfer, append one native `tool/result` in batch order. Link it to the original `tool/call` sequence and model `callId`. Use `createToolResultMessage` with the Tool role and `isError: false`. The acknowledgment includes the background handle and native job ID. It tells the owner that the result will arrive automatically. Its metadata includes the `BackgroundReceipt` and marks execution as pending. The original call receives no second Tool Message.
 
 The model-facing `tool_call_id` accepted by the two background tools is the **opaque handle printed in this placeholder**. Encode the original owner/call sequence identity, not a raw provider call ID: this repository already establishes that provider ToolCallId can repeat across turns. The receipt preserves the provider ID separately. Resolve the handle against the calling Agent's session before native `jobs.get/wait/kill`; copied or forked history never transfers authority.
 
@@ -197,7 +199,7 @@ interface BackgroundResultData {
 }
 ```
 
-Retain canonical model content rather than logging the execution-local raw success value, which native Tool results deliberately omit. The receipt plus event sequence identifies the delivery. The wake is a native user/context message containing the full real tool output and its original call identity; it is not a second unmatched Tool Message. `query_background_tool` returns its own matched Tool Message with the same recorded result. Stable delivery IDs, native pending evidence and committed model-facing receipt evidence provide deduplication across restart. `agent/inbox/claimed` is transient removal before asynchronous pre-step assembly, not consumption; claim alone cannot discharge the result obligation. A prior logged placeholder remains unchanged when the result arrives.
+Keep the model-facing content of the native tool result. The receipt and event sequence identify the delivery. A native user/context message carries the full output and original call identity to the owner. Stable delivery IDs, native pending evidence and committed message records prevent duplicate delivery across restarts. `agent/inbox/claimed` temporarily removes a message during pre-step assembly. Delivery remains pending until the message is committed. The original acknowledgment stays in the log.
 
 Session append and inbox splice are synchronous in-memory commits, not storage durability. Await `ctx.sessions.flush(session)` after the placeholder/result records and before reporting them durable or depending on their recovery. Await a flush after receipt admission; on failure retain the result obligation and surface the failure. Completion can beat placeholder logging after transfer. Hold its result delivery behind the placeholder commit gate; never expose a background result before its original tool/result acknowledgment. If placeholder append fails, do not open a new turn: cancel/drain the owned work and let native ToolCallRecovery repair missing results before closing the failed step. If terminal result append fails, release execution resources but surface the persistence failure and block result-dependent completion; a generic jobs status must not be misreported as a recorded full result.
 
@@ -217,20 +219,11 @@ Timer-only transfer returns no handoff and no conclusion. After placeholders com
 
 Cancellation/error takes precedence over a requested handoff. Handoff takes precedence over a sibling's normal concludeTurn marker. Handoff and cancellation bypass Ralph/rubric normal-completion checks and must not enter the parent's successful Worker completion outbox. Their full committed assistant history remains available; no assistant text is fabricated to close a handoff. Normal final-answer completion and its end-of-loop inbox race checks retain their existing/Task 6 semantics.
 
-## Full-result delivery and model controls
+## Automatic background delivery
 
-The MOA controller attaches through `jobs.attachController`, registers native job kind `moa-tool`, and exposes:
+MoA+ attaches its controller through `jobs.attachController("moa-background")`. DSH manages job status, output and cancellation. The controller preserves the original content and structured error metadata when execution or a policy check fails.
 
-```ts
-query_background_tool({ tool_call_id: string, wait_timeout?: number })
-cancel_background_tool({ tool_call_id: string })
-```
-
-`wait_timeout` is seconds; absent/zero is a status read. Positive finite waits are converted to the validated configured native wait bound. Waiting uses `jobs.wait` and, if producer settlement precedes root finalization, the retained root result promise within the same remaining deadline and caller signal; timeout or caller abort never cancels the job. The query returns running/stopping state or the complete durable result, repeatably. A cancellation returns requested/already-finished plus the current state; it never claims killed until the producer exits. Errors and failed policy outcomes preserve their original content and structured error metadata.
-
-After canonical root settlement and successful result flush, the controller delivers the full result using `owner.send(delivery, "next-step", true)` (equivalently native `steer`), avoiding a status-check/inject race. Busy owners consume it at the next permitted step; idle owners wake; an aborted activity parks it for the next turn. Disposal has no reader and does not wake. Delivery never uses a wake budget for an uncollected MOA result. Explicit KillAgent/disposal parks delivery under the cancellation policy below, preserving the durable result for deliberate resume. A query does not automatically suppress this receipt merely because `jobs.wait` reports `awaited`: native jobs reports waiter release, not that a query Tool Message committed. Deduplication may withdraw a still-pending receipt only after a successful query's result commit is known; a failed/aborted query must leave the wake available.
-
-The per-job `completionNotice: "producer"` reporter rule above replaces the earlier excluded-kind configuration proposal. Native job listing, output and kill tools remain available with their ordinary policy. The MOA reporter does not suppress real-result delivery just because a native waiter received terminal job status.
+Once the full result has been flushed, the controller calls `owner.send(delivery, "next-step", true)`. Busy owners consume it at the next permitted step. Idle owners wake. Explicit stop and disposal leave the recorded result available for deliberate resume. A native waiter receiving the terminal job status does not consume the result message.
 
 ## One cancellation join, with or without continuation
 
@@ -244,7 +237,7 @@ With **no continuation**, resolve only after actual exit and history flush. Do n
 
 With **continuation**, after the same exit/repair barrier, admit that exact replacement ahead of messages received during the join, flush admission, and open the normal native driver with a fresh AbortController. Preserve later messages; never clear the inbox twice. Resolve after this admission checkpoint, not after the replacement turn completes. Concurrent requests share the native phase reservation and arrival ordering; they cannot start overlapping drivers.
 
-Ordinary `Agent.cancel` remains the existing synchronous native Stop request and keeps its established foreground/inbox policy, including native independently backgrounded work. It does not claim the stronger joined stop. KillAgent and hard continuation explicitly use cancelAndJoin; the plugin must not derive Zombie from a foreground idle snapshot or `whenIdle()`. Query/cancel background controls require no scheduling exemption because the proposed owner-wide lock has been removed.
+Ordinary `Agent.cancel` keeps its established foreground and inbox behavior, including the policy for independently backgrounded work. KillAgent and hard continuation use `cancelAndJoin`. A foreground idle snapshot or `whenIdle()` alone cannot establish that a Worker has stopped.
 
 ## Audited patch inventory
 
@@ -276,12 +269,12 @@ Tests must run the installed patched native registry, loop, Session and jobs pro
 | Timer continuation | Placeholder is a paired native Tool Message; subsequent model request uses the same native turn number |
 | Message handoff | At least two foreground siblings finish in reversed wall-clock order; all call/result pairs commit before old turn/end; new unread batch first reaches inference in the new turn; handoff is not completed |
 | Transfer races | Real completion, abort, capacity failure, reentrant registration observer, timer and message race; exactly one ownership path, no orphan promise, no duplicate body/result |
-| Real locked Bash promotion | Run patched locked tool-bash with real native shell/jobs, with native promotion timeout shorter than command duration. One producer ID is adopted; placeholder permits same-turn work; final query/wake contains actual exit code and final output, never merely promoted. Running query includes real output/progress. Ordinary and explicit background Bash keep their original reporter |
+| Real locked Bash promotion | Run the locked tool-bash with native shell and jobs, setting the promotion timeout below the command duration. The placeholder permits same-turn work. The owner receives the actual exit code and final output automatically. Ordinary and explicitly backgrounded Bash jobs keep their original reporter. |
 | Real locked Bash delayed cancellation | Cancellation cleanup exceeds Bash ordinary wait timeout; stop/join remains pending until managed resource range exits. Include root process exit before a surviving managed child, and verify neither body result nor root done alone certifies stop |
 | Native batch ordering | Exclusive/parallel classifications and sibling result order remain unchanged until each call settles or transfers; later ordinary tools can run while background work continues, with no extra queued jobs or hidden global lock |
 | Nested/program calls | Root run_code transfer retains nested policy, cancellation and logs; subcall values stay canonical; no placeholder values enter a program and existing nested concurrency is retained |
 | Complete result wake | Nonempty, empty, large text, structured error and nontext content survive durable result event and actual next LLM request; owner idle/busy/aborting; exactly one automatic MOA receipt and no status-only duplicate |
-| Query, wait, cancel | Running/read/terminal repeated query; timeout leaves work alive; aborted waiter still gets later receipt; killed state only after cleanup; foreign/forked handle denied; repeated provider call IDs do not alias |
+| Native job ownership | The owning agent receives the result after transfer. Confirm resource exit after native cancellation. Forks cannot control the original job. Distinct executions with repeated model call IDs retain separate receipts. |
 | Standalone KillAgent | Foreground idle plus active transferred Bash; no replacement input; delayed cleanup keeps Aborting, then Zombie only after actual exit/repair flush. Later messages park during join; no empty/new turn is fabricated |
 | Hard abort/continue | Same shared join; no replacement inference before old body/wrapper/finalizer and managed-resource exit plus repair flush; later messages preserved; fresh signal; native Stop remains intact |
 | Persistence and recovery | Inject flush failures; crash after placeholder, result append/before flush, inbox admission and claim/before committed model receipt; no reexecution or duplicate receipt; missing native job reported interrupted; forks cannot inherit execution ownership |

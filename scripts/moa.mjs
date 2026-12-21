@@ -380,11 +380,18 @@ function verifyFiles(paths, marker, source) {
   const archivePath = noSymlinks(resolve(paths.directory, archive.file));
   if (hash(archivePath) !== archive.sha256)
     throw new Error("Plugin archive integrity changed.");
-  if (marker.pluginVersion !== json(join(repository, "package.json")).version)
+  const plugin = json(join(repository, "package.json"));
+  if (marker.pluginVersion !== plugin.version)
     throw new Error(
       "Plugin source version differs from the prepared runtime; use a fresh --dir to set up this version.",
     );
-  checkPackage(paths, "dsh-plugin-project-mode", marker.pluginVersion);
+  const installed = checkPackage(paths, plugin.name, marker.pluginVersion);
+  // Two source checkouts can have the same version and different tool sets.
+  for (const entry of [plugin.main, plugin.exports["./client"].default]) {
+    const file = noSymlinks(join(installed, entry));
+    if (!stat(file)?.isFile() || hash(file) !== hash(join(repository, entry)))
+      throw new Error(`Installed plugin build differs from this checkout (${entry}). Use a fresh --dir for this build.`);
+  }
   noSymlinks(join(paths.modules, "@deepseek-ai/dsh/lib/bin.js"));
   if (!stat(join(paths.modules, "@deepseek-ai/dsh/lib/bin.js"))?.isFile())
     throw new Error("Official DSH CLI is missing.");
