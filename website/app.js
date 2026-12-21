@@ -16,7 +16,7 @@ const translations = {
       "在 DeepSeek Harness 里，让子助手并行处理不同任务。你可以直接向其中一位补充要求，最后在主会话里看结论。",
     tryRuntime: "体验运行时",
     viewSource: "探索源代码",
-    heroRelease: "源码功能预览 · 基于 DSH 原生运行时",
+    heroRelease: "稳定版 v0.4.0 · 基于 DSH 原生运行时",
     stageTag: "一支团队，在对话中协作",
     illustration: "协作示意",
     coordinatorRole: "保持全局判断",
@@ -82,32 +82,32 @@ const translations = {
     watchEyebrow: "真实工作，有迹可循",
     watchHeading: "看一场对话，\n如何成为一次交付。",
     watchBody:
-      "一次真实的协作流程：派发专业 Worker，在子会话中直接调整方向，审阅结果，再让同一支团队带着已有上下文继续下一个任务。",
-    reproduce: "复现这次协作",
-    watchVideo: "在 GitHub 观看历史 v0.1.23 工作流录像",
+      "两名子助手一起开发命令行工具。用户在其中一个子会话里调整了要求，看看它们如何同步修改代码和文档。",
+    reproduce: "用 v0.4.0 试做同一任务",
+    watchVideo: "在 GitHub 观看 v0.2.0 任务回放",
     filmLabel: "来自历史记录",
     filmTitle: "一支团队。一个任务。下一步。",
     filmDisclosure:
-      "早期 Project Mode 预览 · 60 秒剪辑，已标注等待。历史录像，并非当前运行时。",
+      "这段 60 秒剪辑回放了 v0.2.0 的真实任务，画面里展示的是当时的工具。",
     startEyebrow: "和团队一起构建",
     startHeading1: "从一个值得思考的",
     startHeading2: "难题开始。",
     startLede: "带上你的模型、工作区，还有那个想弄明白的问题。",
-    getOnGithub: "在 GitHub 获取 MoA+",
+    getOnGithub: "在 GitHub 获取 v0.4.0",
     releaseLabel: "稳定版",
-    installTitle: "体验 MoA+ v0.3.4。",
+    installTitle: "安装 MoA+ v0.4.0",
     installRequirements: "需要 Node 24.9+、npm 和 Git。",
     installCompatibility:
-      "上面的六个工具属于源码功能预览。稳定版 v0.3.4 仍使用此前的工具集和配套的 DSH 0.2.1-rc.3 兼容配置。",
+      "以下命令安装六个协调工具和配套的 DSH 0.2.1-rc.3 Web 运行环境。",
     installIsolation:
-      "请选择一个新的空目录。启动器会在其中准备独立的 Web 环境，配置和文档与桌面应用分开保存。",
+      "请在仓库外选择新的空目录。启动器会把 Web 环境与桌面应用分开安装。",
     firstRunGuide: "首次运行与回滚指南",
     installationCommands: "安装命令",
     copy: "复制命令",
-    installAfter: "在原生设置中配置模型，并在新会话的第一条消息前选中 MoA+。",
-    lookingForRelease: "还在用更早的版本？",
-    olderVersion: "v0.1.23 是较早的 Project Mode 预览。",
-    olderInstructions: "请使用该版本的安装说明 ↗",
+    installAfter: "确认 doctor 自检通过后，启动 Web 版并配置模型。在新会话里发送首条消息前，点亮 MoA+。",
+    lookingForRelease: "从 v0.3.x 升级？",
+    olderVersion: "请保留旧环境，方便查看原有会话。",
+    olderInstructions: "查看升级指南 ↗",
     footerTagline: "让智慧，在协作中生长。",
     backTop: "回到顶部",
     footerDisclosure: "非官方 DeepSeek Harness 插件。以 MIT 协议开源。",
@@ -291,8 +291,8 @@ function setLanguage(nextLanguage) {
   );
   document.title =
     language === "zh"
-      ? "MoA+ — 让智慧，在协作中生长。"
-      : "MoA+ — Intelligence, in good company.";
+      ? "MoA+ v0.4.0 — DeepSeek Harness 多智能体协作插件"
+      : "MoA+ v0.4.0 — Multi-agent collaboration for DeepSeek Harness";
   document.getElementById("copy-status").textContent = "";
   window.clearTimeout(copyTimer);
   showStep(currentStep);

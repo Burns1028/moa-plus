@@ -1,10 +1,14 @@
 # MoA tool API
 
-This describes the MoA+ runtime in this checkout. DSH owns execution, permissions, inboxes and session history. Historical records can still contain the v0.1.23 preview name `control_workers`.
+This describes MoA+ v0.4.0. DSH owns execution, permissions, inboxes and session history. Historical records can still contain the v0.1.23 preview name `control_workers`.
 
 MoA+ adds six tools for the Coordinator. Workers can communicate through `moa_message`. A Worker with `nested` enabled also gets `moa_dispatch`, `moa_branch`, `moa_observe` and `moa_stop` for its own team. Only the Coordinator can use `moa_send_user_message` to update the user. DSH continues to supply native tools within each role's permissions. Ordinary conversations are unaffected.
 
 Fresh model schemas use only the `moa_*` names. Existing Session call names remain unchanged for history. Native interrupted-turn closers complete an old pending call during recovery without dispatching it again; historical message receipts recognize both generations. A second alias tool set is not mounted.
+
+### Updating existing integrations
+
+Use the six tools above in new requests. Remove references to the retired notes, context, workspace, review and job-control tools from saved prompts. Keep durable project information in ordinary files and review isolated changes with Git. DSH continues to own background jobs and deliver results automatically. The [upgrade guide](quickstart.md#upgrade-from-v03x) covers changed settings.
 
 ## moa_dispatch
 
@@ -122,7 +126,7 @@ The Coordinator can post a short update in its current conversation and continue
 { "text": "The export contains the missing rows. I’m checking which reports need to be regenerated." }
 ```
 
-Use an update when a finding changes what the user should expect. The native tool result records the message. Use the native question control when progress needs a decision, and deliver the outcome in the final answer. Workers report to their recipient through `moa_message`.
+Use an update when a finding changes what the user should expect. The native tool result records the message. Use the native question control when progress needs a decision, and deliver the outcome in the final answer. Workers can send updates through `moa_message`. Each completed turn also returns a report automatically.
 
 ## moa_observe
 
@@ -178,7 +182,9 @@ By default, history and workspace are retained. The Agent is `Aborting` during c
 
 ## Background work and delivery
 
-A slow native tool can transfer to the background. Its placeholder records the transfer. When the job ends, the owning Agent receives the result automatically. DSH handles native jobs and cancellation.
+An eligible foreground tool can transfer to a native background job after 180 seconds even without a new message. The placeholder records the transfer. When the job ends, the owning Agent automatically receives a system notice with the actual result. `moa_message` requests and `moa_observe` waits stay in the foreground. DSH handles jobs and cancellation.
+
+`moa_observe` exposes `hasPendingBackground` and `backgroundJobs` on the child view. If an idle Worker still owns a background process, the Coordinator can ask it to inspect the process, use `moa_stop` for cleanup or explain why a long-running service should keep running.
 
 When a result needs independent review, the Coordinator can use `moa_dispatch` to give a `Critic` the specific claim and relevant sources. A check that needs a command goes to an `Executor`. Workers return their findings through the same delivery path as any other assignment. The Coordinator sends its final answer through the native conversation.
 
@@ -198,9 +204,12 @@ The Remote service/storage/package identifiers retain their historical `projectM
 | --- | --- | --- |
 | `backgroundStrategy` | `llm-judge` | `after-seconds`, `new-message`, or `llm-judge`. |
 | `backgroundAfterSeconds` | `10` | Nonnegative threshold before applying the chosen slow-tool policy; declared backgroundOnMessage bypasses it for eligible input. |
+| `slowToolBackgroundAfterSeconds` | `180` | Transfer eligible slow tools without waiting for input. Set to `0` to disable this timer only. |
+| `idleBackgroundGraceMs` | `90000` | Delay before alerting the Coordinator when idle Workers' lingering jobs alone hold the turn open. |
+| `coordinatorHeavyTools` | [Inspection and execution tools](#moa_dispatch) | DSH tools reserved for Workers while `thinCoordinator` is enabled. |
 | `thinCoordinator` | `true` | Set to `false` to let the Coordinator use native inspection and execution tools allowed by DSH. |
 | `dataDirectory` | `.` | Base directory for stored reports. |
-| `sessionScopedMemory` | `true` | Keep reports in a separate directory per session. |
+| `sessionScopedMemory` | `true` | With the default base, store oversized reports in `.moa/sessions/<projectId>/reports/`. |
 | `workerReportInlineMaxChars` | `6000` | Inline report limit. Larger reports can be saved with a preview and a path. |
 | `coordinatorHiddenTools` | Native delegation/workflow entries | Scoped replaced tool names; global preferences are not rewritten. |
 | `progressTextMaxChars` | `100` | UI/activity preview length; does not clip explicit history or automatic final results. |

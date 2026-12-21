@@ -2,6 +2,8 @@
 
 # MoA+
 
+**DeepSeek Harness 的多智能体协作插件。子助手并行处理任务，你可以随时补充要求，最后在主会话看结论。** [中文快速开始](README.zh.md#快速开始)
+
 **Multi-agent collaboration for DeepSeek Harness. Run independent tasks in parallel, steer individual Workers, and get one answer in the main conversation.**
 
 [简体中文](README.zh.md) | English
@@ -10,7 +12,7 @@
 
 [![MoA+ real multi-agent collaboration walkthrough](docs/media/moa-plus-workflow.gif)](docs/media/moa-plus-workflow.mp4)
 
-> Live collaboration walkthrough: two Workers build a CLI together, exchange messages directly, and fold a human instruction from a child session back into the Coordinator. [Watch full MP4](docs/media/moa-plus-workflow.mp4) · [Reproduce this task](docs/demo-moa-plus.md)
+> This walkthrough replays a v0.2.0 task. Two Workers build a CLI and exchange messages. A user adds a requirement in a Worker conversation. [Watch full MP4](docs/media/moa-plus-workflow.mp4) · [Try the task on v0.4.0](docs/demo-moa-plus.md)
 
 ---
 
@@ -32,22 +34,25 @@ Type `@` in the main MoA+ conversation to choose one of five editable prompts (*
 
 ## Quick start
 
-The six tools above describe this source checkout. The commands below install **[MoA+ v0.3.4](https://github.com/Burns1028/moa-plus/releases/tag/v0.3.4)**, the stable release with the earlier tool set. To test this checkout instead, open its root directory and start at `npm ci`.
+Install **[MoA+ v0.4.0](https://github.com/Burns1028/moa-plus/releases/tag/v0.4.0)** with its matching native compatibility profile. If you already have this tag checked out, start at `npm ci` in its root directory.
 
-You’ll need **Node 24.9+**, npm and Git. Use a new, empty directory outside the checkout for each build. This example prepares DSH `0.2.1-rc.3` in `$HOME/moa-plus-web`, separate from your Desktop app and `~/.dsh`.
+You’ll need **Node 24.9+**, npm and Git. Use a new, empty directory outside the checkout for each build. This example prepares DSH `0.2.1-rc.3` in `$HOME/moa-plus-web-0.4.0`, separate from your Desktop app and `~/.dsh`.
 
 ```sh
-git clone --branch v0.3.4 --single-branch https://github.com/Burns1028/moa-plus.git
-cd moa-plus
+git clone --branch v0.4.0 --single-branch https://github.com/Burns1028/moa-plus.git moa-plus-0.4.0
+cd moa-plus-0.4.0
 npm ci
 node scripts/apply-native-compat.mjs --dry-run
 node scripts/apply-native-compat.mjs --backup "$PWD/.superpowers/native-backup"
 npm run build
-node scripts/moa.mjs setup --dir "$HOME/moa-plus-web"
-node scripts/moa.mjs start --dir "$HOME/moa-plus-web"
+node scripts/moa.mjs setup --dir "$HOME/moa-plus-web-0.4.0"
+node scripts/moa.mjs doctor --dir "$HOME/moa-plus-web-0.4.0"
+node scripts/moa.mjs start --dir "$HOME/moa-plus-web-0.4.0"
 ```
 
-Configure a model in native settings, open a new conversation, and toggle **MoA+** on before your first message.
+After `doctor` passes, start the Web UI. Configure a model in native settings, open a new conversation, and toggle **MoA+** on before your first message. The guide can fill in a sample task for you to edit and send.
+
+**Upgrading from v0.3.x?** Keep the previous runtime for its conversations. Use a fresh Web directory and [update custom prompts and settings](docs/quickstart.md#upgrade-from-v03x) for the six tools. Workers now share the workspace even when several can write. Request `workspace: "isolated"` for a separate Git worktree.
 
 - For Desktop Next (DSH `0.2.2-rc.1`) setup and platform support details, see [native compatibility profiles](docs/native-compatibility.md).
 - For model setup, `doctor` diagnostics, and rollback instructions, see the [first-run guide](docs/quickstart.md) and [compatibility guide](docs/compatibility.md).
@@ -69,7 +74,7 @@ MoA+ integrates directly into DSH's native interface and interaction model:
 ## Documentation
 
 - [Roles, lifecycle, and common flows](docs/moa-architecture.md)
-- [Adaptive coordination and `@` packs](docs/orchestration.md)
+- [Choosing a collaboration prompt with `@`](docs/orchestration.md)
 - [Code architecture](docs/architecture.md) · [Tool API](docs/tool-api.md)
 - [First-run guide](docs/quickstart.md) · [Native compatibility profiles](docs/native-compatibility.md) · [Compatibility & rollback](docs/compatibility.md)
 - [Verification records](docs/verification.md) · [Changelog](CHANGELOG.md)

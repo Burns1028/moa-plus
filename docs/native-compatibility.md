@@ -6,7 +6,13 @@ native capabilities are separate operations. A permissive package version range
 alone cannot provide missing native behavior.
 
 The tested dependency baselines are DSH 0.2.1-rc.3 and 0.2.2-rc.1. The latter
-is used by DSH Next 2.0.22-next. Compatibility profiles live under `compat/`.
+is used by DSH Next 2.0.22-next. MoA+ v0.4.0 includes two manifests.
+
+| Runtime | Manifest | Packages | Unique package/file paths |
+| --- | --- | ---: | ---: |
+| DSH 0.2.1-rc.3 · isolated Web | [rc.3](../compat/rc3/manifest.json) | 22 | 50 |
+| DSH 0.2.2-rc.1 · Desktop Next | [rc.2](../compat/rc2/manifest.json) | 33 | 38 |
+
 `scripts/apply-native-compat.mjs` prefers a matching version profile, then checks
 every affected file before making changes. A different version label can reuse
 one complete audited profile when all its runtime bytes and package export
@@ -65,12 +71,15 @@ assignment ids and completed results retain their existing meaning.
 ## Preparation and verification
 
 Use Node 24.9+ and Git. Stop the affected runtime and retain a full application
-backup before modifying an installed Desktop distribution. On an extracted
-runtime, run:
+backup before modifying an installed Desktop distribution. Keep your original
+backup for rollback. The v0.4.0 profile also updates previously patched builds
+whose exact bytes match an upgrade entry. Use a new backup directory for this
+step. On an extracted runtime, point `--modules` to its actual dependency
+directory. Check the dry run before applying the plan.
 
 ```sh
 node scripts/apply-native-compat.mjs --modules /runtime/node_modules --runtime-only --dry-run
-node scripts/apply-native-compat.mjs --modules /runtime/node_modules --runtime-only --backup /backup/native
+node scripts/apply-native-compat.mjs --modules /runtime/node_modules --runtime-only --backup /backup/native-0.4.0
 ```
 
 Omit `--runtime-only` when matching declarations are installed. The helper checks
@@ -94,12 +103,10 @@ $env:MOA_COMPAT_MODULES = 'C:\path\to\prepared-runtime\node_modules'
 node --test tests/compat/rc2-completion.test.mjs
 ```
 
-It drives native/PTC parents and completion helpers with a scripted model, then
-checks an explicit native cache write and the persisted version-5 projection.
-Windows cases use a real PowerShell command in full-access mode and separately
-exercise a host-imposed read-only policy. A required check must fail if the
-shell cannot enforce that policy. An optional inspection can continue through
-the native filesystem. These cases skip on other platforms. The suite requires
+It drives native and PTC parents with a scripted model, checks direct first-turn
+delivery and verifies an explicit cache write and the persisted version-5
+projection. Windows cases exercise real PowerShell, host-imposed read-only paths
+and cleanup of owned isolated worktrees. They skip on other platforms. The suite requires
 `MOA_COMPAT_MODULES` and runs separately from the default rc.3 tests.
 
 ## Platform and version limits
@@ -124,8 +131,9 @@ reviewed single-workspace policy. Windows still reports `partial` enforcement.
 
 When Windows runs with full access or extra writable roots, MoA+ does not
 attach its own session record lease to a shell-backed Worker.
-Coordinator-only tools still control note management, but direct shell access
-in this configuration lacks OS protection for those records. Use the supported
+Direct shell access in this configuration lacks OS protection for those
+legacy records. New projects store reports as needed without creating notes
+or archive templates. Use the supported
 single-root workspace policy for native record protection. Restrictions
 explicitly imposed by the host remain in force.
 

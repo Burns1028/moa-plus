@@ -12,4 +12,4 @@ Open `http://localhost:4173`. Copy the contents of `website/` into any static ho
 
 The English/简中 switch translates the page and demo, and remembers the language locally. The four demo buttons work independently; replay advances through one sequence. The diagram is illustrative and does not connect to a model. It honors reduced-motion preferences. Installation commands match the main README, with clipboard and manual-selection fallbacks.
 
-The tool list and illustrative demo describe the source checkout. The installation commands match the README and select the **v0.3.4** stable release, which has the earlier tool set. The workflow link retains the historical **v0.1.23** recording on GitHub.
+The tool list and illustrative demo describe the six coordination tools in **MoA+ v0.4.0**. Both installation guides use the same release tag, Web directory and `doctor` check as the copyable commands. The linked video replays a **v0.2.0** task. The accompanying guide explains how to try the task with v0.4.0.
