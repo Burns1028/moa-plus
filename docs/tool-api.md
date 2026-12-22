@@ -128,6 +128,7 @@ The receiving message contains its Request ID. Answer explicitly:
 The waiting Tool Result is one of:
 
 - `answered`: includes `requestId` and the full `answer`.
+- `reported`: includes `requestId` and `completionId`. The target completed the turn that consumed this request. Its final report arrives once through the native inbox. This receipt leaves explicit replies separate.
 - `interrupted`: another eligible message returned control before the answer.
 - `timeout`: the wait deadline passed.
 - `downgraded`: a wait cycle was detected; the message was admitted as nonblocking Notify.

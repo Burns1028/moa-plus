@@ -1184,7 +1184,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         create: dsh_plugin_project_mode_projectMode_catalog_result$schema,
         jsonSchemaError: 'typert tool schema: selected union branches overlap or have no required discriminator',
       },
-      sourceLocation: {"file":"packages/project-mode/src/host/index.ts","line":1015,"column":9},
+      sourceLocation: {"file":"packages/project-mode/src/host/index.ts","line":1016,"column":9},
     },
     'projectMode/control': {
       service: 'projectMode',
@@ -1246,7 +1246,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         create: dsh_plugin_project_mode_projectMode_control_result$schema,
         jsonSchemaError: 'typert tool schema: selected union branches overlap or have no required discriminator',
       },
-      sourceLocation: {"file":"packages/project-mode/src/host/index.ts","line":1031,"column":9},
+      sourceLocation: {"file":"packages/project-mode/src/host/index.ts","line":1032,"column":9},
     },
     'projectMode/follow': {
       service: 'projectMode',
@@ -1277,7 +1277,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         create: dsh_plugin_project_mode_projectMode_follow_result$schema,
         jsonSchemaError: 'typert tool schema: selected union branches overlap or have no required discriminator',
       },
-      sourceLocation: {"file":"packages/project-mode/src/host/index.ts","line":978,"column":10},
+      sourceLocation: {"file":"packages/project-mode/src/host/index.ts","line":979,"column":10},
     },
     'projectMode/followWorkerParent': {
       service: 'projectMode',
@@ -1324,7 +1324,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         create: dsh_plugin_project_mode_projectMode_followWorkerParent_result$schema,
         jsonSchema: {"type":"object","properties":{"workerId":{"type":"string"},"parentSessionId":{"type":"string"}},"required":["workerId","parentSessionId"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/project-mode/src/host/index.ts","line":1005,"column":10},
+      sourceLocation: {"file":"packages/project-mode/src/host/index.ts","line":1006,"column":10},
     },
     'projectMode/history': {
       service: 'projectMode',
@@ -1402,7 +1402,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         create: dsh_plugin_project_mode_projectMode_history_result$schema,
         jsonSchema: {"type":"object","properties":{"workerId":{"type":"string"},"status":{"oneOf":[{"type":"null","const":null},{"type":"string","enum":["busy","idle"]}]},"offset":{"type":"number"},"limit":{"type":"number"},"total":{"type":"number"},"messages":{"type":"array","items":{"type":"object","properties":{"index":{"type":"number","description":"Zero-based position from newest in this observed dialogue."},"id":{"type":"string"},"seq":{"type":"number"},"turn":{"type":"number"},"role":{"type":"string","enum":["user","assistant"]},"text":{"type":"string"},"attachments":{"type":"array","items":{"oneOf":[{"type":"object","properties":{"type":{"type":"string","const":"file"},"attachment":{"type":"object","properties":{"attachmentId":{"type":"string","description":"Opaque content-addressed storage identifier; never a filesystem path or bearer URL."},"name":{"type":"string","description":"Sanitized display filename, also the stored object's leaf name."},"bytes":{"type":"number","description":"Exact byte length."}},"required":["attachmentId","name","bytes"],"additionalProperties":true},"path":{"type":"string","description":"Native execution-world read path, when the attachment is locally accessible."}},"required":["type","attachment"],"additionalProperties":true},{"type":"object","properties":{"type":{"type":"string","const":"image"},"attachment":{"type":"object","properties":{"attachmentId":{"type":"string","description":"Opaque storage identifier; never a filesystem path or bearer URL."},"mediaType":{"type":"string","enum":["image/png","image/jpeg","image/webp","image/gif"],"description":"Media type verified from the stored bytes."},"bytes":{"type":"number","description":"Exact encoded byte length."},"width":{"type":"number","description":"Intrinsic encoded width in pixels."},"height":{"type":"number","description":"Intrinsic encoded height in pixels."},"name":{"type":"string","description":"Optional display name stripped of local path information."},"originalDimensions":{"type":"object","properties":{"width":{"type":"number"},"height":{"type":"number"}},"required":["width","height"],"additionalProperties":true,"description":"Input dimensions after applying EXIF orientation and before normalization scaling. Present only when normalization reduced the image."}},"required":["attachmentId","mediaType","bytes","width","height"],"additionalProperties":true},"path":{"type":"string","description":"Native execution-world read path, when the attachment is locally accessible."}},"required":["type","attachment"],"additionalProperties":true}]}}},"required":["index","id","seq","turn","role","text"],"additionalProperties":true}},"observedThroughSeq":{"type":"number"}},"required":["workerId","status","offset","limit","total","messages","observedThroughSeq"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/project-mode/src/host/index.ts","line":1043,"column":9},
+      sourceLocation: {"file":"packages/project-mode/src/host/index.ts","line":1044,"column":9},
     },
     'projectMode/mode': {
       service: 'projectMode',
@@ -1431,7 +1431,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         create: dsh_plugin_project_mode_projectMode_mode_result$schema,
         jsonSchemaError: 'typert tool schema: selected union branches overlap or have no required discriminator',
       },
-      sourceLocation: {"file":"packages/project-mode/src/host/index.ts","line":1097,"column":3},
+      sourceLocation: {"file":"packages/project-mode/src/host/index.ts","line":1098,"column":3},
     },
     'projectMode/setEnabled': {
       service: 'projectMode',
@@ -1508,7 +1508,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         create: dsh_plugin_project_mode_projectMode_setEnabled_result$schema,
         jsonSchemaError: 'typert tool schema: selected union branches overlap or have no required discriminator',
       },
-      sourceLocation: {"file":"packages/project-mode/src/host/index.ts","line":1102,"column":9},
+      sourceLocation: {"file":"packages/project-mode/src/host/index.ts","line":1103,"column":9},
     },
     'projectMode/snapshot': {
       service: 'projectMode',
@@ -1537,7 +1537,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         create: dsh_plugin_project_mode_projectMode_snapshot_result$schema,
         jsonSchemaError: 'typert tool schema: selected union branches overlap or have no required discriminator',
       },
-      sourceLocation: {"file":"packages/project-mode/src/host/index.ts","line":953,"column":9},
+      sourceLocation: {"file":"packages/project-mode/src/host/index.ts","line":954,"column":9},
     },
     'projectMode/timeline': {
       service: 'projectMode',
@@ -1600,7 +1600,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         create: dsh_plugin_project_mode_projectMode_timeline_result$schema,
         jsonSchema: {"type":"object","properties":{"workerId":{"type":"string"},"cwd":{"type":"string"},"status":{"oneOf":[{"type":"null","const":null},{"type":"string","enum":["busy","idle"]}]},"total":{"type":"number"},"hasMore":{"type":"boolean"},"observedThroughSeq":{"type":"number"},"turns":{"type":"array","items":{"type":"object","properties":{"turn":{"type":"number"},"startedAt":{"type":"number"},"finishedAt":{"type":"number"},"outcome":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"inputs":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"seq":{"type":"number"},"time":{"type":"number"},"text":{"type":"string"},"notice":{"type":"string","enum":["backgroundResult","workerResult"],"description":"A synthetic continuation label. Internal results stay in the native session."},"displayText":{"type":"string","description":"UI-only body without an exactly verified MoA transport/birth identity prefix; text stays original."},"attachments":{"type":"array","items":{"oneOf":[{"type":"object","properties":{"type":{"type":"string","const":"file"},"attachment":{"type":"object","properties":{"attachmentId":{"type":"string","description":"Opaque content-addressed storage identifier; never a filesystem path or bearer URL."},"name":{"type":"string","description":"Sanitized display filename, also the stored object's leaf name."},"bytes":{"type":"number","description":"Exact byte length."}},"required":["attachmentId","name","bytes"],"additionalProperties":true},"path":{"type":"string","description":"Native execution-world read path, when the attachment is locally accessible."}},"required":["type","attachment"],"additionalProperties":true},{"type":"object","properties":{"type":{"type":"string","const":"image"},"attachment":{"type":"object","properties":{"attachmentId":{"type":"string","description":"Opaque storage identifier; never a filesystem path or bearer URL."},"mediaType":{"type":"string","enum":["image/png","image/jpeg","image/webp","image/gif"],"description":"Media type verified from the stored bytes."},"bytes":{"type":"number","description":"Exact encoded byte length."},"width":{"type":"number","description":"Intrinsic encoded width in pixels."},"height":{"type":"number","description":"Intrinsic encoded height in pixels."},"name":{"type":"string","description":"Optional display name stripped of local path information."},"originalDimensions":{"type":"object","properties":{"width":{"type":"number"},"height":{"type":"number"}},"required":["width","height"],"additionalProperties":true,"description":"Input dimensions after applying EXIF orientation and before normalization scaling. Present only when normalization reduced the image."}},"required":["attachmentId","mediaType","bytes","width","height"],"additionalProperties":true},"path":{"type":"string","description":"Native execution-world read path, when the attachment is locally accessible."}},"required":["type","attachment"],"additionalProperties":true}]}},"actor":{"type":"string","enum":["user","coordinator","agent"]}},"required":["id","seq","time","text"],"additionalProperties":true}},"outputs":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"seq":{"type":"number"},"time":{"type":"number"},"text":{"type":"string"},"notice":{"type":"string","enum":["backgroundResult","workerResult"],"description":"A synthetic continuation label. Internal results stay in the native session."},"displayText":{"type":"string","description":"UI-only body without an exactly verified MoA transport/birth identity prefix; text stays original."},"attachments":{"type":"array","items":{"oneOf":[{"type":"object","properties":{"type":{"type":"string","const":"file"},"attachment":{"type":"object","properties":{"attachmentId":{"type":"string","description":"Opaque content-addressed storage identifier; never a filesystem path or bearer URL."},"name":{"type":"string","description":"Sanitized display filename, also the stored object's leaf name."},"bytes":{"type":"number","description":"Exact byte length."}},"required":["attachmentId","name","bytes"],"additionalProperties":true},"path":{"type":"string","description":"Native execution-world read path, when the attachment is locally accessible."}},"required":["type","attachment"],"additionalProperties":true},{"type":"object","properties":{"type":{"type":"string","const":"image"},"attachment":{"type":"object","properties":{"attachmentId":{"type":"string","description":"Opaque storage identifier; never a filesystem path or bearer URL."},"mediaType":{"type":"string","enum":["image/png","image/jpeg","image/webp","image/gif"],"description":"Media type verified from the stored bytes."},"bytes":{"type":"number","description":"Exact encoded byte length."},"width":{"type":"number","description":"Intrinsic encoded width in pixels."},"height":{"type":"number","description":"Intrinsic encoded height in pixels."},"name":{"type":"string","description":"Optional display name stripped of local path information."},"originalDimensions":{"type":"object","properties":{"width":{"type":"number"},"height":{"type":"number"}},"required":["width","height"],"additionalProperties":true,"description":"Input dimensions after applying EXIF orientation and before normalization scaling. Present only when normalization reduced the image."}},"required":["attachmentId","mediaType","bytes","width","height"],"additionalProperties":true},"path":{"type":"string","description":"Native execution-world read path, when the attachment is locally accessible."}},"required":["type","attachment"],"additionalProperties":true}]}},"actor":{"type":"string","enum":["user","coordinator","agent"]}},"required":["id","seq","time","text"],"additionalProperties":true}},"artifacts":{"type":"array","items":{"type":"object","properties":{"path":{"type":"string"},"description":{"type":"string"},"kind":{"type":"string","enum":["presented","changed"]},"seq":{"type":"number"},"time":{"type":"number"}},"required":["path","kind","seq","time"],"additionalProperties":true}}},"required":["turn","startedAt","outcome","inputs","outputs","artifacts"],"additionalProperties":true}}},"required":["workerId","status","total","hasMore","observedThroughSeq","turns"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/project-mode/src/host/index.ts","line":1066,"column":10},
+      sourceLocation: {"file":"packages/project-mode/src/host/index.ts","line":1067,"column":10},
     },
   },
 }, z)

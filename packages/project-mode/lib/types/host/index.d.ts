@@ -14,6 +14,7 @@ declare module "@deepseek-ai/dsh-llm" {
             completionId: string;
             workerId: SessionId;
             workerTurn: number;
+            completedInputIds?: string[];
             senderSessionId?: string;
             senderName?: string;
         };

@@ -3094,8 +3094,8 @@ var MoAMessageBroker = class {
 				...route,
 				state: "waiting"
 			});
-			await this.ports.deliver(envelope, signal);
-			let result = await this.awaitAnswer(actor, answer, input.timeout_ms, signal, requestId, input.target);
+			const inputId = await this.ports.deliver(envelope, signal);
+			let result = await this.awaitAnswer(actor, answer, input.timeout_ms, signal, requestId, input.target, inputId);
 			result = await this.withRouteLock(rootId, requestId, async () => {
 				const current = this.ports.getRoute(rootId, requestId);
 				this.waits.delete(waitKey);
@@ -3123,7 +3123,7 @@ var MoAMessageBroker = class {
 			});
 		}
 	}
-	async awaitAnswer(actor, answer, timeoutMs, signal, requestId, targetId) {
+	async awaitAnswer(actor, answer, timeoutMs, signal, requestId, targetId, inputId) {
 		let wake;
 		let changed = new Promise((resolve) => {
 			wake = resolve;
@@ -3140,12 +3140,17 @@ var MoAMessageBroker = class {
 					status: "interrupted",
 					requestId
 				};
-				const key = JSON.stringify(messages.map((m) => m.id));
 				const remaining = deadline - Date.now();
 				if (remaining <= 0) return {
 					status: "timeout",
 					requestId
 				};
+				for (const { source } of messages) if (source.kind === "project-mode-result" && source.workerId === targetId && source.completedInputIds?.includes(inputId)) return {
+					status: "reported",
+					requestId,
+					completionId: source.completionId
+				};
+				const key = JSON.stringify(messages.map((m) => m.id));
 				const iteration = new AbortController();
 				const abort = new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), {
 					once: true,
@@ -3627,7 +3632,7 @@ function createPeerMessenger(broker) {
 	return defineTool({
 		name: moaToolNames.message,
 		nativeOnly: true,
-		description: "Send a notification or ask another MoA agent a question. Answer an existing request with mode=notify and reply_to, not a new request. Requests wait for an explicit answer, timeout, or priority input.",
+		description: "Send a notification or ask another MoA agent a question. Answer an existing request with mode=notify and reply_to, not a new request. Requests wait for an answer, matching final report, timeout, or priority input.",
 		parameters: {
 			target: {
 				type: "string",
@@ -4098,6 +4103,7 @@ var CompletionOutbox = class {
 			}
 			const senderName = this.host.worker(r, workerId).name;
 			const header = `Worker ${senderName} (${workerId}), turn ${finished.turn}, outcome ${finished.reason}.`;
+			const hasReport = finished.reason === "completed" && deliveredContent.some((block) => block.type === "text" && block.text.trim());
 			const message = createUserMessage({
 				source: {
 					kind: "project-mode-result",
@@ -4105,6 +4111,7 @@ var CompletionOutbox = class {
 					completionId: id,
 					workerId,
 					workerTurn: finished.turn,
+					...hasReport ? { completedInputIds: finished.messageIds } : {},
 					senderSessionId: workerId,
 					senderName
 				},

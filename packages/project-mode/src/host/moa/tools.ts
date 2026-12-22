@@ -271,7 +271,7 @@ export function createPeerMessenger(broker: MoAMessageBroker) {
     name: moaToolNames.message,
     nativeOnly: true,
     description:
-      "Send a notification or ask another MoA agent a question. Answer an existing request with mode=notify and reply_to, not a new request. Requests wait for an explicit answer, timeout, or priority input.",
+      "Send a notification or ask another MoA agent a question. Answer an existing request with mode=notify and reply_to, not a new request. Requests wait for an answer, matching final report, timeout, or priority input.",
     parameters: {
       target: {
         type: "string",
