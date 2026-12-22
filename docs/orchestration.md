@@ -22,7 +22,7 @@
 
 主助手通过 `moa_dispatch` 的 `tasks` 分配工作。每项任务用 `name` 写明职责，把目标、范围限制和所需证据一起写进 `task`。补充问题可以用 `moa_message` 交回原负责人。
 
-`role` 按所需工具选择。例如，同样是复核一次发布，核对本地日志和截图可以用 `Reader`，查阅网页和文件可以用 `Researcher`。这两种角色都是只读的。需要运行命令、修改文件或执行测试时，用具备相应 DSH 权限的 `Executor`。
+按整项工作需要选择 [`access`](moa-architecture.md#选择角色)。核对本地日志和截图用 `read_only`，查阅网页和文件用 `read_and_search_web`，读写本地文件用 `read_write`，运行命令或测试用 `read_write_and_run`。工具权限仍受 DSH 限制。
 
 主持人和记录员是任务分工。主助手先创建这名助手，再把它的实际会话 ID 填入其他成员的 `reportTo`。该字段只决定谁接收汇报，各成员仍由原创建者管理。主助手可以用 `moa_observe` 等待直接子助手的进展。
 

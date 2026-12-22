@@ -14,7 +14,7 @@ Use the six tools above in new requests. Remove references to the retired notes,
 
 With the default `thinCoordinator: true`, Workers locate and inspect files and execute commands. `coordinatorHeavyTools` reserves `pwsh`, `bash`, `job_list`, `job_output`, `job_kill`, `working_directory`, `apply_patch`, `edit`, `write`, `glob`, `read`, `grep`, `read_image`, `web_search` and `web_fetch` for Workers. Assigning more Workers or receiving reports leaves the Coordinator’s tool list unchanged. Full reports arrive automatically. Use `moa_observe` to inspect progress or reread a direct child's messages.
 
-The required `tasks` array starts one to twenty native Workers. Each starts fresh unless its own `source` selects a conversation to inherit. Each item specifies a role and assignment, including any relevant context, corrections or attachment references. The result contains admission receipts. Each Worker reports when it finishes.
+The required `tasks` array starts one to twenty native Workers. Each starts fresh unless its own `source` selects a conversation to inherit. Each item specifies the assignment and the tool access needed to complete it. The result contains admission receipts. Each Worker reports when it finishes.
 
 ```json
 {
@@ -22,13 +22,13 @@ The required `tasks` array starts one to twenty native Workers. Each starts fres
     {
       "name": "implementation",
       "task": "Implement the requested feature. Limit changes to the CLI package. Run its tests and report the changed paths, test command and exit code.",
-      "role": "Executor",
+      "access": "read_write_and_run",
       "effort": "high"
     },
     {
       "name": "check edge cases",
       "task": "Read the existing CLI specification and identify edge cases with file and line references.",
-      "role": "Reader",
+      "access": "read_only",
       "effort": "medium"
     }
   ]
@@ -37,7 +37,8 @@ The required `tasks` array starts one to twenty native Workers. Each starts fres
 
 | moa_dispatch item | Meaning |
 | --- | --- |
-| `name`, `task`, `role` | Required task name, complete assignment and tool access role. |
+| `name`, `task` | Required task name and complete assignment. |
+| `access` or `role` | Supply exactly one per item. New calls use `access`. Saved calls can keep `role`. |
 | `source` | Optional session ID of an active team member. The new Worker inherits that member's committed conversation, including file reads and other tool results. Omit or leave blank for an independent assignment. |
 | `workspace` | `shared` by default. Request `isolated` explicitly for a separate Git worktree. |
 | `effort` | Optional per-worker reasoning effort routing (`low`, `medium`, `high`), applied via native `agent.model.select()`. |
@@ -45,22 +46,22 @@ The required `tasks` array starts one to twenty native Workers. Each starts fres
 | `reportTo` | Optional actual Coordinator or active Worker session ID; omit it to report to the creator. Role labels such as `creator` are not IDs. |
 | `nested` | Defaults to `false`; explicitly permits this child to create/manage a further team. |
 
-A follow-up for the same Worker can use `moa_message`. To change roles, pass the reporting Worker’s ID in the receiving item, for example `{"name":"implement","role":"Executor","source":"<worker-id>","task":"Implement and test the reported fix."}`. This copies the selected history into the new conversation. DSH checks file versions and permissions in the receiving session.
+A follow-up for the same Worker can use `moa_message`. To hand a finding to a Worker who can implement and test it, pass the reporting Worker's ID in the receiving item, for example `{"name":"implement","access":"read_write_and_run","source":"<worker-id>","task":"Implement and test the reported fix."}`. This copies the selected history into the new conversation. DSH checks file versions and permissions in the receiving session.
 
 ### Choose a role by the tools needed
 
-Give the assignment a descriptive `name`, such as “trace the request” or “check the fix”. For new `moa_dispatch` and `moa_branch` calls, choose a `role` from the table below. DSH determines which tools and permissions are available in the current session.
+For each `moa_dispatch` item and each `moa_branch` call, choose `access` for the whole assignment. DSH still controls tool availability, approval and sandbox permissions.
 
-| Role | Tool access |
-| --- | --- |
-| `Executor` | Native execution tools, including commands, edits, builds and tests when permitted. |
-| `Reader` | Read-only local files and images via `glob`, `grep`, `read` and `read_image`. No shell or web access. |
-| `Editor` | Local reads plus `write`, `edit` and `apply_patch` when supplied by DSH. File permissions still apply. No shell or web access. |
-| `Researcher` | Read-only web and file lookup via `web_search`, `web_fetch`, `glob`, `grep` and `read`. No shell access. |
+| `access` | Recorded `role` | Tool access within DSH permissions |
+| --- | --- | --- |
+| `read_write_and_run` | `Executor` | Native tools, including commands, edits, builds and tests. |
+| `read_only` | `Reader` | Local files and images via `glob`, `grep`, `read` and `read_image`. |
+| `read_write` | `Editor` | Local reads plus `write`, `edit` and `apply_patch`. No shell. |
+| `read_and_search_web` | `Researcher` | Read-only web and file lookup via `web_search`, `web_fetch`, `glob`, `grep` and `read`. |
 
-An investigation or independent check can use any of these roles. For example, use `Reader` to compare a local trace with a screenshot or `Executor` to reproduce the failure with a command. Use `moa_message` to follow up with an existing Worker.
+Use `read_only` to compare a local trace with a screenshot. If the same Worker will reproduce a failure, edit the code and run tests, select `read_write_and_run` at dispatch.
 
-Restored Workers keep their original role restrictions within the current DSH permissions. For example, a legacy `Critic` keeps local file and image access, while an `Investigator` can also look up web sources. Update saved requests to use the new role list before submitting them.
+Existing requests using `role` remain valid. Supplying both fields or omitting both fails validation before admission. Restored Workers keep their original restrictions. For example, a legacy `Critic` keeps local file and image access, while an `Investigator` can also look up web sources.
 
 An invalid `reportTo` returns `moa/invalid-report-to`, identifies the item field, and explains how to omit the field or supply an actual session ID. Recipient membership is checked for the entire batch before reserving identities or admitting children. A caller outside the enabled MoA family still receives the separate `moa/not-member` error.
 
@@ -77,12 +78,12 @@ Each assignment starts with the Worker's actual ID, role, working directory and 
   "source": "<source-session-id>",
   "name": "check the alternative explanation",
   "task": "Check the proposed explanation using only the local failure logs. Cite any conflicting entries.",
-  "role": "Reader",
+  "access": "read_only",
   "reportTo": "<recipient-session-id>"
 }
 ```
 
-For a direct handoff, `{"name":"Fix and verify the reported discrepancy","role":"Executor"}` is sufficient. By default the Worker sees the caller's original request and committed tool results. The name gives the scope unless a more detailed `task` is provided.
+For a direct handoff, `{"name":"Fix and verify the reported discrepancy","access":"read_write_and_run"}` is sufficient. The required `name` gives the scope unless a more detailed `task` is provided. Supply exactly one of `access` and the legacy `role`. The optional `workspace`, `effort`, `model`, `reportTo` and `nested` fields work as in [moa_dispatch](#moa_dispatch).
 
 Omit `source` or leave it blank to inherit the caller's committed history. To reuse evidence already gathered by another member, pass that member's session ID. An explicit ID must belong to the current project.
 

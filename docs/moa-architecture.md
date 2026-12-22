@@ -6,16 +6,16 @@ MoA+ v0.4.1 在 DeepSeek Harness 中提供六个协调工具。主助手理解�
 
 ## 选择角色
 
-分派任务和创建分支时，用 `name` 写明职责，用 `role` 选择所需的工具。实际可用的工具和权限由 DSH 提供。
+新建任务或分支时，用 `name` 写明职责，用 `access` 选择完成整项工作所需的工具。实际工具、审批和沙箱权限仍由 DSH 决定。会话记录和 `moa_observe` 保留对应的 `role`。
 
-| 角色 | 工具范围 |
-| --- | --- |
-| `Executor` | 在 DSH 授权范围内运行命令、修改文件、构建和测试。 |
-| `Reader` | 只读检索本地文件、查看文本和图片。不能执行命令或访问网页。 |
-| `Editor` | 读取本地材料，创建或编辑文件。只使用原生文件工具和助手间通信。 |
-| `Researcher` | 只读检索网页和文件。不能执行命令。 |
+| `access` | 记录中的角色 | 工具范围 |
+| --- | --- | --- |
+| `read_write_and_run` | `Executor` | 运行命令、修改文件、构建和测试。 |
+| `read_only` | `Reader` | 只读检索本地文件、查看文本和图片。 |
+| `read_write` | `Editor` | 用原生文件工具读写本地文件，不能运行命令。 |
+| `read_and_search_web` | `Researcher` | 只读检索网页和文件。 |
 
-调查或复核都可以按需要选人。对照截图和日志用 `Reader`，查询官方文档用 `Researcher`，需要实际运行命令复现故障时用 `Executor`。
+核对截图和日志可用 `read_only`。如果同一人要复现故障、修改代码并运行测试，可以直接用 `moa_branch` 交接，参数只需 `{"name":"修复并验证故障","access":"read_write_and_run"}`。
 
 默认开启 `thinCoordinator`。主助手分配任务并汇总结果，子助手负责查找文件、读取内容和执行操作。设置 `thinCoordinator: false` 后，主助手也可以直接使用 DSH 授权的执行工具。
 
@@ -43,7 +43,7 @@ MoA+ v0.4.1 在 DeepSeek Harness 中提供六个协调工具。主助手理解�
 
 - **保留旧环境和会话。** 使用[新版安装步骤](quickstart.md)在新目录中准备 Web 环境。Desktop Next 请先退出应用，完整备份后按[原生兼容说明](native-compatibility.md)检查运行时。仅替换插件可能遗漏配套的原生改动。
 - **更新自定义提示词。** 即使只分派一项任务，也用 `moa_dispatch` 的 `tasks` 数组。用 `moa_message` 请原负责人继续工作。旧配置中的 `completionVerification`、`maxVerificationReworks`、`verificationTimeoutMs` 可以移除。
-- **检查保存的任务模板。** 若旧模板把限制或证据要求写在单独的字段里，请把内容合并到 `task`，删除原字段和重复的说明。新的 `moa_dispatch` 和 `moa_branch` 请求按所需工具选择 `Reader`、`Editor`、`Executor` 或 `Researcher`。恢复旧会话时，已有助手保留原角色的工具范围。例如，原来的 `Critic` 可以查阅本地文件和图片，`Investigator` 还可以检索网页。
+- **检查保存的任务模板。** `moa_dispatch` 的每一项和每次 `moa_branch` 调用都必须在 `access` 与旧字段 `role` 中二选一。旧模板可沿用 `role`，已创建的助手保留原角色的工具范围。若限制或证据要求原本单列，请将其合并到 `task` 并删除旧字段。
 - **确认写入位置。** 把原有的 `workspace: "auto"` 改成 `"shared"` 或 `"isolated"`。并行写入默认也使用同一目录。独立工作树中的修改需要先用 Git 检查、合入，再销毁子助手。
 - **保留需要的成果。** 新会话默认完整回传报告，不再创建笔记和共享上下文模板。若旧配置中已设置 `workerReportInlineMaxChars`，移除该项即可恢复完整投递。需要复用的结论可以交给 `Editor` 写入项目文件，也可以直接追问原助手。
 
