@@ -143,8 +143,7 @@ const assignment = z.object({
   model: optionalText,
 }).strict();
 const assignmentSchema = z.object({ tasks: z.array(assignment).min(1).max(20) });
-// Prior native calls can be replayed with an explicit name and scope.
-const branchSchema = assignment.extend({ name: assignment.shape.name.optional(), task: optionalText });
+const branchSchema = assignment.extend({ task: optionalText });
 const assignmentParameters = {
   name: { type: "string", required: true },
   task: { type: "string", required: true },
@@ -211,16 +210,16 @@ export function createWorkDispatcher(agents: MoAAgents) {
 export function createContextBrancher(agents: MoAAgents) {
   return defineTool({
     name: moaToolNames.branch,
-    description: "Transfer the complete request and its history to one worker.",
+    description:
+      "Hand off the original request and committed tool results to a specialist in a new branch.",
     parameters: {
       source: {
         type: "string",
         description: "Omit for the caller's history. An explicit member ID copies only that member's history.",
       },
-      role: assignmentParameters.role,
-      workspace: assignmentParameters.workspace,
-      effort: assignmentParameters.effort,
-      model: assignmentParameters.model,
+      ...assignmentParameters,
+      name: { type: "string", required: true, description: "Short assignment within the inherited conversation." },
+      task: { type: "string", description: "Optional detailed scope in place of the short assignment." },
     },
     output,
     async execute(args, exec) {
@@ -230,7 +229,7 @@ export function createContextBrancher(agents: MoAAgents) {
         await agents.branch(
           exec.agent,
           source === undefined ? exec.agent.id : SessionId(source),
-          { ...item, name: item.name ?? item.role, task: item.task ?? item.name ?? "" },
+          { ...item, task: item.task ?? item.name },
           toolOperationId(exec),
           exec.signal,
         ),

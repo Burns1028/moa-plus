@@ -2239,7 +2239,7 @@ var WorkerOperations = class {
 					parent: agent,
 					prompt: [{
 						type: "text",
-						text: [options?.identity, req.task].filter(Boolean).join("\n\n")
+						text: options ? `${options.identity}\n\n${req.task}` : req.task
 					}],
 					cwd: options?.cwd ?? this.host.ctx.workingDirectory.get(agent.session)
 				}
@@ -3484,10 +3484,7 @@ const assignment = z.object({
 	model: optionalText
 }).strict();
 const assignmentSchema = z.object({ tasks: z.array(assignment).min(1).max(20) });
-const branchSchema = assignment.extend({
-	name: assignment.shape.name.optional(),
-	task: optionalText
-});
+const branchSchema = assignment.extend({ task: optionalText });
 const assignmentParameters = {
 	name: {
 		type: "string",
@@ -3558,16 +3555,22 @@ function createWorkDispatcher(agents) {
 function createContextBrancher(agents) {
 	return defineTool({
 		name: moaToolNames.branch,
-		description: "Transfer the complete request and its history to one worker.",
+		description: "Hand off the original request and committed tool results to a specialist in a new branch.",
 		parameters: {
 			source: {
 				type: "string",
 				description: "Omit for the caller's history. An explicit member ID copies only that member's history."
 			},
-			role: assignmentParameters.role,
-			workspace: assignmentParameters.workspace,
-			effort: assignmentParameters.effort,
-			model: assignmentParameters.model
+			...assignmentParameters,
+			name: {
+				type: "string",
+				required: true,
+				description: "Short assignment within the inherited conversation."
+			},
+			task: {
+				type: "string",
+				description: "Optional detailed scope in place of the short assignment."
+			}
 		},
 		output,
 		async execute(args, exec) {
@@ -3575,8 +3578,7 @@ function createContextBrancher(agents) {
 			const { source, ...item } = branchSchema.parse(args);
 			return JSON.stringify(await agents.branch(exec.agent, source === void 0 ? exec.agent.id : SessionId(source), {
 				...item,
-				name: item.name ?? item.role,
-				task: item.task ?? item.name ?? ""
+				task: item.task ?? item.name
 			}, toolOperationId(exec), exec.signal));
 		}
 	});
@@ -4274,11 +4276,7 @@ function birthIdentity(record, worker) {
 	}
 	return {
 		messageId: assignment.messageId,
-		prefixes,
-		handoff: descriptor.forkOperation && !worker.description && typeof descriptor.role === "string" ? identityMessage({
-			...identity,
-			role: descriptor.role
-		}) : void 0
+		prefixes
 	};
 }
 /** Project only exactly verified wrappers; durable dialogue text stays intact. */
@@ -4332,13 +4330,11 @@ async function readWorkerTimeline(host, parentId, workerId, limit, signal) {
 			});
 			if (event.type === "user/message" && (event.data.source.kind === "user" || event.data.source.kind === "project-mode-assignment" || event.data.source.kind === "moa-message")) {
 				const presentation = displayText(event.data, birth);
-				const handoff = birth?.messageId === event.data.id && event.data.content.length === 1 && event.data.content[0]?.type === "text" && event.data.content[0].text === birth.handoff;
 				current.inputs.push({
 					id: event.data.id,
 					seq: event.seq,
 					time: event.time,
 					...messageContent(host.ctx, event.data.content),
-					...handoff ? { notice: "handoff" } : {},
 					...presentation === void 0 ? {} : { displayText: presentation },
 					actor: event.data.source.kind === "moa-message" ? event.data.source.senderId === record.project.coordinatorSessionId ? "coordinator" : "agent" : assignments.has(event.data.id) || event.data.source.kind === "project-mode-assignment" ? "coordinator" : "user"
 				});
