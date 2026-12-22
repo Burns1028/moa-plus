@@ -657,6 +657,14 @@ it("Fork carries selected source history into a fresh child identity", async () 
       (f.ctx.projectMode as any).access,
       (f.ctx.projectMode as any).workers,
     );
+    await expect(controls.branch(
+      agent, agent.id,
+      { name: "rejected", task: "inspect", role: "Reader", reportTo: "not-a-member" },
+      "invalid-recipient", new AbortController().signal,
+    )).rejects.toThrow("moa/invalid-report-to");
+    const rejected = (f.ctx.projectMode as any).access.record(agent.id);
+    expect(rejected.operations).not.toHaveProperty("moa:fork:invalid-recipient");
+    expect(rejected.workers).toHaveLength(0);
     const receipt = await controls.branch(
       agent,
       agent.id,

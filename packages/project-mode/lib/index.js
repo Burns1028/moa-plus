@@ -1781,7 +1781,7 @@ var MoAAgents = class {
 		this.dispatches.set(key, work);
 		return work;
 	}
-	async startAssignments(agent, tasks, operationId, signal, seed) {
+	validateAssignments(agent, tasks) {
 		if (!tasks.length || tasks.length > 20) throw new Error("moa/invalid-task-batch-size");
 		const record = this.host.record(agent.id) ?? this.host.owner(agent.id);
 		if (!record || record.project.mode !== "enabled" || this.host.ctx.agents.get(agent.id) !== agent) throw new Error("moa/not-member");
@@ -1791,6 +1791,11 @@ var MoAAgents = class {
 			const reportTo = item.reportTo ?? agent.id;
 			if (reportTo !== rootId && !record.workers.some((w) => w.id === reportTo && w.lifecycle === "active")) throw new Error(`moa/invalid-report-to: tasks[${index}].reportTo ${JSON.stringify(reportTo)} is not an active MoA session ID. Omit reportTo to report to the creating Agent (${agent.id}), or use the actual session ID of the project Coordinator or an active Worker. Role labels are not session IDs.`);
 		}
+		return record;
+	}
+	async startAssignments(agent, tasks, operationId, signal, seed) {
+		const record = this.validateAssignments(agent, tasks);
+		const rootId = SessionId(record.project.coordinatorSessionId);
 		const batchKey = `moa:task:${operationId}`;
 		let ids = this.host.record(rootId)?.operations[batchKey];
 		if (!ids) {
@@ -1922,8 +1927,7 @@ var MoAAgents = class {
 		return results;
 	}
 	async branch(agent, sourceId, item, operationId, signal) {
-		const record = this.host.record(agent.id) ?? this.host.owner(agent.id);
-		if (!record || record.project.mode !== "enabled" || this.host.ctx.agents.get(agent.id) !== agent) throw new Error("moa/not-member");
+		const record = this.validateAssignments(agent, [item]);
 		if (sourceId !== record.project.coordinatorSessionId && !record.workers.some((w) => w.id === sourceId && w.lifecycle === "active")) throw new Error("moa/not-member");
 		const rootId = SessionId(record.project.coordinatorSessionId);
 		const key = `moa:fork:${operationId}`;
@@ -3068,7 +3072,7 @@ function createContextBrancher(agents) {
 		parameters: {
 			source: {
 				type: "string",
-				description: "Source session ID. Defaults to the calling agent."
+				description: "Omit for the caller's history. An explicit member ID copies only that member's history."
 			},
 			...assignmentParameters,
 			name: {

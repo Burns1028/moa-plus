@@ -81,7 +81,7 @@ Each assignment starts with the Worker's actual ID, role, working directory and 
 }
 ```
 
-For a direct handoff, `{"name":"Fix and verify the reported discrepancy","role":"Executor"}` is sufficient. The Worker sees the original request and committed tool results. The name gives the scope unless a more detailed `task` is provided.
+For a direct handoff, `{"name":"Fix and verify the reported discrepancy","role":"Executor"}` is sufficient. By default the Worker sees the caller's original request and committed tool results. The name gives the scope unless a more detailed `task` is provided.
 
 Omit `source` or leave it blank to inherit the caller's committed history. To reuse evidence already gathered by another member, pass that member's session ID. An explicit ID must belong to the current project.
 

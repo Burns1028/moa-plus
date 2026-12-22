@@ -199,13 +199,7 @@ export class MoAAgents {
     this.dispatches.set(key, work);
     return work;
   }
-  private async startAssignments(
-    agent: Agent,
-    tasks: WorkAssignment[],
-    operationId: string,
-    signal: AbortSignal,
-    seed?: readonly SessionEvent[],
-  ) {
+  private validateAssignments(agent: Agent, tasks: WorkAssignment[]) {
     if (!tasks.length || tasks.length > 20)
       throw new Error("moa/invalid-task-batch-size");
     const record = this.host.record(agent.id) ?? this.host.owner(agent.id);
@@ -237,6 +231,17 @@ export class MoAAgents {
           `moa/invalid-report-to: tasks[${index}].reportTo ${JSON.stringify(reportTo)} is not an active MoA session ID. Omit reportTo to report to the creating Agent (${agent.id}), or use the actual session ID of the project Coordinator or an active Worker. Role labels are not session IDs.`,
         );
     }
+    return record;
+  }
+  private async startAssignments(
+    agent: Agent,
+    tasks: WorkAssignment[],
+    operationId: string,
+    signal: AbortSignal,
+    seed?: readonly SessionEvent[],
+  ) {
+    const record = this.validateAssignments(agent, tasks);
+    const rootId = SessionId(record.project.coordinatorSessionId);
     const batchKey = `moa:task:${operationId}`;
     let ids = this.host.record(rootId)?.operations[batchKey] as
       | string[]
@@ -406,13 +411,7 @@ export class MoAAgents {
     operationId: string,
     signal: AbortSignal,
   ) {
-    const record = this.host.record(agent.id) ?? this.host.owner(agent.id);
-    if (
-      !record ||
-      record.project.mode !== "enabled" ||
-      this.host.ctx.agents.get(agent.id) !== agent
-    )
-      throw new Error("moa/not-member");
+    const record = this.validateAssignments(agent, [item]);
     if (
       sourceId !== record.project.coordinatorSessionId &&
       !record.workers.some((w) => w.id === sourceId && w.lifecycle === "active")

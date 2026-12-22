@@ -201,7 +201,7 @@ export function createContextBrancher(agents: MoAAgents) {
     parameters: {
       source: {
         type: "string",
-        description: "Source session ID. Defaults to the calling agent.",
+        description: "Omit for the caller's history. An explicit member ID copies only that member's history.",
       },
       ...assignmentParameters,
       name: { type: "string", required: true, description: "Short assignment within the inherited conversation." },
