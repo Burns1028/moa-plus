@@ -236,7 +236,8 @@ function watchActivity(
 ): () => void {
   // Protocol waits own their timeout, inbox interruption and final Tool Result.
   const args = activity.execution.arguments as { mode?: unknown; wait?: unknown } | undefined;
-  if ((activity.execution.name === moaToolNames.message && args?.mode === "request") ||
+  if (activity.execution.name === moaToolNames.branch ||
+      (activity.execution.name === moaToolNames.message && args?.mode === "request") ||
       (activity.execution.name === moaToolNames.observe && args?.wait)) return () => {};
   const started = Date.now();
   const abort = new AbortController();

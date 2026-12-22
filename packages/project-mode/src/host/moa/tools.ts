@@ -228,7 +228,7 @@ export function createContextBrancher(agents: MoAAgents) {
       );
       // Keep saved scoped branches asynchronous. New whole-request handoffs
       // use the same interruptible wait and the same native inbox as observe.
-      if (item.name || item.task || item.reportTo) return JSON.stringify(receipt);
+      if (item.name || item.reportTo) return JSON.stringify(receipt);
       const { reason, children } = await agents.observe(exec.agent, {
         ids: [receipt!.workerId], wait: "all", timeoutMs: null,
       }, exec.signal);

@@ -879,7 +879,7 @@ async function bindBackground(ctx, agent, config) {
 }
 function watchActivity(ctx, agent, activity, config) {
 	const args = activity.execution.arguments;
-	if (activity.execution.name === moaToolNames.message && args?.mode === "request" || activity.execution.name === moaToolNames.observe && args?.wait) return () => {};
+	if (activity.execution.name === moaToolNames.branch || activity.execution.name === moaToolNames.message && args?.mode === "request" || activity.execution.name === moaToolNames.observe && args?.wait) return () => {};
 	const started = Date.now();
 	const abort = new AbortController();
 	const signal = AbortSignal.any([activity.execution.signal, abort.signal]);
@@ -3621,7 +3621,7 @@ function createContextBrancher(agents) {
 				name: item.name ?? item.role,
 				task: item.task ?? item.name ?? ""
 			}, toolOperationId(exec), exec.signal);
-			if (item.name || item.task || item.reportTo) return JSON.stringify(receipt);
+			if (item.name || item.reportTo) return JSON.stringify(receipt);
 			const { reason, children } = await agents.observe(exec.agent, {
 				ids: [receipt.workerId],
 				wait: "all",

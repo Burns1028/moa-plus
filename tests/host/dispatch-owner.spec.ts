@@ -19,8 +19,8 @@ function call(args: object, name = "moa_dispatch"): StreamChunk[] {
   ];
 }
 
-async function start() {
-  const f = await fixture();
+async function start(options?: Parameters<typeof fixture>[1]) {
+  const f = await fixture(undefined, options);
   onTestFinished(() => f.dispose());
   const { agent } = await f.ctx.agents.create({
     sessionId: SessionId("dispatch"), meta: { cwd: f.root },
@@ -308,8 +308,8 @@ it.each([
   expect(agent.session.snapshotEvents().filter(e => e.type === "turn/start")).toHaveLength(1);
 });
 
-it("hands the original goal to a single owner without a second scope or a duplicated request", async () => {
-  const { ctx, agent, adapter, root } = await start();
+it.each([{}, { task: "Complete and verify the file." }])("keeps one handoff and its report in a single native turn (%j)", async scope => {
+  const { ctx, agent, adapter, root } = await start({ backgroundStrategy: "new-message", backgroundAfterSeconds: 0 });
   await ctx.plugin(await import("@deepseek-ai/dsh-tool-fs"));
   const input = join(root, "input.txt"), output = join(root, "output.txt");
   await writeFile(input, "reference=Q-427");
@@ -319,7 +319,7 @@ it("hands the original goal to a single owner without a second scope or a duplic
     if (request.sessionId === agent.id) {
       if (!sent) {
         sent = true;
-        return call({ access: "read_write_and_run" }, "moa_branch");
+        return call({ access: "read_write_and_run", ...scope }, "moa_branch");
       }
       return response("Complete.");
     }
@@ -339,19 +339,22 @@ it("hands the original goal to a single owner without a second scope or a duplic
   const first = child[0]!.messages;
   expect(JSON.stringify(first).split(goal)).toHaveLength(2);
   const identity = first.flatMap(m => m.content).find(b => b.type === "text" && b.text.startsWith("Agent ID:"));
-  expect(identity).toMatchObject({ type: "text", text: expect.stringMatching(/Role: LocalExecutor\n[\s\S]+Report to: dispatch$/) });
+  expect(identity).toMatchObject({ type: "text", text: expect.stringMatching(/Role: LocalExecutor\n[\s\S]+Report to: dispatch/) });
   expect(await readFile(output, "utf8")).toBe("Q-427");
   const controller = new AbortController();
   const timeline = ctx.projectMode.timeline(agent.id, child[0]!.sessionId!, 10, controller.signal)[Symbol.asyncIterator]();
   try {
     const { value } = await timeline.next();
-    expect(value.turns[0].inputs).toMatchObject([{ actor: "coordinator", notice: "handoff" }]);
+    expect(value.turns[0].inputs).toMatchObject([{
+      actor: "coordinator", ...("task" in scope ? { displayText: scope.task } : { notice: "handoff" }),
+    }]);
   } finally {
     controller.abort();
     await timeline.return?.();
   }
   const parent = adapter.requests.filter(r => r.sessionId === agent.id);
   expect(parent).toHaveLength(2);
+  expect(agent.session.snapshotEvents().filter(e => e.type === "turn/start")).toHaveLength(1);
   const messages = JSON.stringify(parent[1]!.messages);
   expect(messages.match(/Saved Q-427\./g)).toHaveLength(1);
   const result = parent[1]!.messages.find(m => m.role === "tool" && m.toolCallId === "moa_branch");
