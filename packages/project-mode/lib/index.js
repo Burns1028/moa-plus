@@ -4433,6 +4433,7 @@ const Config = z$1.object({
 	dataDirectory: z$1.string().default("."),
 	thinCoordinator: z$1.boolean().default(true),
 	coordinatorHeavyTools: z$1.array(z$1.string()).default([
+		"todo_write",
 		"pwsh",
 		"bash",
 		"job_list",

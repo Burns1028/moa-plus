@@ -87,7 +87,7 @@ it.each([
 
 it("offers parallel assignments for one answer and consumes both specialists' reports", async () => {
   const { ctx, agent, adapter } = await start();
-  for (const name of ["pwsh", "working_directory", "apply_patch", "glob", "read", "web_search", "job_output", "get_goal"]) ctx.tools.register(defineTool({
+  for (const name of ["todo_write", "pwsh", "working_directory", "apply_patch", "glob", "read", "web_search", "job_output", "get_goal"]) ctx.tools.register(defineTool({
     name, description: "Test tool", parameters: {},
     output: { schema: { type: "string" }, render: (_, text: string) => [{ type: "text", text }] },
     execute: async () => "ok",
@@ -124,7 +124,7 @@ it("offers parallel assignments for one answer and consumes both specialists' re
   expect(dispatch.parameters).not.toHaveProperty("properties.owner");
   expect(dispatch.description).toContain("Independent assignments run in parallel");
   for (const request of parent) {
-    for (const tool of ["pwsh", "working_directory", "apply_patch"])
+    for (const tool of ["todo_write", "pwsh", "working_directory", "apply_patch"])
       expect(request.tools?.map(t => t.name)).not.toContain(tool);
     expect(JSON.stringify(request.messages)).not.toMatch(/GUIDE\((pwsh|working_directory|apply_patch|glob|read|web_search)\)/);
     expect(request.tools?.map(t => t.name)).not.toContain("job_output");
@@ -156,7 +156,7 @@ it("offers parallel assignments for one answer and consumes both specialists' re
 it.each(["Editor", "Executor"])("%s writes a new nested file and reports in the same turn", async role => {
   const { ctx, agent, adapter, root } = await start();
   await ctx.plugin(await import("@deepseek-ai/dsh-tool-fs"));
-  const execution = ["pwsh", "job_list", "job_output", "job_kill"];
+  const execution = ["todo_write", "pwsh", "job_list", "job_output", "job_kill"];
   for (const name of execution) ctx.tools.register(defineTool({
     name, description: name, parameters: {},
     output: { schema: { type: "string" }, render: (_, text: string) => [{ type: "text", text }] },
