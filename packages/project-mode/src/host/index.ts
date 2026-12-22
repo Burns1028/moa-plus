@@ -645,9 +645,10 @@ export default class ProjectMode extends TypertRemoteService {
           this.mounted.set(agent, {
             key,
             allowsGuidance: section => {
-              // DSH groups the owner's job controls under a single tool:jobs section.
-              const name = section === "jobs" ? "job_output" : section;
-              return !deny.includes(name) && (!role || role.allow.includes(name));
+              // DSH publishes one section per group of related tools.
+              const names = section === "jobs" ? ["job_output", "job_list", "job_kill"]
+                : section === "goal" ? ["get_goal", "create_goal", "update_goal"] : [section];
+              return names.some(name => !deny.includes(name) && (!role || role.allow.includes(name)));
             },
             dispose: () => {
               for (const off of tools.reverse()) off();

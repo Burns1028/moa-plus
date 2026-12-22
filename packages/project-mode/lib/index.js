@@ -4518,6 +4518,11 @@ const Config = z$1.object({
 	dataDirectory: z$1.string().default("."),
 	thinCoordinator: z$1.boolean().default(true),
 	coordinatorHeavyTools: z$1.array(z$1.string()).default([
+		"todo_write",
+		"skill",
+		"create_goal",
+		"get_goal",
+		"update_goal",
 		"pwsh",
 		"bash",
 		"job_list",
@@ -5260,8 +5265,15 @@ let ProjectMode = (() => {
 						this.mounted.set(agent, {
 							key,
 							allowsGuidance: (section) => {
-								const name = section === "jobs" ? "job_output" : section;
-								return !deny.includes(name) && (!role || role.allow.includes(name));
+								return (section === "jobs" ? [
+									"job_output",
+									"job_list",
+									"job_kill"
+								] : section === "goal" ? [
+									"get_goal",
+									"create_goal",
+									"update_goal"
+								] : [section]).some((name) => !deny.includes(name) && (!role || role.allow.includes(name)));
 							},
 							dispose: () => {
 								for (const off of tools.reverse()) off();

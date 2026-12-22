@@ -87,7 +87,7 @@ it.each([
 
 it("offers parallel assignments for one answer and consumes both specialists' reports", async () => {
   const { ctx, agent, adapter } = await start();
-  for (const name of ["pwsh", "working_directory", "apply_patch", "glob", "read", "web_search", "job_output", "get_goal"]) ctx.tools.register(defineTool({
+  for (const name of ["pwsh", "working_directory", "apply_patch", "glob", "read", "web_search", "job_output", "get_goal", "create_goal", "update_goal", "todo_write", "skill"]) ctx.tools.register(defineTool({
     name, description: "Test tool", parameters: {},
     output: { schema: { type: "string" }, render: (_, text: string) => [{ type: "text", text }] },
     execute: async () => "ok",
@@ -131,7 +131,8 @@ it("offers parallel assignments for one answer and consumes both specialists' re
     expect(JSON.stringify(request.messages)).not.toMatch(/GUIDE\((pwsh|working_directory|apply_patch|glob|read|web_search)\)/);
     expect(request.tools?.map(t => t.name)).not.toContain("job_output");
     expect(JSON.stringify(request.messages)).not.toContain("GUIDE(jobs)");
-    expect(JSON.stringify(request.messages)).toContain("GUIDE(goal)");
+    expect(JSON.stringify(request.messages)).not.toContain("GUIDE(goal)");
+    expect(request.tools?.map(t => t.name).filter(name => !name.startsWith("moa_"))).toEqual([]);
     expect(request.tools).toEqual(parent[0]!.tools);
   }
   const roster = await ctx.projectMode.controlForAgent(agent, { action: "list" }, "list", new AbortController().signal);
