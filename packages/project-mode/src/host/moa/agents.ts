@@ -757,8 +757,6 @@ export class MoAAgents {
         input.history.limit < 0)
     )
       throw new Error("moa/invalid-history-window");
-    if (input.resultSeqs && input.ids?.length !== 1)
-      throw new Error("moa/select-one-worker");
     if (input.wait) this.waiting.add(agent.id);
     const rootId = SessionId(record.project.coordinatorSessionId);
     const deadline = input.timeoutMs === null ? null : Date.now() + (input.timeoutMs ?? 30000);
@@ -789,6 +787,9 @@ export class MoAAgents {
             input.ids.some((id) => !selected.some((worker) => worker.id === id))
           )
             throw new Error("moa/not-direct-child");
+          // Sequence numbers are local to the selected session. Omitted IDs select all direct children.
+          if (input.resultSeqs && selected.length !== 1)
+            throw new Error("moa/select-one-worker");
           const children = await Promise.all(
             selected.map(async (worker) => {
               const view = await this.host.view(worker, signal);

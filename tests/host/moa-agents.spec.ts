@@ -779,7 +779,7 @@ it("replays an admitted fork receipt without preparing a removed workspace again
   }
 });
 
-it("branches from the caller by default and honors only explicit member IDs", async () => {
+it("replays published role-based branches from explicit member IDs", async () => {
   const f = await fixture();
   const release = Promise.withResolvers<void>();
   const accepted = Promise.withResolvers<void>();
@@ -809,7 +809,7 @@ it("branches from the caller by default and honors only explicit member IDs", as
     expect(tool.parameters.properties).toHaveProperty("access");
     expect(tool.parameters.properties).not.toHaveProperty("source");
 
-    const branch = async (name: string, source?: string, task?: string) => {
+    const branch = async (name: string, source: string, task: string) => {
       const id = ToolCallId(name);
       let called = false;
       f.adapter.handler = async options => {
@@ -822,7 +822,7 @@ it("branches from the caller by default and honors only explicit member IDs", as
           return response("done");
         }
         called = true;
-        const args = JSON.stringify({ source, name, task, access: "read_only", workspace: "shared" });
+        const args = JSON.stringify({ source, name, task, role: "Reader", workspace: "shared" });
         const block = { type: "tool-call" as const, id, name: "moa_branch", arguments: args };
         return [
           { type: "block-start", index: 0, blockType: "tool-call" },
@@ -839,7 +839,7 @@ it("branches from the caller by default and honors only explicit member IDs", as
     const roster = () => f.ctx.projectMode.controlForAgent(
       agent, { action: "list" }, "list", new AbortController().signal,
     );
-    const pending = branch("from-caller");
+    const pending = branch("from-caller", agent.id, "from-caller");
     await accepted.promise;
     expect(await roster()).toHaveLength(1);
     release.resolve();
@@ -860,14 +860,12 @@ it("branches from the caller by default and honors only explicit member IDs", as
     );
     expect(await roster()).toHaveLength(2);
 
-    const invalid = await branch("from-nonmember", "self");
+    const invalid = await branch("from-nonmember", "self", "inspect");
     expect(invalid.isError).toBe(true);
     expect(JSON.stringify(invalid.content)).toContain("moa/not-member");
     expect(await roster()).toHaveLength(2);
-    expect((await branch("blank-source", "   ")).isError).not.toBe(true);
-    const third = f.adapter.requests.find(r => ![agent.id, first.sessionId, second.sessionId].includes(r.sessionId!))!;
-    expect(JSON.stringify(third.messages)).toContain("Original request for blank-source");
-    expect(await roster()).toHaveLength(3);
+    expect((await branch("blank-source", "   ", "inspect")).isError).toBe(true);
+    expect(await roster()).toHaveLength(2);
   } finally {
     release.resolve();
     await f.dispose();

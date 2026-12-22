@@ -85,7 +85,7 @@ Each new Worker receives its actual ID, role, working directory and reporting ta
 
 The only optional fields are `workspace` and `effort`. The Worker inherits the caller’s history, shares its workspace by default and reports to the creator. For a scoped handoff, a different history `source` or another reporting target, use [moa_dispatch](#moa_dispatch).
 
-Saved branch calls still accept `role` in place of `access` and preserve legacy `name`, `task`, `source` and `model` values.
+Saved calls from the published role-based API keep their explicit `role`, `name`, `task`, `source` and optional settings. The current `access` form always inherits the original request.
 
 The call returns one admission receipt. Native fork preparation repairs open history tails and appends the new identity after the inherited history. Pending or uncertain admission retains the seed for recovery. Acceptance transfers the history to the child Session. Acceptance and definitive rejection both release the temporary seed. Retrying a settled operation returns the original receipt or error before workspace preparation.
 
@@ -169,7 +169,7 @@ Results include the calling session's `callerId` and its `children`, even when t
 
 Each observed Worker with recorded tool results includes `tools` for up to 20 recent results in its current or latest turn. Group waits and individual queries use the same committed history, independent of report delivery. Each entry includes the native sequence number, tool name and tool error flag. A file path or shell description may be available. The error flag alone does not establish whether tests passed.
 
-For a closer look, `{"ids":["<worker-id>"],"result_seqs":[21,33]}` retrieves the recorded output text in `results`. Successful file changes include available DSH `diffs`. For a new file created by `write`, the successful creation receipt identifies the submitted file content. Select up to 20 results from one direct child. A result or dialogue query omits the tool index. These historical observations reflect the time of the operation. The query does not execute commands or open the files again. A branch's inherited events belong to the source session.
+For a closer look, `{"ids":["<worker-id>"],"result_seqs":[21,33]}` retrieves the recorded output text in `results`. Successful file changes include available DSH `diffs`. For a new file created by `write`, the successful creation receipt identifies the submitted file content. Select up to 20 results from one direct child. With exactly one direct child, you can omit `ids`. A result or dialogue query omits the tool index. These historical observations reflect the time of the operation. The query does not execute commands or open the files again. A branch's inherited events belong to the source session.
 
 | Field on each child | Meaning |
 | --- | --- |

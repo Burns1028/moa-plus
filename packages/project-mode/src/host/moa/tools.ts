@@ -43,7 +43,7 @@ export function createTeamObserver(agents: MoAAgents) {
       result_seqs: {
         type: "array",
         items: { type: "integer" },
-        description: "Retrieve recorded outputs and file changes by tools[].seq for one worker in ids. Up to 20 results.",
+        description: "Retrieve recorded outputs and file changes by tools[].seq. Select one worker, using ids when there are several. Up to 20 results.",
       },
       wait: {
         type: "string",
@@ -151,11 +151,10 @@ const followUp = z.strictObject({ workerId: z.string().trim().min(1), task: assi
 const newWork = z.union([grant.transform(resolveRole), saved]);
 const savedBatch = z.strictObject({ tasks: z.array(newWork).min(1).max(20) });
 const assignmentSchema = z.union([followUp, newWork, savedBatch]);
-// Older branch calls may carry a named subtask. New scopes belong to dispatch.
-const legacyScope = { name: optionalText, task: optionalText };
+// A handoff inherits its assignment. The published role-based API carried a named task and source.
 const branchSchema = z.union([
-  grant.extend(legacyScope).transform(resolveRole),
-  saved.extend(legacyScope),
+  grant.pick({ access: true, workspace: true, effort: true }).transform(resolveRole),
+  saved.extend({ source: z.string().trim().min(1) }),
 ]);
 const assignmentParameters = {
   workerId: { type: "string", description: "Existing direct owner. Keeps its conversation, tools and workspace." },
@@ -218,17 +217,17 @@ export function createContextBrancher(agents: MoAAgents) {
     output,
     async execute(args, exec) {
       if (!exec.agent) throw new Error("moa/agent-required");
-      const { source, ...item } = branchSchema.parse(args);
+      const item = branchSchema.parse(args);
+      const operation = toolOperationId(exec);
+      if ("source" in item) {
+        const { source, ...assignment } = item;
+        return JSON.stringify(await agents.branch(
+          exec.agent, SessionId(source), assignment, operation, exec.signal,
+        ));
+      }
       const receipt = await agents.branch(
-        exec.agent,
-        source === undefined ? exec.agent.id : SessionId(source),
-        { ...item, name: item.name ?? item.role, task: item.task ?? item.name ?? "" },
-        toolOperationId(exec),
-        exec.signal,
+        exec.agent, exec.agent.id, { ...item, name: item.role, task: "" }, operation, exec.signal,
       );
-      // Keep saved scoped branches asynchronous. New whole-request handoffs
-      // use the same interruptible wait and the same native inbox as observe.
-      if (item.name || item.reportTo) return JSON.stringify(receipt);
       const { reason, children } = await agents.observe(exec.agent, {
         ids: [receipt!.workerId], wait: "all", timeoutMs: null,
       }, exec.signal);

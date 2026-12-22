@@ -2814,7 +2814,6 @@ var MoAAgents = class {
 		const record = this.host.record(agent.id) ?? this.host.owner(agent.id);
 		if (!record || record.project.mode !== "enabled" || this.host.ctx.agents.get(agent.id) !== agent) throw new Error("moa/not-member");
 		if (input.history && (!Number.isInteger(input.history.offset) || input.history.offset < 0 || !Number.isInteger(input.history.limit) || input.history.limit < 0)) throw new Error("moa/invalid-history-window");
-		if (input.resultSeqs && input.ids?.length !== 1) throw new Error("moa/select-one-worker");
 		if (input.wait) this.waiting.add(agent.id);
 		const rootId = SessionId(record.project.coordinatorSessionId);
 		const deadline = input.timeoutMs === null ? null : Date.now() + (input.timeoutMs ?? 3e4);
@@ -2832,6 +2831,7 @@ var MoAAgents = class {
 					const current = this.host.record(rootId) ?? record;
 					const selected = current.workers.filter((worker) => ids.has(SessionId(worker.id)) && worker.lifecycle !== "deleted" && worker.lifecycle !== "provision-failed" && (!input.ids || input.ids.includes(worker.id)));
 					if (input.ids && input.ids.some((id) => !selected.some((worker) => worker.id === id))) throw new Error("moa/not-direct-child");
+					if (input.resultSeqs && selected.length !== 1) throw new Error("moa/select-one-worker");
 					const children = await Promise.all(selected.map(async (worker) => {
 						const view = await this.host.view(worker, signal);
 						const lingering = inspectLingeringBackground(this.host.ctx, SessionId(worker.id), worker.name);
@@ -3448,7 +3448,7 @@ function createTeamObserver(agents) {
 			result_seqs: {
 				type: "array",
 				items: { type: "integer" },
-				description: "Retrieve recorded outputs and file changes by tools[].seq for one worker in ids. Up to 20 results."
+				description: "Retrieve recorded outputs and file changes by tools[].seq. Select one worker, using ids when there are several. Up to 20 results."
 			},
 			wait: {
 				type: "string",
@@ -3560,11 +3560,11 @@ const assignmentSchema = z.union([
 	newWork,
 	savedBatch
 ]);
-const legacyScope = {
-	name: optionalText,
-	task: optionalText
-};
-const branchSchema = z.union([grant.extend(legacyScope).transform(resolveRole), saved.extend(legacyScope)]);
+const branchSchema = z.union([grant.pick({
+	access: true,
+	workspace: true,
+	effort: true
+}).transform(resolveRole), saved.extend({ source: z.string().trim().min(1) })]);
 const assignmentParameters = {
 	workerId: {
 		type: "string",
@@ -3648,13 +3648,17 @@ function createContextBrancher(agents) {
 		output,
 		async execute(args, exec) {
 			if (!exec.agent) throw new Error("moa/agent-required");
-			const { source, ...item } = branchSchema.parse(args);
-			const receipt = await agents.branch(exec.agent, source === void 0 ? exec.agent.id : SessionId(source), {
+			const item = branchSchema.parse(args);
+			const operation = toolOperationId(exec);
+			if ("source" in item) {
+				const { source, ...assignment } = item;
+				return JSON.stringify(await agents.branch(exec.agent, SessionId(source), assignment, operation, exec.signal));
+			}
+			const receipt = await agents.branch(exec.agent, exec.agent.id, {
 				...item,
-				name: item.name ?? item.role,
-				task: item.task ?? item.name ?? ""
-			}, toolOperationId(exec), exec.signal);
-			if (item.name || item.reportTo) return JSON.stringify(receipt);
+				name: item.role,
+				task: ""
+			}, operation, exec.signal);
 			const { reason, children } = await agents.observe(exec.agent, {
 				ids: [receipt.workerId],
 				wait: "all",

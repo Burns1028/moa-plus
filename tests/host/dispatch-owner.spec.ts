@@ -308,7 +308,7 @@ it.each([
   expect(agent.session.snapshotEvents().filter(e => e.type === "turn/start")).toHaveLength(1);
 });
 
-it.each([{}, { task: "Complete and verify the file." }])("keeps one handoff and its report in a single native turn (%j)", async scope => {
+it("keeps one handoff and its report in a single native turn", async () => {
   const { ctx, agent, adapter, root } = await start({ backgroundStrategy: "new-message", backgroundAfterSeconds: 0 });
   await ctx.plugin(await import("@deepseek-ai/dsh-tool-fs"));
   const input = join(root, "input.txt"), output = join(root, "output.txt");
@@ -319,7 +319,7 @@ it.each([{}, { task: "Complete and verify the file." }])("keeps one handoff and 
     if (request.sessionId === agent.id) {
       if (!sent) {
         sent = true;
-        return call({ access: "read_write_and_run", ...scope }, "moa_branch");
+        return call({ access: "read_write_and_run" }, "moa_branch");
       }
       return response("Complete.");
     }
@@ -346,7 +346,7 @@ it.each([{}, { task: "Complete and verify the file." }])("keeps one handoff and 
   try {
     const { value } = await timeline.next();
     expect(value.turns[0].inputs).toMatchObject([{
-      actor: "coordinator", ...("task" in scope ? { displayText: scope.task } : { notice: "handoff" }),
+      actor: "coordinator", notice: "handoff",
     }]);
   } finally {
     controller.abort();
@@ -362,6 +362,26 @@ it.each([{}, { task: "Complete and verify the file." }])("keeps one handoff and 
   expect(block?.type === "text" && JSON.parse(block.text)).toMatchObject({
     reason: "done", workerId: child[0]!.sessionId, tools: [{ name: "read" }, { name: "write" }],
   });
+});
+
+it.each([
+  { task: "Only inspect the files." },
+  { name: "review", task: "Independently repeat the checks." },
+  { source: "dispatch" },
+])("keeps scoped instructions out of a whole handoff without dropping them or launching a worker (%j)", async scope => {
+  const { ctx, agent, adapter } = await start();
+  let sent = false;
+  adapter.handler = request => {
+    if (sent || request.sessionId !== agent.id) return response("Done.");
+    sent = true;
+    return call({ access: "read_write_and_run", ...scope }, "moa_branch");
+  };
+  agent.followup(user("Update and verify the files."));
+  await agent.whenIdle();
+  const result = agent.session.snapshotEvents().find(e => e.type === "tool/result");
+  expect(result?.data.message).toMatchObject({ toolCallId: "moa_branch", isError: true });
+  expect(await ctx.subagents.listChildren(agent.id, new AbortController().signal)).toHaveLength(0);
+  expect(adapter.requests.every(r => r.sessionId === agent.id)).toBe(true);
 });
 
 it("hands a Reader's committed evidence only to the selected Executor in a mixed batch", async () => {
@@ -458,6 +478,7 @@ it("returns created text and committed edit hunks on explicit inspection without
   expect(JSON.stringify(owner)).not.toContain("invoice-");
   const seqs = owner.tools.map((tool: { seq: number }) => tool.seq);
   const { results } = await observe({ ids: [owner.workerId], result_seqs: seqs }, "changes");
+  expect((await observe({ result_seqs: seqs }, "sole-owner")).results).toEqual(results);
   expect(results).toMatchObject([
     { diffs: [{ oldText: null, newText: "invoice-472" }] },
     { diffs: [{ oldText: "invoice-472", newText: "invoice-963" }] },
