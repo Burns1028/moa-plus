@@ -2,6 +2,7 @@ import type {} from "@deepseek-ai/dsh-user-approval";
 import { withManagedAgent } from "./residency.ts";
 import { randomUUID } from "node:crypto";
 import { observeForTurn } from "../native.ts";
+import { readToolResults } from "../history.ts";
 import { identityMessage } from "../prompts/identity.ts";
 import {
   inspectLingeringBackground,
@@ -88,6 +89,7 @@ export interface AgentDescriptor {
 }
 export interface TeamObservation {
   ids?: string[];
+  resultSeqs?: number[];
   wait?: "all" | "selected";
   timeoutMs?: number;
   history?: { offset: number; limit: number };
@@ -742,6 +744,8 @@ export class MoAAgents {
         input.history.limit < 0)
     )
       throw new Error("moa/invalid-history-window");
+    if (input.resultSeqs && input.ids?.length !== 1)
+      throw new Error("moa/select-one-worker");
     if (input.wait) this.waiting.add(agent.id);
     const rootId = SessionId(record.project.coordinatorSessionId);
     const deadline = Date.now() + (input.timeoutMs ?? 30000);
@@ -783,10 +787,17 @@ export class MoAAgents {
               const acknowledgedLingering =
                 lingering !== undefined &&
                 Boolean(current.reminders[lingeringBackgroundKey(lingering)]);
+              const tools = view.activity?.tools;
+              const reporting = agent.inbox.nextStep.some(({ source }) =>
+                source.kind === "project-mode-result" && source.workerId === worker.id);
               return {
                 workerId: view.workerId,
                 name: view.name,
                 role: view.role,
+                ...(tools && (input.ids || reporting) ? { tools } : {}),
+                ...(input.resultSeqs ? {
+                  results: await readToolResults(this.host, SessionId(worker.id), input.resultSeqs, signal),
+                } : {}),
                 status: view.status,
                 phase: view.phase,
                 workspaceBranch: view.workspaceBranch,

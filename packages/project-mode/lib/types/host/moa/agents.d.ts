@@ -38,6 +38,7 @@ export interface AgentDescriptor {
 }
 export interface TeamObservation {
     ids?: string[];
+    resultSeqs?: number[];
     wait?: "all" | "selected";
     timeoutMs?: number;
     history?: {
@@ -57,10 +58,10 @@ export declare class MoAAgents {
     descriptor(id: SessionId): AgentDescriptor | undefined;
     lifecycle(agent: Agent): "Idle" | "Waiting" | "Running" | "Aborting" | "Zombie";
     private workspaceManager;
-    dispatch(agent: Agent, tasks: WorkAssignment[], operationId: string, signal: AbortSignal): Promise<(import("../index.ts").ControlReceipt | import("../index.ts").WorkerView | import("../index.ts").WorkerHistoryPage)[]>;
+    dispatch(agent: Agent, tasks: WorkAssignment[], operationId: string, signal: AbortSignal): Promise<(import("../index.ts").WorkerView | import("../index.ts").ControlReceipt | import("../index.ts").WorkerHistoryPage)[]>;
     private validateAssignments;
     private startAssignments;
-    branch(agent: Agent, sourceId: SessionId, item: WorkAssignment, operationId: string, signal: AbortSignal): Promise<import("../index.ts").ControlReceipt | import("../index.ts").WorkerView | import("../index.ts").WorkerHistoryPage>;
+    branch(agent: Agent, sourceId: SessionId, item: WorkAssignment, operationId: string, signal: AbortSignal): Promise<import("../index.ts").WorkerView | import("../index.ts").ControlReceipt | import("../index.ts").WorkerHistoryPage>;
     private prepareFork;
     private recoveryState;
     needsRecovery(record: import("../state.ts").RecordState): boolean;
@@ -87,12 +88,23 @@ export declare class MoAAgents {
                 label: string;
             }[] | undefined;
             progressText?: string | undefined;
+            status: "idle" | "busy" | null;
+            phase: "starting" | "working" | "waiting-user" | "stopping" | "idle" | "failed" | "stopped" | "disconnected";
+            workspaceBranch: string | undefined;
+            results?: {
+                seq: number;
+                text: string;
+            }[] | undefined;
+            tools?: {
+                seq: number;
+                name: string;
+                path?: string;
+                description?: string;
+                isError: boolean;
+            }[] | undefined;
             workerId: SessionId;
             name: string;
             role: string | undefined;
-            status: "busy" | "idle" | null;
-            phase: "idle" | "starting" | "working" | "waiting-user" | "stopping" | "failed" | "stopped" | "disconnected";
-            workspaceBranch: string | undefined;
         }[];
     } | {
         reason: "interrupted";
@@ -105,12 +117,23 @@ export declare class MoAAgents {
                 label: string;
             }[] | undefined;
             progressText?: string | undefined;
+            status: "idle" | "busy" | null;
+            phase: "starting" | "working" | "waiting-user" | "stopping" | "idle" | "failed" | "stopped" | "disconnected";
+            workspaceBranch: string | undefined;
+            results?: {
+                seq: number;
+                text: string;
+            }[] | undefined;
+            tools?: {
+                seq: number;
+                name: string;
+                path?: string;
+                description?: string;
+                isError: boolean;
+            }[] | undefined;
             workerId: SessionId;
             name: string;
             role: string | undefined;
-            status: "busy" | "idle" | null;
-            phase: "idle" | "starting" | "working" | "waiting-user" | "stopping" | "failed" | "stopped" | "disconnected";
-            workspaceBranch: string | undefined;
         }[];
     } | {
         reason: "done";
@@ -123,12 +146,23 @@ export declare class MoAAgents {
                 label: string;
             }[] | undefined;
             progressText?: string | undefined;
+            status: "idle" | "busy" | null;
+            phase: "starting" | "working" | "waiting-user" | "stopping" | "idle" | "failed" | "stopped" | "disconnected";
+            workspaceBranch: string | undefined;
+            results?: {
+                seq: number;
+                text: string;
+            }[] | undefined;
+            tools?: {
+                seq: number;
+                name: string;
+                path?: string;
+                description?: string;
+                isError: boolean;
+            }[] | undefined;
             workerId: SessionId;
             name: string;
             role: string | undefined;
-            status: "busy" | "idle" | null;
-            phase: "idle" | "starting" | "working" | "waiting-user" | "stopping" | "failed" | "stopped" | "disconnected";
-            workspaceBranch: string | undefined;
         }[];
     } | {
         reason: "timeout";
@@ -141,12 +175,23 @@ export declare class MoAAgents {
                 label: string;
             }[] | undefined;
             progressText?: string | undefined;
+            status: "idle" | "busy" | null;
+            phase: "starting" | "working" | "waiting-user" | "stopping" | "idle" | "failed" | "stopped" | "disconnected";
+            workspaceBranch: string | undefined;
+            results?: {
+                seq: number;
+                text: string;
+            }[] | undefined;
+            tools?: {
+                seq: number;
+                name: string;
+                path?: string;
+                description?: string;
+                isError: boolean;
+            }[] | undefined;
             workerId: SessionId;
             name: string;
             role: string | undefined;
-            status: "busy" | "idle" | null;
-            phase: "idle" | "starting" | "working" | "waiting-user" | "stopping" | "failed" | "stopped" | "disconnected";
-            workspaceBranch: string | undefined;
         }[];
     }>;
 }

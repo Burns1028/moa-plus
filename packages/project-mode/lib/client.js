@@ -270,6 +270,13 @@ window.__ModuleLoader__.load({
 					zod.z.literal(null),
 					zod.z.object({
 						"observedThroughSeq": zod.z.number(),
+						"tools": zod.z.union([zod.z.undefined(), zod.z.array(zod.z.object({
+							"seq": zod.z.number(),
+							"name": zod.z.string(),
+							"path": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
+							"description": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
+							"isError": zod.z.boolean()
+						}))]).optional().describe("Committed results in this Worker's latest turn. Text is read separately."),
 						"latestInput": zod.z.union([zod.z.undefined(), zod.z.object({
 							"messageId": zod.z.string(),
 							"actor": zod.z.union([
@@ -568,6 +575,13 @@ window.__ModuleLoader__.load({
 					zod.z.literal(null),
 					zod.z.object({
 						"observedThroughSeq": zod.z.number(),
+						"tools": zod.z.union([zod.z.undefined(), zod.z.array(zod.z.object({
+							"seq": zod.z.number(),
+							"name": zod.z.string(),
+							"path": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
+							"description": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
+							"isError": zod.z.boolean()
+						}))]).optional().describe("Committed results in this Worker's latest turn. Text is read separately."),
 						"latestInput": zod.z.union([zod.z.undefined(), zod.z.object({
 							"messageId": zod.z.string(),
 							"actor": zod.z.union([
@@ -765,6 +779,13 @@ window.__ModuleLoader__.load({
 					zod.z.literal(null),
 					zod.z.object({
 						"observedThroughSeq": zod.z.number(),
+						"tools": zod.z.union([zod.z.undefined(), zod.z.array(zod.z.object({
+							"seq": zod.z.number(),
+							"name": zod.z.string(),
+							"path": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
+							"description": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
+							"isError": zod.z.boolean()
+						}))]).optional().describe("Committed results in this Worker's latest turn. Text is read separately."),
 						"latestInput": zod.z.union([zod.z.undefined(), zod.z.object({
 							"messageId": zod.z.string(),
 							"actor": zod.z.union([
@@ -1060,6 +1081,13 @@ window.__ModuleLoader__.load({
 						zod.z.literal(null),
 						zod.z.object({
 							"observedThroughSeq": zod.z.number(),
+							"tools": zod.z.union([zod.z.undefined(), zod.z.array(zod.z.object({
+								"seq": zod.z.number(),
+								"name": zod.z.string(),
+								"path": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
+								"description": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
+								"isError": zod.z.boolean()
+							}))]).optional().describe("Committed results in this Worker's latest turn. Text is read separately."),
 							"latestInput": zod.z.union([zod.z.undefined(), zod.z.object({
 								"messageId": zod.z.string(),
 								"actor": zod.z.union([
@@ -1509,6 +1537,13 @@ window.__ModuleLoader__.load({
 					zod.z.literal(null),
 					zod.z.object({
 						"observedThroughSeq": zod.z.number(),
+						"tools": zod.z.union([zod.z.undefined(), zod.z.array(zod.z.object({
+							"seq": zod.z.number(),
+							"name": zod.z.string(),
+							"path": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
+							"description": zod.z.union([zod.z.undefined(), zod.z.string()]).optional(),
+							"isError": zod.z.boolean()
+						}))]).optional().describe("Committed results in this Worker's latest turn. Text is read separately."),
 						"latestInput": zod.z.union([zod.z.undefined(), zod.z.object({
 							"messageId": zod.z.string(),
 							"actor": zod.z.union([

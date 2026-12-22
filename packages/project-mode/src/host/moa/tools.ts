@@ -17,6 +17,7 @@ const output = {
 const observationSchema = z
   .object({
     ids: z.array(z.string().min(1)).optional(),
+    result_seqs: z.array(z.number().int().nonnegative()).min(1).max(20).optional(),
     wait: z.enum(["all", "selected"]).optional(),
     timeout_ms: z.number().int().positive().optional(),
     history_offset: z.number().int().nonnegative().optional(),
@@ -32,12 +33,17 @@ export function createTeamObserver(agents: MoAAgents) {
   return defineTool({
     name: moaToolNames.observe,
     description:
-      "Inspect direct child status, optionally read a newest-relative history window, or natively wait for completion, incoming messages, or timeout.",
+      "Inspect direct workers, their recorded tool results and dialogue, or wait for completion, messages or timeout.",
     parameters: {
       ids: {
         type: "array",
         items: { type: "string" },
         description: "Direct child IDs; omit for all",
+      },
+      result_seqs: {
+        type: "array",
+        items: { type: "integer" },
+        description: "Read recorded outputs by tools[].seq for one worker in ids. Up to 20 results.",
       },
       wait: {
         type: "string",
@@ -68,6 +74,7 @@ export function createTeamObserver(agents: MoAAgents) {
           exec.agent,
           {
             ids: input.ids,
+            resultSeqs: input.result_seqs,
             wait: input.wait,
             timeoutMs: input.timeout_ms,
             ...(input.history_offset === undefined

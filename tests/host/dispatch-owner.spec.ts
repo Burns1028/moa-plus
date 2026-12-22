@@ -2,7 +2,7 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import { dirname, join } from "node:path";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { AttachmentId } from "@deepseek-ai/dsh-attachment";
-import { createUserMessage, type StreamChunk } from "@deepseek-ai/dsh-llm";
+import { createUserMessage, ToolCallId, type StreamChunk } from "@deepseek-ai/dsh-llm";
 import { SessionId } from "@deepseek-ai/dsh-session";
 import { defineTool } from "@deepseek-ai/dsh-tools";
 import { fixture, response } from "./fixture.ts";
@@ -244,6 +244,69 @@ it("hands a Reader's committed evidence only to the selected Executor in a mixed
   expect(JSON.stringify(first("independent").messages)).not.toMatch(/T-492|Located one transaction/);
   expect(JSON.stringify(adapter.requests.filter(r => r.sessionId === agent.id))).not.toContain("T-492");
   expect(await readFile(output, "utf8")).toBe("T-492");
+  const child = first("author").sessionId!;
+  const surveyId = first("survey").sessionId!;
+  const inspect = (id: string, args: object) => ctx.tools.execute({
+    agent, name: "moa_observe", callId: ToolCallId(id), arguments: args,
+    signal: new AbortController().signal,
+  });
+  const summary = await inspect("check-fork", { ids: [surveyId, child] });
+  const members = JSON.parse(summary.content.find(b => b.type === "text")!.text).children;
+  const source = members.find((m: { workerId: string }) => m.workerId === surveyId);
+  const author = members.find((m: { workerId: string }) => m.workerId === child);
+  expect(author.tools).toMatchObject([{ name: "write" }]);
+  const inherited = await inspect("check-inherited", { ids: [child], result_seqs: [source.tools[0].seq] });
+  expect(inherited.isError).toBe(true);
+});
+
+it("reveals a direct child's committed tool output only for an explicit result sequence", async () => {
+  const { ctx, agent, adapter, root } = await start();
+  await ctx.plugin(await import("@deepseek-ai/dsh-tool-fs"));
+  const file = join(root, "ledger.txt");
+  await writeFile(file, "original-amount=482");
+  let sent = false;
+  adapter.handler = request => {
+    if (request.sessionId === agent.id) {
+      if (sent) return response("Done.");
+      sent = true;
+      return call({ tasks: [
+        { name: "ledger", role: "Reader", task: "Check the ledger." },
+        { name: "other", role: "Reader", task: "Separate question." },
+      ] });
+    }
+    if (JSON.stringify(request.messages).includes("Separate question.")) return response("Ready.");
+    if (request.messages.some(m => m.role === "tool")) return response("Amount located.");
+    return call({ file_path: file }, "read");
+  };
+  agent.followup(user("Check the ledger and answer a separate question."));
+  await agent.whenIdle();
+  const reports = agent.session.snapshotEvents().flatMap(e =>
+    e.type === "user/message" && e.data.source.kind === "project-mode-result" ? [e.data.source] : []);
+  const ids = [reports.find(r => r.senderName === "ledger")!.workerId];
+  const both = reports.map(r => r.workerId);
+  expect(both).toHaveLength(2);
+  await writeFile(file, "revised-amount=999");
+
+  let n = 0;
+  const observe = (args: { ids?: string[]; result_seqs?: number[] }) => ctx.tools.execute({
+    agent, name: "moa_observe", callId: ToolCallId(`observe-${++n}`), arguments: args,
+    signal: new AbortController().signal,
+  });
+  const summary = await observe({ ids });
+  expect(summary.isError).toBe(false);
+  expect(JSON.stringify(summary.content)).not.toContain("original-amount");
+  const child = JSON.parse(summary.content.find(b => b.type === "text")!.text).children[0];
+  expect(child.tools).toMatchObject([{ name: "read", seq: expect.any(Number), isError: false }]);
+  expect(child.tools[0]).not.toHaveProperty("text");
+  const { seq } = child.tools[0];
+  const detail = await observe({ ids, result_seqs: [seq] });
+  expect(detail.isError).toBe(false);
+  const { results } = JSON.parse(detail.content.find(b => b.type === "text")!.text).children[0];
+  expect(results).toEqual([{ seq, text: expect.stringContaining("original-amount=482") }]);
+  expect(results[0].text).not.toContain("revised-amount");
+  expect((await observe({ ids, result_seqs: [0] })).isError).toBe(true);
+  for (const invalid of [{}, { ids: both }, { ids: [agent.id] }])
+    expect((await observe({ ...invalid, result_seqs: [seq] })).isError).toBe(true);
 });
 
 it("sends only the assigned text to a single specialist and returns one native result", async () => {

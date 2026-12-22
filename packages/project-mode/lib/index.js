@@ -1060,6 +1060,97 @@ async function withManagedAgent(host, id, signal, use) {
 		return result;
 	});
 }
+// src/host/message-content.ts
+/** Project visible dialogue without rewriting text or copying attachment content. */
+function messageContent(ctx, content, separator = "") {
+	const attachments = [];
+	for (const block of content) {
+		if (block.type !== "file" && block.type !== "image") continue;
+		const store = ctx.get("attachments");
+		const hostPath = block.type === "file" ? store?.fileHostPath(block.attachment) : store?.imageHostPath(block.attachment);
+		const path = hostPath && ctx.get("fs")?.processPathFromHostPath(hostPath);
+		const reference = block.type === "file" ? {
+			type: "file",
+			attachment: block.attachment
+		} : {
+			type: "image",
+			attachment: block.attachment
+		};
+		attachments.push({
+			...reference,
+			...path ? { path } : {}
+		});
+	}
+	return {
+		text: content.filter((block) => block.type === "text").map((block) => block.text).join(separator),
+		...attachments.length ? { attachments } : {}
+	};
+}
+// src/host/history.ts
+/** The caller has checked direct membership. Return only committed visible tool output. */
+async function readToolResults(host, workerId, seqs, signal) {
+	try {
+		var _usingCtx$9 = _usingCtx();
+		const observed = _usingCtx$9.u(await observeForTurn(host.ctx, workerId, signal));
+		return [...new Set(seqs)].map((seq) => {
+			const event = observed.events[seq];
+			if (seq < observed.inheritedEventCount || event?.seq !== seq || event.type !== "tool/result") throw new Error("moa/tool-result-not-found");
+			const { message } = event.data;
+			return {
+				seq,
+				text: message.content.filter((block) => block.type === "text").map((block) => block.text).join("\n")
+			};
+		});
+	} catch (_) {
+		_usingCtx$9.e = _;
+	} finally {
+		_usingCtx$9.d();
+	}
+}
+/** A relative window over committed dialogue, indexed from its newest message. */
+async function readHistory(host, parentId, workerId, offset, limit, signal) {
+	try {
+		var _usingCtx3 = _usingCtx();
+		const r = host.record(parentId);
+		if (!r) throw new Error("project-mode/not-found");
+		const worker = host.worker(r, workerId);
+		if (worker.lifecycle === "deleted") throw new Error("project-mode/worker-inactive");
+		const observed = _usingCtx3.u(await host.ctx.sessionQuery.observeSession(workerId, { signal }));
+		let turn = 0;
+		const messages = [];
+		for (const event of observed.events) {
+			if (event.type === "turn/start") turn = event.data.turn;
+			if (event.seq < observed.inheritedEventCount) continue;
+			const message = event.type === "assistant/message" ? event.data.message : event.type === "user/message" && (event.data.source.kind === "user" || event.data.source.kind === "project-mode-assignment" || event.data.source.kind === "moa-message") ? event.data : void 0;
+			if (!message) continue;
+			const content = messageContent(host.ctx, message.content);
+			if (message.role === "assistant" && !content.text && !content.attachments?.length) continue;
+			messages.push({
+				id: message.id,
+				seq: event.seq,
+				turn,
+				role: message.role === "assistant" ? "assistant" : "user",
+				...content
+			});
+		}
+		return {
+			workerId,
+			status: (await host.view(worker, signal)).status,
+			offset,
+			limit,
+			total: messages.length,
+			messages: messages.reverse().slice(offset, offset + limit).map((message, i) => ({
+				...message,
+				index: offset + i
+			})),
+			observedThroughSeq: observed.cursor
+		};
+	} catch (_) {
+		_usingCtx3.e = _;
+	} finally {
+		_usingCtx3.d();
+	}
+}
 // src/host/prompts/identity.ts
 /** Identity is dialogue content; it never personalizes the system prompt. */
 function identityMessage(identity) {
@@ -1153,14 +1244,14 @@ var TurnCoordination = class {
 						let ids;
 						if (worker) ids = [...worker.inbox.nextStep, ...worker.inbox.nextTurn].map((m) => m.id);
 						else try {
-							var _usingCtx$9 = _usingCtx();
-							const inbox = _usingCtx$9.u(await observeForTurn(this.host.ctx, parked.workerId, control)).projections?.values.inbox;
+							var _usingCtx$8 = _usingCtx();
+							const inbox = _usingCtx$8.u(await observeForTurn(this.host.ctx, parked.workerId, control)).projections?.values.inbox;
 							if (!inbox) throw new Error("project-mode/worker-activity-unavailable");
 							ids = [...inbox["next-step"], ...inbox["next-turn"]].map((m) => messageSchema.parse(m).id);
 						} catch (_) {
-							_usingCtx$9.e = _;
+							_usingCtx$8.e = _;
 						} finally {
-							_usingCtx$9.d();
+							_usingCtx$8.d();
 						}
 						control.throwIfAborted();
 						const identity = JSON.stringify([parked.workerId, ...ids]);
@@ -1944,8 +2035,8 @@ var MoAAgents = class {
 	async prepareFork(rootId, sourceId, key, admissionId, signal) {
 		let stored = this.host.record(rootId)?.operations[key];
 		if (!stored) try {
-			var _usingCtx$8 = _usingCtx();
-			const observed = _usingCtx$8.u(await observeForTurn(this.host.ctx, sourceId, signal));
+			var _usingCtx$7 = _usingCtx();
+			const observed = _usingCtx$7.u(await observeForTurn(this.host.ctx, sourceId, signal));
 			const last = observed.events.at(-1);
 			stored = {
 				sourceId,
@@ -1960,9 +2051,9 @@ var MoAAgents = class {
 				}
 			}));
 		} catch (_) {
-			_usingCtx$8.e = _;
+			_usingCtx$7.e = _;
 		} finally {
-			_usingCtx$8.d();
+			_usingCtx$7.d();
 		}
 		if (stored.sourceId !== sourceId) throw new Error("moa/fork-replay-mismatch");
 		if (!stored.seed && !this.host.record(rootId)?.operations[admissionId]) throw new Error("moa/fork-seed-unavailable");
@@ -2136,6 +2227,7 @@ var MoAAgents = class {
 		const record = this.host.record(agent.id) ?? this.host.owner(agent.id);
 		if (!record || record.project.mode !== "enabled" || this.host.ctx.agents.get(agent.id) !== agent) throw new Error("moa/not-member");
 		if (input.history && (!Number.isInteger(input.history.offset) || input.history.offset < 0 || !Number.isInteger(input.history.limit) || input.history.limit < 0)) throw new Error("moa/invalid-history-window");
+		if (input.resultSeqs && input.ids?.length !== 1) throw new Error("moa/select-one-worker");
 		if (input.wait) this.waiting.add(agent.id);
 		const rootId = SessionId(record.project.coordinatorSessionId);
 		const deadline = Date.now() + (input.timeoutMs ?? 3e4);
@@ -2157,10 +2249,14 @@ var MoAAgents = class {
 						const view = await this.host.inspect(worker, signal);
 						const lingering = inspectLingeringBackground(this.host.ctx, SessionId(worker.id), worker.name);
 						const acknowledgedLingering = lingering !== void 0 && Boolean(current.reminders[lingeringBackgroundKey(lingering)]);
+						const tools = view.activity?.tools;
+						const reporting = agent.inbox.nextStep.some(({ source }) => source.kind === "project-mode-result" && source.workerId === worker.id);
 						return {
 							workerId: view.workerId,
 							name: view.name,
 							role: view.role,
+							...tools && (input.ids || reporting) ? { tools } : {},
+							...input.resultSeqs ? { results: await readToolResults(this.host, SessionId(worker.id), input.resultSeqs, signal) } : {},
 							status: view.status,
 							phase: view.phase,
 							workspaceBranch: view.workspaceBranch,
@@ -2779,14 +2875,14 @@ function createNativeMessageBroker(host, judge) {
 			]);
 			const routes = Object.entries(record.operations).filter(([key]) => key.startsWith("moa:route:")).map(([, value]) => value);
 			for (const route of routes) try {
-				var _usingCtx$7 = _usingCtx();
+				var _usingCtx$6 = _usingCtx();
 				if (route.state !== "answered" || route.answer === void 0 || step && route.senderId !== step.agent.id) continue;
 				const current = host.record(SessionId(rootId));
 				if (current?.project.mode !== "enabled" || route.senderId !== rootId && !current.workers.some((worker) => worker.id === route.senderId && (worker.lifecycle === "active" || worker.lifecycle === "provisioning"))) continue;
 				const senderId = SessionId(route.senderId);
 				const live = host.ctx.agents.get(senderId);
 				if (!step && live && (live.status === "running" || live.moaStopped)) continue;
-				const observed = _usingCtx$7.u(await observeForTurn(host.ctx, senderId, signal));
+				const observed = _usingCtx$6.u(await observeForTurn(host.ctx, senderId, signal));
 				const pending = live ? [...live.inbox.nextStep, ...live.inbox.nextTurn] : [...observed.projections?.values.inbox?.["next-step"] ?? [], ...observed.projections?.values.inbox?.["next-turn"] ?? []].map((message) => messageSchema.parse(message));
 				if (hasCommittedAnswer(observed.events, route) || step?.messages.some((message) => isAnswer(message, route)) || pending.some((message) => isAnswer(message, route))) continue;
 				const message = nativeMessage({
@@ -2810,9 +2906,9 @@ function createNativeMessageBroker(host, judge) {
 					sender.send(message, "next-step", true);
 				});
 			} catch (_) {
-				_usingCtx$7.e = _;
+				_usingCtx$6.e = _;
 			} finally {
-				_usingCtx$7.d();
+				_usingCtx$6.d();
 			}
 		},
 		membership(actor, targetId) {
@@ -2904,6 +3000,7 @@ const output = {
 };
 const observationSchema = z.object({
 	ids: z.array(z.string().min(1)).optional(),
+	result_seqs: z.array(z.number().int().nonnegative()).min(1).max(20).optional(),
 	wait: z.enum(["all", "selected"]).optional(),
 	timeout_ms: z.number().int().positive().optional(),
 	history_offset: z.number().int().nonnegative().optional(),
@@ -2912,12 +3009,17 @@ const observationSchema = z.object({
 function createTeamObserver(agents) {
 	return defineTool({
 		name: moaToolNames.observe,
-		description: "Inspect direct child status, optionally read a newest-relative history window, or natively wait for completion, incoming messages, or timeout.",
+		description: "Inspect direct workers, their recorded tool results and dialogue, or wait for completion, messages or timeout.",
 		parameters: {
 			ids: {
 				type: "array",
 				items: { type: "string" },
 				description: "Direct child IDs; omit for all"
+			},
+			result_seqs: {
+				type: "array",
+				items: { type: "integer" },
+				description: "Read recorded outputs by tools[].seq for one worker in ids. Up to 20 results."
 			},
 			wait: {
 				type: "string",
@@ -2943,6 +3045,7 @@ function createTeamObserver(agents) {
 			const input = observationSchema.parse(args);
 			return JSON.stringify(await agents.observe(exec.agent, {
 				ids: input.ids,
+				resultSeqs: input.result_seqs,
 				wait: input.wait,
 				timeoutMs: input.timeout_ms,
 				...input.history_offset === void 0 ? {} : { history: {
@@ -3238,12 +3341,12 @@ async function* followWorkerParent(host, rootId, workerId, signal) {
 	const ready = Promise.withResolvers();
 	const held = (async () => {
 		try {
-			var _usingCtx$6 = _usingCtx();
-			parentId = _usingCtx$6.u(await observeForTurn(host.ctx, workerId, control)).header.parentSession;
+			var _usingCtx$5 = _usingCtx();
+			parentId = _usingCtx$5.u(await observeForTurn(host.ctx, workerId, control)).header.parentSession;
 		} catch (_) {
-			_usingCtx$6.e = _;
+			_usingCtx$5.e = _;
 		} finally {
-			_usingCtx$6.d();
+			_usingCtx$5.d();
 		}
 		if (!parentId) throw new Error("moa/invalid-parent");
 		check();
@@ -3559,13 +3662,13 @@ var CompletionOutbox = class {
 		if (agent) state = projected(this.host.ctx, agent.session);
 		else if (this.workerCuts.has(workerId)) state = this.workerCuts.get(workerId);
 		else try {
-			var _usingCtx$5 = _usingCtx();
-			const observed = _usingCtx$5.u(await this.host.ctx.sessionQuery.observeSession(workerId));
+			var _usingCtx$4 = _usingCtx();
+			const observed = _usingCtx$4.u(await this.host.ctx.sessionQuery.observeSession(workerId));
 			state = observed.events.reduce(projection.apply, projection.init(observed.header, observed.inheritedEventCount));
 		} catch (_) {
-			_usingCtx$5.e = _;
+			_usingCtx$4.e = _;
 		} finally {
-			_usingCtx$5.d();
+			_usingCtx$4.d();
 		}
 		if (r.assignments.some((a) => a.workerId === workerId && (a.admission === "prepared" || a.admission === "unknown"))) return;
 		for (const finished of state.finished) {
@@ -3887,13 +3990,13 @@ var WorkerOperations = class {
 		const rootAgent = rootId === agent.id ? agent : this.host.ctx.agents.get(rootId);
 		const placement = rootAgent ? projected(this.host.ctx, rootAgent.session) : await (async () => {
 			try {
-				var _usingCtx$4 = _usingCtx();
-				const observed = _usingCtx$4.u(await this.host.ctx.sessionQuery.observeSession(rootId, { signal }));
+				var _usingCtx$3 = _usingCtx();
+				const observed = _usingCtx$3.u(await this.host.ctx.sessionQuery.observeSession(rootId, { signal }));
 				return observed.events.reduce(projection.apply, projection.init(observed.header, observed.inheritedEventCount));
 			} catch (_) {
-				_usingCtx$4.e = _;
+				_usingCtx$3.e = _;
 			} finally {
-				_usingCtx$4.d();
+				_usingCtx$3.d();
 			}
 		})();
 		const turn = rootAgent ? this.host.ctx.sessionProjections.stateOf(rootAgent.session, "turnBoundary").lastTurn : placement.turn;
@@ -4105,77 +4208,6 @@ var WorkerOperations = class {
 		}
 	}
 };
-// src/host/message-content.ts
-/** Project visible dialogue without rewriting text or copying attachment content. */
-function messageContent(ctx, content, separator = "") {
-	const attachments = [];
-	for (const block of content) {
-		if (block.type !== "file" && block.type !== "image") continue;
-		const store = ctx.get("attachments");
-		const hostPath = block.type === "file" ? store?.fileHostPath(block.attachment) : store?.imageHostPath(block.attachment);
-		const path = hostPath && ctx.get("fs")?.processPathFromHostPath(hostPath);
-		const reference = block.type === "file" ? {
-			type: "file",
-			attachment: block.attachment
-		} : {
-			type: "image",
-			attachment: block.attachment
-		};
-		attachments.push({
-			...reference,
-			...path ? { path } : {}
-		});
-	}
-	return {
-		text: content.filter((block) => block.type === "text").map((block) => block.text).join(separator),
-		...attachments.length ? { attachments } : {}
-	};
-}
-// src/host/history.ts
-/** A relative window over committed dialogue, indexed from its newest message. */
-async function readHistory(host, parentId, workerId, offset, limit, signal) {
-	try {
-		var _usingCtx$3 = _usingCtx();
-		const r = host.record(parentId);
-		if (!r) throw new Error("project-mode/not-found");
-		const worker = host.worker(r, workerId);
-		if (worker.lifecycle === "deleted") throw new Error("project-mode/worker-inactive");
-		const observed = _usingCtx$3.u(await host.ctx.sessionQuery.observeSession(workerId, { signal }));
-		let turn = 0;
-		const messages = [];
-		for (const event of observed.events) {
-			if (event.type === "turn/start") turn = event.data.turn;
-			if (event.seq < observed.inheritedEventCount) continue;
-			const message = event.type === "assistant/message" ? event.data.message : event.type === "user/message" && (event.data.source.kind === "user" || event.data.source.kind === "project-mode-assignment" || event.data.source.kind === "moa-message") ? event.data : void 0;
-			if (!message) continue;
-			const content = messageContent(host.ctx, message.content);
-			if (message.role === "assistant" && !content.text && !content.attachments?.length) continue;
-			messages.push({
-				id: message.id,
-				seq: event.seq,
-				turn,
-				role: message.role === "assistant" ? "assistant" : "user",
-				...content
-			});
-		}
-		return {
-			workerId,
-			status: (await host.view(worker, signal)).status,
-			offset,
-			limit,
-			total: messages.length,
-			messages: messages.reverse().slice(offset, offset + limit).map((message, i) => ({
-				...message,
-				index: offset + i
-			})),
-			observedThroughSeq: observed.cursor
-		};
-	} catch (_) {
-		_usingCtx$3.e = _;
-	} finally {
-		_usingCtx$3.d();
-	}
-}
 // src/host/worker-timeline.ts
 /** Only the accepted birth message can carry the identity authored by spawnMoA. */
 function birthIdentity(record, worker) {
@@ -4546,8 +4578,29 @@ function summarize(host, events, inherited, nextStep, nextTurn, coordinatorInput
 			...position
 		};
 	};
+	const tools = [];
+	const calls = /* @__PURE__ */ new Map();
 	for (const event of events) {
 		if (event.seq < inherited) continue;
+		if (event.type === "turn/start") {
+			calls.clear();
+			tools.length = 0;
+		}
+		if (event.type === "tool/call") calls.set(event.data.callId, event.data);
+		if (event.type === "tool/result") {
+			const { message, meta } = event.data;
+			const call = calls.get(message.toolCallId);
+			if (call) {
+				const path = meta && typeof meta === "object" && !Array.isArray(meta) && meta.path;
+				tools.push({
+					seq: event.seq,
+					name: call.name,
+					isError: !!message.isError,
+					...typeof path === "string" ? { path } : {},
+					...shellDescription(call)
+				});
+			}
+		}
 		if (event.type === "agent/inbox/spliced") for (const message of event.data.inserted) admissions.set(message.id, {
 			seq: event.seq,
 			time: event.time
@@ -4570,12 +4623,20 @@ function summarize(host, events, inherited, nextStep, nextTurn, coordinatorInput
 	pending.sort((a, b) => a.seq - b.seq);
 	const users = [...committed.filter((m) => m.actor === "user"), ...pending].sort((a, b) => a.seq - b.seq);
 	return {
+		...tools.length ? { tools: tools.slice(-20) } : {},
 		observedThroughSeq: events.at(-1)?.seq ?? -1,
 		...committed.length ? { latestInput: committed.at(-1) } : {},
 		...users.length ? { lastUserInput: users.at(-1) } : {},
 		pendingUserInputs: pending.slice(-3),
 		pendingUserInputCount: pending.length
 	};
+}
+function shellDescription(call) {
+	if (call.name !== "pwsh" && call.name !== "bash") return;
+	try {
+		const description = JSON.parse(call.arguments)?.description;
+		if (typeof description === "string") return { description: description.slice(0, 120) };
+	} catch {}
 }
 // src/host/index.ts
 var __runInitializers = function(thisArg, initializers, value) {

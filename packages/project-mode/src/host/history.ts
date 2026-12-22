@@ -2,6 +2,25 @@ import type { SessionId } from "@deepseek-ai/dsh-session";
 import type { WorkerHistoryPage } from "../shared/index.ts";
 import type { HostAccess } from "./host-access.ts";
 import { messageContent } from "./message-content.ts";
+import { observeForTurn } from "./native.ts";
+
+/** The caller has checked direct membership. Return only committed visible tool output. */
+export async function readToolResults(
+  host: HostAccess,
+  workerId: SessionId,
+  seqs: number[],
+  signal: AbortSignal,
+) {
+  using observed = await observeForTurn(host.ctx, workerId, signal);
+  return [...new Set(seqs)].map(seq => {
+    const event = observed.events[seq];
+    if (seq < observed.inheritedEventCount || event?.seq !== seq || event.type !== "tool/result")
+      throw new Error("moa/tool-result-not-found");
+    const { message } = event.data;
+    const text = message.content.filter(block => block.type === "text").map(block => block.text).join("\n");
+    return { seq, text };
+  });
+}
 
 /** A relative window over committed dialogue, indexed from its newest message. */
 export async function readHistory(

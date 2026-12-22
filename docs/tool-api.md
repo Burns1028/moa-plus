@@ -165,6 +165,10 @@ Inspect direct managed children without running a model:
 
 Results include the calling session's `callerId` and its `children`, even when the team is empty. Request a history window to include `history`. Only a wait returns `reason`, one of `done`, `interrupted` or `timeout`.
 
+When a Worker reports or you select its ID, `tools` lists up to 20 recent tool results in its current or latest turn. Each entry includes the native sequence number, tool name and tool error flag. A file path or shell description may be available. The error flag alone does not establish whether tests passed.
+
+For a closer look, `{"ids":["<worker-id>"],"result_seqs":[21,33]}` retrieves the recorded output text in `results`. Select up to 20 results from one direct child. These are historical observations. The query does not execute commands or open the files again. A branch's inherited events belong to the source session.
+
 | Field on each child | Meaning |
 | --- | --- |
 | `workerId`, `name` | Direct child's session ID and display name. |
