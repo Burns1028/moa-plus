@@ -65,7 +65,6 @@ export type WorkerEffort = "low" | "medium" | "high";
 
 export interface WorkAssignment {
   name: string;
-  outcome?: string;
   task: string;
   role: WorkerRole;
   source?: string;
@@ -131,6 +130,12 @@ export class MoAAgents {
     return this.host.owner(id)?.operations[`moa:agent:${id}`] as unknown as
       | AgentDescriptor
       | undefined;
+  }
+  requireActiveChild(agent: Agent, childId: SessionId) {
+    const record = this.host.record(agent.id) ?? this.host.owner(agent.id);
+    if (!record?.workers.some(w => w.id === childId && w.lifecycle === "active") ||
+        this.descriptor(childId)?.creatorId !== agent.id)
+      throw new Error("moa/not-direct-child");
   }
   lifecycle(
     agent: Agent,
@@ -253,7 +258,7 @@ export class MoAAgents {
     if (ids.length !== tasks.length)
       throw new Error("moa/task-replay-mismatch");
     const outcomes = Object.fromEntries(tasks.flatMap((task, index) =>
-      task.outcome && task.workspace !== "isolated" ? [[ids[index]!, task.outcome]] : [],
+      task.workspace !== "isolated" ? [[ids[index]!, task.name]] : [],
     ));
     const manager = this.workspaceManager(agent);
     const results = [];

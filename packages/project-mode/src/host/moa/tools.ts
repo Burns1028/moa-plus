@@ -148,10 +148,8 @@ function resolveRole<T extends { access: keyof typeof accessRoles }>({ access, .
   return { ...task, role: accessRoles[access] };
 }
 const followUp = z.strictObject({ workerId: z.string().trim().min(1), task: assignment.task });
-const newOutcome = grant.omit({ name: true }).extend({ outcome: assignment.name })
-  .transform(({ outcome, ...item }) => ({ ...resolveRole(item), name: outcome, outcome }));
 const assignmentSchema = z.object({
-  tasks: z.array(z.union([followUp, newOutcome, grant.transform(resolveRole), saved])).min(1).max(20),
+  tasks: z.array(z.union([followUp, grant.transform(resolveRole), saved])).min(1).max(20),
 });
 const branchSchema = z.union([
   grant.extend({ task: optionalText }).transform(resolveRole),
@@ -163,7 +161,7 @@ const assignmentParameters = {
   access: {
     type: "string",
     enum: Object.keys(accessRoles),
-    description: "Required tool set for this assignment. native_tools includes skills and other enabled integrations.",
+    description: "Tools for the complete deliverable, including verification. native_tools includes skills and integrations.",
   },
   role: { type: "string", description: "Legacy alternative to access." },
   workspace: {
@@ -189,7 +187,7 @@ export function createWorkDispatcher(agents: MoAAgents, broker: MoAMessageBroker
       tasks: {
         type: "array",
         required: true,
-        description: "One item per deliverable: {workerId, task} to continue or {outcome, access, task} to create.",
+        description: "One item per deliverable. Continue with {workerId, task} or create with {name, access, task}.",
         items: {
           type: "object",
           properties: {
@@ -197,16 +195,12 @@ export function createWorkDispatcher(agents: MoAAgents, broker: MoAMessageBroker
               type: "string",
               description: "Existing direct worker. Keeps its conversation, tool results, workspace and access.",
             },
-            outcome: {
-              type: "string",
-              description: "Short name of the complete deliverable. Visible to workers sharing this batch and workspace.",
-            },
             source: {
               type: "string",
-              description: "Optional session ID to copy into a new worker.",
+              description: "For a handoff, the prior worker ID whose file reads and tool results go to the new owner.",
             },
             ...assignmentParameters,
-            name: { type: "string", description: "Legacy private assignment name in place of outcome." },
+            name: { type: "string", description: "Short deliverable name shared with the batch in this workspace." },
           },
           additionalProperties: false,
         },
@@ -220,8 +214,7 @@ export function createWorkDispatcher(agents: MoAAgents, broker: MoAMessageBroker
       const fresh: WorkAssignment[] = [];
       for (const task of tasks) {
         if (!("workerId" in task)) fresh.push(task);
-        else if (agents.descriptor(SessionId(task.workerId))?.creatorId !== exec.agent.id)
-          throw new Error("moa/not-direct-child");
+        else agents.requireActiveChild(exec.agent, SessionId(task.workerId));
       }
       const created = fresh.length ? await agents.dispatch(exec.agent, fresh, operation, exec.signal) : [];
       const receipts = [];
@@ -230,10 +223,10 @@ export function createWorkDispatcher(agents: MoAAgents, broker: MoAMessageBroker
         if ("workerId" in item) {
           await broker.send(exec.agent, {
             target: item.workerId, message: item.task, delivery: "steer", mode: "notify",
-          }, `${operation}:continue:${index}`, exec.signal);
+          }, toolOperationId(exec, index), exec.signal);
           receipts.push({ workerId: item.workerId, continued: true });
         } else {
-          receipts.push({ ...created[next++], outcome: item.name });
+          receipts.push({ ...created[next++], name: item.name });
         }
       }
       return JSON.stringify(receipts);
@@ -245,7 +238,7 @@ export function createContextBrancher(agents: MoAAgents) {
   return defineTool({
     name: moaToolNames.branch,
     description:
-      "Fork a session at its current state into a separate worker with a copy of the selected history.",
+      "Hand off the complete request to one owner with its conversation and recorded tool results.",
     parameters: {
       source: {
         type: "string",

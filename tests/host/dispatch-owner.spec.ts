@@ -97,7 +97,7 @@ it("continues the existing owner's work with the original report and no extra se
     }
     if (!assigned) {
       assigned = true;
-      return call({ tasks: [{ outcome: "Invoice total", access: "read_only", task: "Find the missing invoice." }] });
+      return call({ tasks: [{ name: "Invoice total", access: "read_only", task: "Find the missing invoice." }] });
     }
     if (reports().length < (continued ? 2 : 1)) return call({ wait: "all" }, "moa_observe");
     if (continued) return response("Done.");
@@ -112,6 +112,35 @@ it("continues the existing owner's work with the original report and no extra se
   expect(JSON.stringify(worker[1]!.messages)).toContain("Found row 42.");
   expect(reports()).toHaveLength(2);
   expect(agent.session.snapshotEvents().filter(e => e.type === "turn/start")).toHaveLength(1);
+});
+
+it("rejects a deleted owner before starting any new work in the same batch", async () => {
+  const { ctx, agent, adapter } = await start();
+  const host = ctx.projectMode as any;
+  const signal = new AbortController().signal;
+  adapter.handler = () => response("Done.");
+  const [first] = await host.moa.dispatch(agent, [
+    { name: "Old work", role: "Reader", task: "Read the ledger." },
+  ], "initial", signal);
+  const id = SessionId(first.workerId);
+  await ctx.agents.get(id)?.whenIdle();
+  await agent.whenIdle();
+  await host.moa.stopWork(agent, id, signal, { destroy: true });
+  const before = host.access.record(agent.id).workers.length;
+  let called = false;
+  adapter.handler = request => {
+    if (called || request.sessionId !== agent.id) return response("Done.");
+    called = true;
+    return call({ tasks: [
+      { name: "New work", access: "read_only", task: "Check the ledger." },
+      { workerId: id, task: "Continue the previous work." },
+    ] });
+  };
+  agent.followup(user("Reconcile the invoice."));
+  await agent.whenIdle();
+  const last = agent.session.snapshotEvents().findLast(e => e.type === "tool/result");
+  expect(last?.data.message).toMatchObject({ isError: true });
+  expect(host.access.record(agent.id).workers).toHaveLength(before);
 });
 
 it("offers parallel assignments for one answer and consumes both specialists' reports", async () => {
@@ -138,8 +167,8 @@ it("offers parallel assignments for one answer and consumes both specialists' re
     }
     if (dispatched) return response("One payment was settled.");
     dispatched = true;
-    return call({ tasks: tasks.map(({ role, name, ...task }) => ({
-      ...task, outcome: name, access: role === "Researcher" ? "read_and_search_web" : "read_only",
+    return call({ tasks: tasks.map(({ role, ...task }) => ({
+      ...task, access: role === "Researcher" ? "read_and_search_web" : "read_only",
     })) });
   };
   agent.followup(user("Explain the disputed payment in one answer."));

@@ -14,7 +14,6 @@ export type { WorkerRole } from "./roles.ts";
 export type WorkerEffort = "low" | "medium" | "high";
 export interface WorkAssignment {
     name: string;
-    outcome?: string;
     task: string;
     role: WorkerRole;
     source?: string;
@@ -59,12 +58,13 @@ export declare class MoAAgents {
     dispose(): void;
     constructor(host: HostAccess, workers: WorkerOperations);
     descriptor(id: SessionId): AgentDescriptor | undefined;
+    requireActiveChild(agent: Agent, childId: SessionId): void;
     lifecycle(agent: Agent): "Idle" | "Waiting" | "Running" | "Aborting" | "Zombie";
     private workspaceManager;
-    dispatch(agent: Agent, tasks: WorkAssignment[], operationId: string, signal: AbortSignal): Promise<(ControlReceipt | import("../../shared/index.ts").WorkerView | import("../../shared/index.ts").WorkerHistoryPage)[]>;
+    dispatch(agent: Agent, tasks: WorkAssignment[], operationId: string, signal: AbortSignal): Promise<(import("../../shared/index.ts").WorkerView | import("../../shared/index.ts").WorkerHistoryPage | ControlReceipt)[]>;
     private validateAssignments;
     private startAssignments;
-    branch(agent: Agent, sourceId: SessionId, item: WorkAssignment, operationId: string, signal: AbortSignal): Promise<ControlReceipt | import("../../shared/index.ts").WorkerView | import("../../shared/index.ts").WorkerHistoryPage>;
+    branch(agent: Agent, sourceId: SessionId, item: WorkAssignment, operationId: string, signal: AbortSignal): Promise<import("../../shared/index.ts").WorkerView | import("../../shared/index.ts").WorkerHistoryPage | ControlReceipt>;
     private prepareFork;
     private recoveryState;
     needsRecovery(record: import("../state.ts").RecordState): boolean;
@@ -100,8 +100,8 @@ export declare class MoAAgents {
             workerId: SessionId;
             name: string;
             role: string | undefined;
-            status: "busy" | "idle" | null;
-            phase: "failed" | "stopped" | "idle" | "starting" | "working" | "waiting-user" | "stopping" | "disconnected";
+            status: "idle" | "busy" | null;
+            phase: "starting" | "working" | "waiting-user" | "stopping" | "idle" | "failed" | "stopped" | "disconnected";
             workspaceBranch: string | undefined;
         } | {
             tools: {
@@ -121,8 +121,8 @@ export declare class MoAAgents {
             workerId: SessionId;
             name: string;
             role: string | undefined;
-            status: "busy" | "idle" | null;
-            phase: "failed" | "stopped" | "idle" | "starting" | "working" | "waiting-user" | "stopping" | "disconnected";
+            status: "idle" | "busy" | null;
+            phase: "starting" | "working" | "waiting-user" | "stopping" | "idle" | "failed" | "stopped" | "disconnected";
             workspaceBranch: string | undefined;
         } | {
             results?: undefined;
@@ -136,8 +136,8 @@ export declare class MoAAgents {
             workerId: SessionId;
             name: string;
             role: string | undefined;
-            status: "busy" | "idle" | null;
-            phase: "failed" | "stopped" | "idle" | "starting" | "working" | "waiting-user" | "stopping" | "disconnected";
+            status: "idle" | "busy" | null;
+            phase: "starting" | "working" | "waiting-user" | "stopping" | "idle" | "failed" | "stopped" | "disconnected";
             workspaceBranch: string | undefined;
         })[];
     }>;
