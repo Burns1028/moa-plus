@@ -196,6 +196,51 @@ it.each(["Editor", "Executor"])("%s writes a new nested file and reports in the 
   expect(agent.session.snapshotEvents().filter(e => e.type === "turn/start")).toHaveLength(1);
 });
 
+it("hands the original goal to a single owner without a second scope or a duplicated request", async () => {
+  const { ctx, agent, adapter, root } = await start();
+  await ctx.plugin(await import("@deepseek-ai/dsh-tool-fs"));
+  const input = join(root, "input.txt"), output = join(root, "output.txt");
+  await writeFile(input, "reference=Q-427");
+  const goal = "Save the reference in output.txt and verify it.";
+  let sent = false;
+  adapter.handler = request => {
+    if (request.sessionId === agent.id) {
+      if (!sent) {
+        sent = true;
+        return call({ role: "Executor" }, "moa_branch");
+      }
+      return response("Complete.");
+    }
+    const tools = request.messages.filter(m => m.role === "tool");
+    if (!tools.some(m => m.toolCallId === "read")) return call({ file_path: input }, "read");
+    if (!tools.some(m => m.toolCallId === "write")) {
+      const id = JSON.stringify(tools).match(/reference=(Q-\d+)/)?.[1];
+      return call({ file_path: output, content: id }, "write");
+    }
+    return response("Saved Q-427.");
+  };
+  agent.followup(user(goal));
+  await agent.whenIdle();
+  const child = adapter.requests.filter(r => r.sessionId !== agent.id);
+  expect(new Set(child.map(r => r.sessionId)).size).toBe(1);
+  expect(child).toHaveLength(3);
+  const first = child[0]!.messages;
+  expect(JSON.stringify(first).split(goal)).toHaveLength(2);
+  const identity = first.flatMap(m => m.content).find(b => b.type === "text" && b.text.startsWith("Agent ID:"));
+  expect(identity).toMatchObject({ type: "text", text: expect.stringMatching(/Role: Executor\n[\s\S]+Report to: dispatch$/) });
+  expect(await readFile(output, "utf8")).toBe("Q-427");
+  const controller = new AbortController();
+  const timeline = ctx.projectMode.timeline(agent.id, child[0]!.sessionId!, 10, controller.signal)[Symbol.asyncIterator]();
+  try {
+    const { value } = await timeline.next();
+    expect(value.turns[0].inputs).toMatchObject([{ actor: "coordinator", notice: "handoff" }]);
+  } finally {
+    controller.abort();
+    await timeline.return?.();
+  }
+  expect(JSON.stringify(adapter.requests.filter(r => r.sessionId === agent.id).at(-1)!.messages)).toContain("Saved Q-427.");
+});
+
 it("hands a Reader's committed evidence only to the selected Executor in a mixed batch", async () => {
   const { ctx, agent, adapter, root } = await start();
   await ctx.plugin(await import("@deepseek-ai/dsh-tool-fs"));

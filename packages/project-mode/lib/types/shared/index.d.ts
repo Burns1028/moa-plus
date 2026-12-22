@@ -205,7 +205,7 @@ export interface WorkerTimelineMessage {
     time: number;
     text: string;
     /** A synthetic continuation label. Internal results stay in the native session. */
-    notice?: "backgroundResult" | "workerResult";
+    notice?: "backgroundResult" | "workerResult" | "handoff";
     /** UI-only body without an exactly verified MoA transport/birth identity prefix; text stays original. */
     displayText?: string;
     attachments?: WorkerMessageAttachment[];

@@ -49,7 +49,7 @@ A follow-up for the same Worker can use `moa_message`. To change roles, pass the
 
 ### Choose a role by the tools needed
 
-Give the assignment a descriptive `name`, such as “trace the request” or “check the fix”. For new `moa_dispatch` and `moa_branch` calls, choose a `role` from the table below. DSH determines which tools and permissions are available in the current session.
+Choose a `role` for each `moa_dispatch` item or `moa_branch` handoff. DSH determines which tools and permissions are available in the current session.
 
 | Role | Tool access |
 | --- | --- |
@@ -70,23 +70,19 @@ Each assignment starts with the Worker's actual ID, role, working directory and 
 
 ## moa_branch
 
-`moa_branch` starts a Worker with a copy of a member's committed native conversation. It uses the creator's workspace unless the assignment explicitly requests a separate Git worktree. The history source, creator and reporting target can be different members.
+`moa_branch` hands the complete request to one new Worker. Only `role` is required. To have one Worker take the original request through implementation and testing, use this call.
 
 ```json
-{
-  "source": "<source-session-id>",
-  "name": "check the alternative explanation",
-  "task": "Check the proposed explanation using only the local failure logs. Cite any conflicting entries.",
-  "role": "Reader",
-  "reportTo": "<recipient-session-id>"
-}
+{"role":"Executor"}
 ```
 
-For a direct handoff, `{"name":"Fix and verify the reported discrepancy","role":"Executor"}` is sufficient. By default the Worker sees the caller's original request and committed tool results. The name gives the scope unless a more detailed `task` is provided.
+The Worker inherits the caller's committed conversation, including tool results. DSH appends only the new identity. The role supplies the display name and the Worker reports to the caller.
 
-Omit `source` or leave it blank to inherit the caller's committed history. To reuse evidence already gathered by another member, pass that member's session ID. An explicit ID must belong to the current project.
+Optional `source` selects another active project member's session by ID. A blank value selects the caller. The optional `workspace`, `effort` and `model` settings work as in [moa_dispatch](#moa_dispatch).
 
-Its single result is an accepted receipt. Native fork-seed preparation repairs open history tails. The new identity follows the inherited history and precedes the new assignment. Pending or uncertain admission retains the seed for recovery. Acceptance transfers the history to the child Session. Acceptance and definitive rejection both release the temporary seed. Retrying a settled operation returns the original receipt or error before workspace preparation.
+For a new assignment based on the same evidence, use a `moa_dispatch` item with `source`, `name`, `role` and `task`. That item can also specify `reportTo` and `nested`. Replaying older branch calls preserves their original names and assignments.
+
+The call returns one admission receipt. Native fork preparation repairs open history tails. Pending or uncertain admission retains the temporary history copy for recovery. Acceptance and definitive rejection release it. Retrying a settled operation returns the original receipt or error before workspace preparation.
 
 ## moa_message
 
