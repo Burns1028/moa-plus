@@ -727,9 +727,11 @@ it("branches from the caller by default and honors only explicit member IDs", as
     await send("Earlier source fact");
     const tool = f.adapter.requests[0]!.tools!.find(t => t.name === "moa_branch")!;
     expect(tool.parameters.required).not.toContain("source");
+    expect(tool.parameters.required).not.toContain("task");
+    expect(tool.parameters.required).toEqual(expect.arrayContaining(["name", "role"]));
     expect(tool.parameters.properties).toHaveProperty("source");
 
-    const branch = async (name: string, source?: string) => {
+    const branch = async (name: string, source?: string, task?: string) => {
       const id = ToolCallId(name);
       let called = false;
       f.adapter.handler = async options => {
@@ -742,7 +744,7 @@ it("branches from the caller by default and honors only explicit member IDs", as
           return response("done");
         }
         called = true;
-        const args = JSON.stringify({ source, name, task: "inspect", role: "Reader", workspace: "shared" });
+        const args = JSON.stringify({ source, name, task, role: "Reader", workspace: "shared" });
         const block = { type: "tool-call" as const, id, name: "moa_branch", arguments: args };
         return [
           { type: "block-start", index: 0, blockType: "tool-call" },
@@ -751,7 +753,7 @@ it("branches from the caller by default and honors only explicit member IDs", as
           { type: "finish", reason: { kind: "tool-calls" } },
         ];
       };
-      await send("Create a branch");
+      await send(`Original request for ${name}`);
       return agent.session.snapshotEvents()
         .filter(e => e.type === "tool/result")
         .find(e => e.data.message.toolCallId === id)!.data.message;
@@ -766,18 +768,28 @@ it("branches from the caller by default and honors only explicit member IDs", as
     expect((await pending).isError).not.toBe(true);
     const first = f.adapter.requests.find(r => r.sessionId !== agent.id)!;
     expect(JSON.stringify(first.messages)).toContain("Earlier source fact");
+    expect(JSON.stringify(first.messages).split("Original request for from-caller")).toHaveLength(2);
+    expect(first.messages.flatMap(m => m.content)).toContainEqual(
+      expect.objectContaining({ type: "text", text: expect.stringMatching(/\n\nfrom-caller$/) }),
+    );
     expect(await roster()).toHaveLength(1);
 
-    expect((await branch("from-member", first.sessionId)).isError).not.toBe(true);
+    expect((await branch("from-member", first.sessionId, "inspect")).isError).not.toBe(true);
     const second = f.adapter.requests.find(r => r.sessionId !== agent.id && r.sessionId !== first.sessionId)!;
     expect(JSON.stringify(second.messages)).toContain(`Agent ID: ${first.sessionId}`);
+    expect(second.messages.flatMap(m => m.content)).toContainEqual(
+      expect.objectContaining({ type: "text", text: expect.stringMatching(/\n\ninspect$/) }),
+    );
     expect(await roster()).toHaveLength(2);
 
     const invalid = await branch("from-nonmember", "self");
     expect(invalid.isError).toBe(true);
     expect(JSON.stringify(invalid.content)).toContain("moa/not-member");
-    expect((await branch("blank-source", "   ")).isError).toBe(true);
     expect(await roster()).toHaveLength(2);
+    expect((await branch("blank-source", "   ")).isError).not.toBe(true);
+    const third = f.adapter.requests.find(r => ![agent.id, first.sessionId, second.sessionId].includes(r.sessionId!))!;
+    expect(JSON.stringify(third.messages)).toContain("Original request for blank-source");
+    expect(await roster()).toHaveLength(3);
   } finally {
     release.resolve();
     await f.dispose();

@@ -192,7 +192,8 @@ it("puts coordinator policy in the actual system message and removes it on plugi
     );
     const system = systemText(first);
     expect(system).toContain("MoA+ coordinator");
-    expect(system).toContain("moa_dispatch");
+    expect(first.tools?.some(tool => tool.name === "moa_branch")).toBe(true);
+    expect(system).not.toContain("moa_dispatch");
     expect(system).toContain(coordinatorPrompt);
     expect(system).not.toContain("shared index");
     expect(system).toContain("existing worker");
@@ -285,7 +286,7 @@ it("keeps one coordinator policy in required context when the native preset owns
     expect(runtimeText(request)).toContain(coordinatorPrompt);
     expect(runtimeText(request)).not.toContain(JSON.stringify(join(f.root, "context", "index.md")));
     expect(runtimeText(request)).not.toContain("Worker state sampled for this user input");
-    expect(runtimeText(request).split("moa_dispatch")).toHaveLength(2);
+    expect(runtimeText(request)).not.toContain("moa_dispatch");
 
     // Native history retains previous runtime snapshots. Check the current
     // system and latest runtime contributions as ownership changes live.

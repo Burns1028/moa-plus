@@ -44,7 +44,7 @@ The required `tasks` array starts one to twenty native Workers with independent 
 | `reportTo` | Optional actual Coordinator or active Worker session ID; omit it to report to the creator. Role labels such as `creator` are not IDs. |
 | `nested` | Defaults to `false`; explicitly permits this child to create/manage a further team. |
 
-For both `moa_dispatch` and `moa_branch`, write the goal, scope limits and required evidence in a single `task` string. DSH enforces tool permissions.
+For fresh assignments, write the goal, scope limits and required evidence in a single `task` string. DSH enforces tool permissions.
 
 ### Choose a role by the tools needed
 
@@ -81,7 +81,9 @@ Each assignment starts with the Worker's actual ID, role, working directory and 
 }
 ```
 
-`moa_branch` accepts the same item fields as `moa_dispatch`. Omit `source` to inherit the caller's committed history. To reuse evidence already gathered by another member, pass that member's session ID. An explicit ID must belong to the current project.
+For a direct handoff, `{"name":"Fix and verify the reported discrepancy","role":"Executor"}` is sufficient. The Worker sees the original request and committed tool results. The name gives the scope unless a more detailed `task` is provided.
+
+Omit `source` or leave it blank to inherit the caller's committed history. To reuse evidence already gathered by another member, pass that member's session ID. An explicit ID must belong to the current project.
 
 Its single result is an accepted receipt. Native fork-seed preparation repairs open history tails. The new identity follows the inherited history and precedes the new assignment. Pending native admission retains the seed for recovery. Confirmed admission leaves the copied history in the child Session and removes that temporary duplicate.
 
