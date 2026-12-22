@@ -85,6 +85,35 @@ it.each([
   }
 });
 
+it("continues the existing owner's work with the original report and no extra session", async () => {
+  const { ctx, agent, adapter } = await start();
+  const reports = () => agent.session.snapshotEvents().filter(e =>
+    e.type === "user/message" && e.data.source.kind === "project-mode-result");
+  let owner = "", assigned = false, continued = false;
+  adapter.handler = request => {
+    if (request.sessionId !== agent.id) {
+      owner = request.sessionId;
+      return response(JSON.stringify(request.messages).includes("Resolve the missing row") ? "Resolved." : "Found row 42.");
+    }
+    if (!assigned) {
+      assigned = true;
+      return call({ tasks: [{ outcome: "Invoice total", access: "read_only", task: "Find the missing invoice." }] });
+    }
+    if (reports().length < (continued ? 2 : 1)) return call({ wait: "all" }, "moa_observe");
+    if (continued) return response("Done.");
+    continued = true;
+    return call({ tasks: [{ workerId: owner, task: "Resolve the missing row using its invoice." }] });
+  };
+  agent.followup(user("Reconcile the invoice."));
+  await agent.whenIdle();
+  expect(await ctx.subagents.listChildren(agent.id)).toHaveLength(1);
+  const worker = adapter.requests.filter(r => r.sessionId === owner);
+  expect(worker).toHaveLength(2);
+  expect(JSON.stringify(worker[1]!.messages)).toContain("Found row 42.");
+  expect(reports()).toHaveLength(2);
+  expect(agent.session.snapshotEvents().filter(e => e.type === "turn/start")).toHaveLength(1);
+});
+
 it("offers parallel assignments for one answer and consumes both specialists' reports", async () => {
   const { ctx, agent, adapter } = await start();
   for (const name of ["pwsh", "working_directory", "apply_patch", "glob", "read", "web_search", "job_output", "get_goal", "create_goal", "update_goal", "todo_write", "skill"]) ctx.tools.register(defineTool({
@@ -109,8 +138,8 @@ it("offers parallel assignments for one answer and consumes both specialists' re
     }
     if (dispatched) return response("One payment was settled.");
     dispatched = true;
-    return call({ tasks: tasks.map(({ role, ...task }) => ({
-      ...task, access: role === "Researcher" ? "read_and_search_web" : "read_only",
+    return call({ tasks: tasks.map(({ role, name, ...task }) => ({
+      ...task, outcome: name, access: role === "Researcher" ? "read_and_search_web" : "read_only",
     })) });
   };
   agent.followup(user("Explain the disputed payment in one answer."));
@@ -149,6 +178,10 @@ it("offers parallel assignments for one answer and consumes both specialists' re
     expect(worker!.tools!.some(t => t.name === "web_search")).toBe(role === "Researcher");
     const identity = worker!.messages.flatMap(m => m.content).find(b => b.type === "text" && b.text.startsWith("Agent ID:"));
     expect(identity?.type === "text" && identity.text.split("\n\n")[0]).toContain(`Role: ${role}\n`);
+    for (const peer of tasks) {
+      expect(identity?.type === "text" && identity.text).toContain(JSON.stringify(peer.name));
+      if (name !== peer.name) expect(input).not.toContain(peer.task);
+    }
     expect(roster).toContainEqual(expect.objectContaining({ name, role, workerId: worker!.sessionId }));
   }
   const received = JSON.stringify(parent.slice(1).map(r => r.messages));

@@ -1186,8 +1186,9 @@ async function readHistory(host, parentId, workerId, offset, limit, signal) {
 function identityMessage(identity) {
 	if (!isAbsolute(identity.workdir)) throw new Error("project-mode/workdir-not-absolute");
 	const role = identity.role ? `Role: ${identity.role}\n` : "";
+	const outcomes = identity.outcomes ? `\nShared assignments by agent ID: ${JSON.stringify(identity.outcomes)}` : "";
 	const legacy = identity.reportingInstructions ? `\nReporting instructions: ${identity.reportingInstructions}` : "";
-	return `Agent ID: ${identity.id}\n${role}Workdir: ${identity.workdir} (${identity.isolated ? "Isolated" : "Shared"})\nReport to: ${identity.reportTo}${legacy}`;
+	return `Agent ID: ${identity.id}\n${role}Workdir: ${identity.workdir} (${identity.isolated ? "Isolated" : "Shared"})\nReport to: ${identity.reportTo}${outcomes}${legacy}`;
 }
 /** Match the exact prefix of assignments saved before role-aware identities. */
 function legacyReportingInstructions(contextIndex, notes, archived) {
@@ -2442,6 +2443,7 @@ var MoAAgents = class {
 			}));
 		}
 		if (ids.length !== tasks.length) throw new Error("moa/task-replay-mismatch");
+		const outcomes = Object.fromEntries(tasks.flatMap((task, index) => task.outcome && task.workspace !== "isolated" ? [[ids[index], task.outcome]] : []));
 		const manager = this.workspaceManager(agent);
 		const results = [];
 		for (let i = 0; i < tasks.length; i++) {
@@ -2467,6 +2469,7 @@ var MoAAgents = class {
 			if (!descriptor) {
 				descriptor = {
 					id: childId,
+					...outcomes[childId] && Object.keys(outcomes).length > 1 ? { outcomes } : {},
 					creatorId: agent.id,
 					reportTo: item.reportTo ?? agent.id,
 					role: item.role,
@@ -2548,6 +2551,7 @@ var MoAAgents = class {
 			const identity = identityMessage({
 				id: childId,
 				role: descriptor.role,
+				outcomes: descriptor.outcomes,
 				workdir: descriptor.workspace.directory,
 				isolated: descriptor.workspace.mode === "isolated",
 				reportTo: descriptor.reportTo
@@ -3514,7 +3518,21 @@ function resolveRole({ access, ...task }) {
 		role: accessRoles[access]
 	};
 }
-const assignmentSchema = z.object({ tasks: z.array(z.union([grant.transform(resolveRole), saved])).min(1).max(20) });
+const followUp = z.strictObject({
+	workerId: z.string().trim().min(1),
+	task: assignment.task
+});
+const newOutcome = grant.omit({ name: true }).extend({ outcome: assignment.name }).transform(({ outcome, ...item }) => ({
+	...resolveRole(item),
+	name: outcome,
+	outcome
+}));
+const assignmentSchema = z.object({ tasks: z.array(z.union([
+	followUp,
+	newOutcome,
+	grant.transform(resolveRole),
+	saved
+])).min(1).max(20) });
 const branchSchema = z.union([grant.extend({ task: optionalText }).transform(resolveRole), saved.extend({ task: optionalText })]);
 const assignmentParameters = {
 	name: {
@@ -3558,22 +3576,34 @@ const assignmentParameters = {
 	},
 	nested: { type: "boolean" }
 };
-function createWorkDispatcher(agents) {
+function createWorkDispatcher(agents, broker) {
 	return defineTool({
 		name: moaToolNames.dispatch,
-		description: "Assign outcomes to specialists. Independent assignments run in parallel.",
+		description: "Continue work with its owner or assign a new deliverable. Independent assignments run in parallel.",
 		parameters: { tasks: {
 			type: "array",
 			required: true,
-			description: "Each worker's outcome, source and access.",
+			description: "One item per deliverable: {workerId, task} to continue or {outcome, access, task} to create.",
 			items: {
 				type: "object",
 				properties: {
+					workerId: {
+						type: "string",
+						description: "Existing direct worker. Keeps its conversation, tool results, workspace and access."
+					},
+					outcome: {
+						type: "string",
+						description: "Short name of the complete deliverable. Visible to workers sharing this batch and workspace."
+					},
 					source: {
 						type: "string",
-						description: "Worker ID to inherit its conversation, file reads and tool results. Omit for an independent task."
+						description: "Optional session ID to copy into a new worker."
 					},
-					...assignmentParameters
+					...assignmentParameters,
+					name: {
+						type: "string",
+						description: "Legacy private assignment name in place of outcome."
+					}
 				},
 				additionalProperties: false
 			}
@@ -3582,14 +3612,36 @@ function createWorkDispatcher(agents) {
 		async execute(args, exec) {
 			if (!exec.agent) throw new Error("moa/agent-required");
 			const { tasks } = assignmentSchema.parse(args);
-			return JSON.stringify(await agents.dispatch(exec.agent, tasks, toolOperationId(exec), exec.signal));
+			const operation = toolOperationId(exec);
+			const fresh = [];
+			for (const task of tasks) if (!("workerId" in task)) fresh.push(task);
+			else if (agents.descriptor(SessionId(task.workerId))?.creatorId !== exec.agent.id) throw new Error("moa/not-direct-child");
+			const created = fresh.length ? await agents.dispatch(exec.agent, fresh, operation, exec.signal) : [];
+			const receipts = [];
+			let next = 0;
+			for (const [index, item] of tasks.entries()) if ("workerId" in item) {
+				await broker.send(exec.agent, {
+					target: item.workerId,
+					message: item.task,
+					delivery: "steer",
+					mode: "notify"
+				}, `${operation}:continue:${index}`, exec.signal);
+				receipts.push({
+					workerId: item.workerId,
+					continued: true
+				});
+			} else receipts.push({
+				...created[next++],
+				outcome: item.name
+			});
+			return JSON.stringify(receipts);
 		}
 	});
 }
 function createContextBrancher(agents) {
 	return defineTool({
 		name: moaToolNames.branch,
-		description: "Hand off the original request and committed tool results to a specialist in a new branch.",
+		description: "Fork a session at its current state into a separate worker with a copy of the selected history.",
 		parameters: {
 			source: {
 				type: "string",
@@ -4302,7 +4354,8 @@ function birthIdentity(record, worker) {
 	if (typeof descriptor.role === "string") {
 		const named = {
 			...identity,
-			role: descriptor.role
+			role: descriptor.role,
+			outcomes: descriptor.outcomes
 		};
 		prefixes.push(identityMessage(named) + "\n\n");
 		prefixes.push(identityMessage({
@@ -5001,12 +5054,6 @@ let ProjectMode = (() => {
 			this.outbox = new CompletionOutbox(this.access);
 			this.workers = new WorkerOperations(this.access);
 			this.moa = new MoAAgents(this.access, this.workers);
-			this.moaTools = [
-				createWorkDispatcher(this.moa),
-				createContextBrancher(this.moa),
-				createTeamObserver(this.moa),
-				createWorkStopper(this.moa)
-			];
 			this.userMessageTool = createUserMessenger(this.access);
 			this.turns = new TurnCoordination(this.access);
 			this.messages = createNativeMessageBroker(this.access, (agent, messages, description, signal) => judgeInterrupt(this.ctx, agent, messages, {
@@ -5014,6 +5061,12 @@ let ProjectMode = (() => {
 				description
 			}, signal));
 			this.messageTool = createPeerMessenger(this.messages);
+			this.moaTools = [
+				createWorkDispatcher(this.moa, this.messages),
+				createContextBrancher(this.moa),
+				createTeamObserver(this.moa),
+				createWorkStopper(this.moa)
+			];
 			this.lifecycle = new ProjectLifecycle(this.access, {
 				put: (id, record) => this.domain.table("projects").put(id, record),
 				attach: (agent) => this.prepareAgent(agent),

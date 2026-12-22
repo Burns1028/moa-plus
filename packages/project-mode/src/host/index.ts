@@ -219,12 +219,6 @@ export default class ProjectMode extends TypertRemoteService {
     this.outbox = new CompletionOutbox(this.access);
     this.workers = new WorkerOperations(this.access);
     this.moa = new MoAAgents(this.access, this.workers);
-    this.moaTools = [
-      createWorkDispatcher(this.moa),
-      createContextBrancher(this.moa),
-      createTeamObserver(this.moa),
-      createWorkStopper(this.moa),
-    ];
     this.userMessageTool = createUserMessenger(this.access);
     this.turns = new TurnCoordination(this.access);
     this.messages = createNativeMessageBroker(
@@ -239,6 +233,12 @@ export default class ProjectMode extends TypertRemoteService {
         ),
     );
     this.messageTool = createPeerMessenger(this.messages);
+    this.moaTools = [
+      createWorkDispatcher(this.moa, this.messages),
+      createContextBrancher(this.moa),
+      createTeamObserver(this.moa),
+      createWorkStopper(this.moa),
+    ];
     this.lifecycle = new ProjectLifecycle(this.access, {
       put: (id, record) => this.domain.table("projects").put(id, record),
       attach: (agent) => this.prepareAgent(agent),

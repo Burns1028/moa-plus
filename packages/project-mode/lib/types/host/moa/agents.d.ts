@@ -14,6 +14,7 @@ export type { WorkerRole } from "./roles.ts";
 export type WorkerEffort = "low" | "medium" | "high";
 export interface WorkAssignment {
     name: string;
+    outcome?: string;
     task: string;
     role: WorkerRole;
     source?: string;
@@ -25,6 +26,7 @@ export interface WorkAssignment {
 }
 export interface AgentDescriptor {
     id: string;
+    outcomes?: Record<string, string>;
     creatorId: string;
     reportTo: string;
     role: WorkerRole;
@@ -59,10 +61,10 @@ export declare class MoAAgents {
     descriptor(id: SessionId): AgentDescriptor | undefined;
     lifecycle(agent: Agent): "Idle" | "Waiting" | "Running" | "Aborting" | "Zombie";
     private workspaceManager;
-    dispatch(agent: Agent, tasks: WorkAssignment[], operationId: string, signal: AbortSignal): Promise<(import("../../shared/index.ts").WorkerView | import("../../shared/index.ts").WorkerHistoryPage | ControlReceipt)[]>;
+    dispatch(agent: Agent, tasks: WorkAssignment[], operationId: string, signal: AbortSignal): Promise<(ControlReceipt | import("../../shared/index.ts").WorkerView | import("../../shared/index.ts").WorkerHistoryPage)[]>;
     private validateAssignments;
     private startAssignments;
-    branch(agent: Agent, sourceId: SessionId, item: WorkAssignment, operationId: string, signal: AbortSignal): Promise<import("../../shared/index.ts").WorkerView | import("../../shared/index.ts").WorkerHistoryPage | ControlReceipt>;
+    branch(agent: Agent, sourceId: SessionId, item: WorkAssignment, operationId: string, signal: AbortSignal): Promise<ControlReceipt | import("../../shared/index.ts").WorkerView | import("../../shared/index.ts").WorkerHistoryPage>;
     private prepareFork;
     private recoveryState;
     needsRecovery(record: import("../state.ts").RecordState): boolean;

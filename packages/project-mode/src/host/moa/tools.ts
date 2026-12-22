@@ -2,7 +2,7 @@ import { moaToolNames } from "../../shared/tool-names.ts";
 import { defineTool } from "@deepseek-ai/dsh-tools";
 import { SessionId } from "@deepseek-ai/dsh-session";
 import { z } from "zod";
-import type { MoAAgents } from "./agents.ts";
+import type { MoAAgents, WorkAssignment } from "./agents.ts";
 import { acceptedRoleEnum, accessRoles } from "./roles.ts";
 import type { HostAccess } from "../host-access.ts";
 import { toolOperationId } from "../native.ts";
@@ -147,7 +147,12 @@ const saved = z.strictObject({ ...assignment, role: z.enum(acceptedRoleEnum) });
 function resolveRole<T extends { access: keyof typeof accessRoles }>({ access, ...task }: T) {
   return { ...task, role: accessRoles[access] };
 }
-const assignmentSchema = z.object({ tasks: z.array(z.union([grant.transform(resolveRole), saved])).min(1).max(20) });
+const followUp = z.strictObject({ workerId: z.string().trim().min(1), task: assignment.task });
+const newOutcome = grant.omit({ name: true }).extend({ outcome: assignment.name })
+  .transform(({ outcome, ...item }) => ({ ...resolveRole(item), name: outcome, outcome }));
+const assignmentSchema = z.object({
+  tasks: z.array(z.union([followUp, newOutcome, grant.transform(resolveRole), saved])).min(1).max(20),
+});
 const branchSchema = z.union([
   grant.extend({ task: optionalText }).transform(resolveRole),
   saved.extend({ task: optionalText }),
@@ -176,23 +181,32 @@ const assignmentParameters = {
   nested: { type: "boolean" },
 } as const;
 
-export function createWorkDispatcher(agents: MoAAgents) {
+export function createWorkDispatcher(agents: MoAAgents, broker: MoAMessageBroker) {
   return defineTool({
     name: moaToolNames.dispatch,
-    description: "Assign outcomes to specialists. Independent assignments run in parallel.",
+    description: "Continue work with its owner or assign a new deliverable. Independent assignments run in parallel.",
     parameters: {
       tasks: {
         type: "array",
         required: true,
-        description: "Each worker's outcome, source and access.",
+        description: "One item per deliverable: {workerId, task} to continue or {outcome, access, task} to create.",
         items: {
           type: "object",
           properties: {
+            workerId: {
+              type: "string",
+              description: "Existing direct worker. Keeps its conversation, tool results, workspace and access.",
+            },
+            outcome: {
+              type: "string",
+              description: "Short name of the complete deliverable. Visible to workers sharing this batch and workspace.",
+            },
             source: {
               type: "string",
-              description: "Worker ID to inherit its conversation, file reads and tool results. Omit for an independent task.",
+              description: "Optional session ID to copy into a new worker.",
             },
             ...assignmentParameters,
+            name: { type: "string", description: "Legacy private assignment name in place of outcome." },
           },
           additionalProperties: false,
         },
@@ -202,14 +216,27 @@ export function createWorkDispatcher(agents: MoAAgents) {
     async execute(args, exec) {
       if (!exec.agent) throw new Error("moa/agent-required");
       const { tasks } = assignmentSchema.parse(args);
-      return JSON.stringify(
-        await agents.dispatch(
-          exec.agent,
-          tasks,
-          toolOperationId(exec),
-          exec.signal,
-        ),
-      );
+      const operation = toolOperationId(exec);
+      const fresh: WorkAssignment[] = [];
+      for (const task of tasks) {
+        if (!("workerId" in task)) fresh.push(task);
+        else if (agents.descriptor(SessionId(task.workerId))?.creatorId !== exec.agent.id)
+          throw new Error("moa/not-direct-child");
+      }
+      const created = fresh.length ? await agents.dispatch(exec.agent, fresh, operation, exec.signal) : [];
+      const receipts = [];
+      let next = 0;
+      for (const [index, item] of tasks.entries()) {
+        if ("workerId" in item) {
+          await broker.send(exec.agent, {
+            target: item.workerId, message: item.task, delivery: "steer", mode: "notify",
+          }, `${operation}:continue:${index}`, exec.signal);
+          receipts.push({ workerId: item.workerId, continued: true });
+        } else {
+          receipts.push({ ...created[next++], outcome: item.name });
+        }
+      }
+      return JSON.stringify(receipts);
     },
   });
 }
@@ -218,7 +245,7 @@ export function createContextBrancher(agents: MoAAgents) {
   return defineTool({
     name: moaToolNames.branch,
     description:
-      "Hand off the original request and committed tool results to a specialist in a new branch.",
+      "Fork a session at its current state into a separate worker with a copy of the selected history.",
     parameters: {
       source: {
         type: "string",

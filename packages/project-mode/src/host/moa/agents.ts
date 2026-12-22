@@ -65,6 +65,7 @@ export type WorkerEffort = "low" | "medium" | "high";
 
 export interface WorkAssignment {
   name: string;
+  outcome?: string;
   task: string;
   role: WorkerRole;
   source?: string;
@@ -76,6 +77,7 @@ export interface WorkAssignment {
 }
 export interface AgentDescriptor {
   id: string;
+  outcomes?: Record<string, string>;
   creatorId: string;
   reportTo: string;
   role: WorkerRole;
@@ -250,6 +252,9 @@ export class MoAAgents {
     }
     if (ids.length !== tasks.length)
       throw new Error("moa/task-replay-mismatch");
+    const outcomes = Object.fromEntries(tasks.flatMap((task, index) =>
+      task.outcome && task.workspace !== "isolated" ? [[ids[index]!, task.outcome]] : [],
+    ));
     const manager = this.workspaceManager(agent);
     const results = [];
     for (let i = 0; i < tasks.length; i++) {
@@ -284,6 +289,7 @@ export class MoAAgents {
       if (!descriptor) {
         descriptor = {
           id: childId,
+          ...(outcomes[childId] && Object.keys(outcomes).length > 1 ? { outcomes } : {}),
           creatorId: agent.id,
           reportTo: item.reportTo ?? agent.id,
           role: item.role,
@@ -373,6 +379,7 @@ export class MoAAgents {
       const identity = identityMessage({
         id: childId,
         role: descriptor.role,
+        outcomes: descriptor.outcomes,
         workdir: descriptor.workspace!.directory,
         isolated: descriptor.workspace!.mode === "isolated",
         reportTo: descriptor.reportTo,
