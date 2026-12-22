@@ -147,7 +147,10 @@ const saved = z.strictObject({ ...assignment, role: z.enum(acceptedRoleEnum) });
 function resolveRole<T extends { access: keyof typeof accessRoles }>({ access, ...task }: T) {
   return { ...task, role: accessRoles[access] };
 }
-const assignmentSchema = z.object({ tasks: z.array(z.union([grant.transform(resolveRole), saved])).min(1).max(20) });
+const dispatchTask = grant.extend({
+  source: z.string().trim().min(1).nullable().transform(id => id ?? undefined),
+}).transform(resolveRole);
+const assignmentSchema = z.object({ tasks: z.array(z.union([dispatchTask, saved])).min(1).max(20) });
 const branchSchema = z.union([
   grant.extend({ task: optionalText }).transform(resolveRole),
   saved.extend({ task: optionalText }),
@@ -155,11 +158,6 @@ const branchSchema = z.union([
 const assignmentParameters = {
   name: { type: "string", required: true },
   task: { type: "string", required: true },
-  access: {
-    type: "string",
-    enum: Object.keys(accessRoles),
-  },
-  role: { type: "string", description: "Legacy alternative to access." },
   workspace: {
     type: "string",
     enum: ["shared", "isolated"],
@@ -175,6 +173,9 @@ const assignmentParameters = {
   nested: { type: "boolean" },
 } as const;
 
+const access = { type: "string", enum: Object.keys(accessRoles) } as const;
+const role = { type: "string", description: "Legacy alternative to access." } as const;
+
 export function createWorkDispatcher(agents: MoAAgents) {
   return defineTool({
     name: moaToolNames.dispatch,
@@ -185,15 +186,31 @@ export function createWorkDispatcher(agents: MoAAgents) {
         required: true,
         description: "Each worker's outcome, source and access.",
         items: {
-          type: "object",
-          properties: {
-            source: {
-              type: "string",
-              description: "Worker ID to inherit its conversation, file reads and tool results. Omit for an independent task.",
+          oneOf: [
+            {
+              type: "object",
+              properties: {
+                source: {
+                  required: true,
+                  oneOf: [{ type: "string" }, { type: "null" }],
+                  description: "Session ID whose conversation and tool results this assignment continues, or null for a fresh context.",
+                },
+                access: { ...access, required: true },
+                ...assignmentParameters,
+              },
+              additionalProperties: false,
             },
-            ...assignmentParameters,
-          },
-          additionalProperties: false,
+            {
+              type: "object",
+              description: "Saved role-based assignments.",
+              properties: {
+                role: { ...role, required: true },
+                source: { type: "string" },
+                ...assignmentParameters,
+              },
+              additionalProperties: false,
+            },
+          ],
         },
       },
     },
@@ -224,6 +241,8 @@ export function createContextBrancher(agents: MoAAgents) {
         description: "Omit for the caller's history. An explicit member ID copies only that member's history.",
       },
       ...assignmentParameters,
+      access,
+      role,
       name: { type: "string", required: true, description: "Short assignment within the inherited conversation." },
       task: { type: "string", description: "Optional detailed scope in place of the short assignment." },
     },

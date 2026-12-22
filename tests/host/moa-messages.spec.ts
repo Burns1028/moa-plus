@@ -262,7 +262,7 @@ it("returns a receipt for the requested turn and leaves its one report in the sa
       if (!dispatched) {
         dispatched = true;
         return call("dispatch", { tasks: [
-          { name: "ledger", task: "Find the entries", access: "read_only" },
+          { name: "ledger", task: "Find the entries", source: null, access: "read_only" },
         ] }, "moa_dispatch");
       }
       const report = messages.find(m => m.source.kind === "project-mode-result")?.source;
