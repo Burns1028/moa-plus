@@ -97,12 +97,12 @@ it("continues the existing owner's work with the original report and no extra se
     }
     if (!assigned) {
       assigned = true;
-      return call({ tasks: [{ name: "Invoice total", access: "read_only", task: "Find the missing invoice." }] });
+      return call({ name: "Invoice total", access: "read_only", task: "Find the missing invoice." });
     }
     if (reports().length < (continued ? 2 : 1)) return call({ wait: "all" }, "moa_observe");
     if (continued) return response("Done.");
     continued = true;
-    return call({ tasks: [{ workerId: owner, task: "Resolve the missing row using its invoice." }] });
+    return call({ workerId: owner, task: "Resolve the missing row using its invoice." });
   };
   agent.followup(user("Reconcile the invoice."));
   await agent.whenIdle();
@@ -114,7 +114,7 @@ it("continues the existing owner's work with the original report and no extra se
   expect(agent.session.snapshotEvents().filter(e => e.type === "turn/start")).toHaveLength(1);
 });
 
-it("rejects a deleted owner before starting any new work in the same batch", async () => {
+it("rejects a deleted owner without starting a replacement", async () => {
   const { ctx, agent, adapter } = await start();
   const host = ctx.projectMode as any;
   const signal = new AbortController().signal;
@@ -131,16 +131,53 @@ it("rejects a deleted owner before starting any new work in the same batch", asy
   adapter.handler = request => {
     if (called || request.sessionId !== agent.id) return response("Done.");
     called = true;
-    return call({ tasks: [
-      { name: "New work", access: "read_only", task: "Check the ledger." },
-      { workerId: id, task: "Continue the previous work." },
-    ] });
+    return call({ workerId: id, task: "Continue the previous work." });
   };
   agent.followup(user("Reconcile the invoice."));
   await agent.whenIdle();
   const last = agent.session.snapshotEvents().findLast(e => e.type === "tool/result");
   expect(last?.data.message).toMatchObject({ isError: true });
   expect(host.access.record(agent.id).workers).toHaveLength(before);
+});
+
+it("starts independent native dispatch calls in the same step before either worker reports", async () => {
+  const { agent, adapter } = await start();
+  const ready = new Set<string>();
+  const release = Promise.withResolvers<void>();
+  const jobs = [
+    { name: "receipts", task: "Summarize payments.", access: "read_only" },
+    { name: "inventory", task: "Locate stock gaps.", access: "read_only" },
+  ];
+  let assigned = false;
+  adapter.handler = async request => {
+    if (request.sessionId !== agent.id) {
+      ready.add(request.sessionId!);
+      await release.promise;
+      return response("Done.");
+    }
+    if (assigned) return response("Delivered.");
+    assigned = true;
+    return [
+      ...jobs.flatMap((args, index): StreamChunk[] => [
+        { type: "block-start", index, blockType: "tool-call" },
+        { type: "block-end", index, block: {
+          type: "tool-call", id: `call-${index}`, name: "moa_dispatch", arguments: JSON.stringify(args),
+        } },
+      ]),
+      { type: "finish", reason: { kind: "tool-calls" } },
+    ];
+  };
+  agent.followup(user("Summarize payments and identify stock gaps."));
+  try {
+    await vi.waitFor(() => expect(ready.size).toBe(2), { timeout: 5000 });
+  } finally {
+    release.resolve();
+  }
+  await agent.whenIdle();
+  const events = agent.session.snapshotEvents();
+  expect(events.filter(e => e.type === "tool/result" && e.data.message.isError)).toHaveLength(0);
+  expect(events.filter(e => e.type === "user/message" && e.data.source.kind === "project-mode-result")).toHaveLength(2);
+  expect(events.filter(e => e.type === "turn/start")).toHaveLength(1);
 });
 
 it("offers parallel assignments for one answer and consumes both specialists' reports", async () => {
@@ -180,7 +217,9 @@ it("offers parallel assignments for one answer and consumes both specialists' re
 
   const parent = adapter.requests.filter(r => r.sessionId === agent.id);
   const dispatch = parent[0]!.tools!.find(t => t.name === "moa_dispatch")!;
-  expect(dispatch.parameters).toMatchObject({ required: ["tasks"] });
+  expect(dispatch.parameters.properties).toHaveProperty("workerId");
+  expect(dispatch.parameters.properties).toHaveProperty("task");
+  expect(dispatch.parameters.properties).not.toHaveProperty("tasks");
   expect(dispatch.parameters).not.toHaveProperty("properties.owner");
   expect(dispatch.description).toContain("Independent assignments run in parallel");
   for (const request of parent) {

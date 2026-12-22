@@ -412,18 +412,17 @@ function abortableChange(listeners, signal) {
 	});
 }
 /** ToolCallId can repeat across turns; the committed root call is the identity boundary. */
-function toolOperationId(exec, itemIndex) {
+function toolOperationId(exec) {
 	const agent = exec.agent;
 	if (!agent) throw new Error("project-mode/not-coordinator");
 	const root = exec.rootCallId ?? exec.callId;
 	const event = agent.session.snapshotEvents().findLast((event) => event.type === "tool/call" && event.data.callId === root);
 	if (!event) throw new Error("project-mode/missing-native-tool-call");
-	const identity = [
+	return `tool:${JSON.stringify([
 		agent.id,
 		event.seq,
 		exec.callId
-	];
-	return `tool:${JSON.stringify(itemIndex === void 0 ? identity : [...identity, itemIndex])}`;
+	])}`;
 }
 /** Published rc.3 failures whose native throw sites precede inbox acceptance.
 * Generic failures, cancellation and catalog/flush failures remain uncertain.
@@ -3526,33 +3525,39 @@ const followUp = z.strictObject({
 	workerId: z.string().trim().min(1),
 	task: assignment.task
 });
-const assignmentSchema = z.object({ tasks: z.array(z.union([
+const newWork = z.union([grant.transform(resolveRole), saved]);
+const savedBatch = z.strictObject({ tasks: z.array(newWork).min(1).max(20) });
+const assignmentSchema = z.union([
 	followUp,
-	grant.transform(resolveRole),
-	saved
-])).min(1).max(20) });
+	newWork,
+	savedBatch
+]);
 const legacyScope = {
 	name: optionalText,
 	task: optionalText
 };
 const branchSchema = z.union([grant.extend(legacyScope).transform(resolveRole), saved.extend(legacyScope)]);
 const assignmentParameters = {
-	name: {
+	workerId: {
 		type: "string",
-		required: true
+		description: "Existing direct owner. Keeps its conversation, tools and workspace."
 	},
 	task: {
 		type: "string",
-		required: true
+		description: "Work for this owner."
+	},
+	name: {
+		type: "string",
+		description: "Short name of a new deliverable."
 	},
 	access: {
 		type: "string",
 		enum: Object.keys(accessRoles),
 		description: "Tools for the complete deliverable, including verification. native_tools includes skills and integrations."
 	},
-	role: {
+	source: {
 		type: "string",
-		description: "Legacy alternative to access."
+		description: "Previous worker ID to copy its history and tool results into a new owner."
 	},
 	workspace: {
 		type: "string",
@@ -3568,10 +3573,6 @@ const assignmentParameters = {
 		],
 		description: "Low for lookups, medium for bounded checks, high for complex reasoning."
 	},
-	model: {
-		type: "string",
-		description: "Optional configured model ID."
-	},
 	reportTo: {
 		type: "string",
 		description: "Recipient session ID. Defaults to the creator."
@@ -3581,58 +3582,29 @@ const assignmentParameters = {
 function createWorkDispatcher(agents, broker) {
 	return defineTool({
 		name: moaToolNames.dispatch,
-		description: "Continue work with its owner or assign a new deliverable. Independent assignments run in parallel.",
-		parameters: { tasks: {
-			type: "array",
-			required: true,
-			description: "One item per deliverable. Continue with {workerId, task} or create with {name, access, task}.",
-			items: {
-				type: "object",
-				properties: {
-					workerId: {
-						type: "string",
-						description: "Existing direct worker. Keeps its conversation, tool results, workspace and access."
-					},
-					source: {
-						type: "string",
-						description: "For a handoff, the prior worker ID whose file reads and tool results go to the new owner."
-					},
-					...assignmentParameters,
-					name: {
-						type: "string",
-						description: "Short deliverable name shared with the batch in this workspace."
-					}
-				},
-				additionalProperties: false
-			}
-		} },
+		description: "Continue with {workerId, task} or assign one new deliverable with {name, access, task}. Independent assignments run in parallel.",
+		parameters: assignmentParameters,
 		output,
 		async execute(args, exec) {
 			if (!exec.agent) throw new Error("moa/agent-required");
-			const { tasks } = assignmentSchema.parse(args);
+			const item = assignmentSchema.parse(args);
 			const operation = toolOperationId(exec);
-			const fresh = [];
-			for (const task of tasks) if (!("workerId" in task)) fresh.push(task);
-			else agents.requireActiveChild(exec.agent, SessionId(task.workerId));
-			const created = fresh.length ? await agents.dispatch(exec.agent, fresh, operation, exec.signal) : [];
-			const receipts = [];
-			let next = 0;
-			for (const [index, item] of tasks.entries()) if ("workerId" in item) {
+			if ("workerId" in item) {
+				agents.requireActiveChild(exec.agent, SessionId(item.workerId));
 				await broker.send(exec.agent, {
 					target: item.workerId,
 					message: item.task,
 					delivery: "steer",
 					mode: "notify"
-				}, toolOperationId(exec, index), exec.signal);
-				receipts.push({
+				}, operation, exec.signal);
+				return JSON.stringify({
 					workerId: item.workerId,
 					continued: true
 				});
-			} else receipts.push({
-				...created[next++],
-				name: item.name
-			});
-			return JSON.stringify(receipts);
+			}
+			const tasks = "tasks" in item ? item.tasks : [item];
+			const receipts = await agents.dispatch(exec.agent, tasks, operation, exec.signal);
+			return JSON.stringify("tasks" in item ? receipts : receipts[0]);
 		}
 	});
 }
@@ -3641,14 +3613,9 @@ function createContextBrancher(agents) {
 		name: moaToolNames.branch,
 		description: "Transfer the user's entire request and its history to one worker for execution and verification.",
 		parameters: {
-			source: {
-				type: "string",
-				description: "Omit for the caller's history. An explicit member ID copies only that member's history."
-			},
 			access: assignmentParameters.access,
 			workspace: assignmentParameters.workspace,
-			effort: assignmentParameters.effort,
-			model: assignmentParameters.model
+			effort: assignmentParameters.effort
 		},
 		output,
 		async execute(args, exec) {

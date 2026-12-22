@@ -799,7 +799,7 @@ it("branches from the caller by default and honors only explicit member IDs", as
     expect(tool.parameters.properties).not.toHaveProperty("task");
     expect(tool.parameters.properties).not.toHaveProperty("name");
     expect(tool.parameters.properties).toHaveProperty("access");
-    expect(tool.parameters.properties).toHaveProperty("source");
+    expect(tool.parameters.properties).not.toHaveProperty("source");
 
     const branch = async (name: string, source?: string, task?: string) => {
       const id = ToolCallId(name);

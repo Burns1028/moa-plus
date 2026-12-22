@@ -175,7 +175,6 @@ export function abortableChange(
 /** ToolCallId can repeat across turns; the committed root call is the identity boundary. */
 export function toolOperationId(
   exec: import("@deepseek-ai/dsh-tools").ToolRunContext,
-  itemIndex?: number,
 ): string {
   const agent = exec.agent;
   if (!agent) throw new Error("project-mode/not-coordinator");
@@ -186,8 +185,7 @@ export function toolOperationId(
       (event) => event.type === "tool/call" && event.data.callId === root,
     );
   if (!event) throw new Error("project-mode/missing-native-tool-call");
-  const identity = [agent.id, event.seq, exec.callId];
-  return `tool:${JSON.stringify(itemIndex === undefined ? identity : [...identity, itemIndex])}`;
+  return `tool:${JSON.stringify([agent.id, event.seq, exec.callId])}`;
 }
 
 /** Published rc.3 failures whose native throw sites precede inbox acceptance.

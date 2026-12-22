@@ -19,7 +19,7 @@ export declare function waitForTurn<T>(work: Promise<T>, signal: AbortSignal, di
 export declare function observeForTurn(ctx: Context, id: SessionId, signal?: AbortSignal): Promise<import("@deepseek-ai/dsh-session-query").SessionObservation>;
 export declare function abortableChange(listeners: Set<() => void>, signal: AbortSignal): Promise<void>;
 /** ToolCallId can repeat across turns; the committed root call is the identity boundary. */
-export declare function toolOperationId(exec: import("@deepseek-ai/dsh-tools").ToolRunContext, itemIndex?: number): string;
+export declare function toolOperationId(exec: import("@deepseek-ai/dsh-tools").ToolRunContext): string;
 /** Published rc.3 failures whose native throw sites precede inbox acceptance.
  * Generic failures, cancellation and catalog/flush failures remain uncertain.
  * DUPLICATE_CHILD is intentionally excluded: its reserved identity needs reconciliation.

@@ -18,50 +18,38 @@ With the default `thinCoordinator: true`, the Coordinator delegates execution. T
 - Web access uses `web_search` and `web_fetch`.
 - Planning and skills use `todo_write`, `skill`, `create_goal`, `get_goal` and `update_goal`. Goals belong to the session that owns them. Use `thinCoordinator: false` when the Coordinator needs to manage a native goal directly.
 
-Use `moa_observe` to inspect progress or reread a direct child’s messages.
+Each `moa_dispatch` call handles one goal and returns one receipt. Independent calls can run in parallel. Full reports arrive automatically when each Worker finishes. Use `moa_observe` to inspect progress or reread a direct child’s messages.
 
-Use `moa_dispatch` for separate deliverables or to continue a direct Worker. The required `tasks` array accepts one to twenty items in any mix. Receipts follow input order. Full reports arrive automatically as each Worker finishes.
-
-To continue an active direct Worker, send only `workerId` and `task`. The Worker keeps its conversation, tool results, workspace and permissions. The receipt includes `continued: true`. An invalid continuation target fails before new Workers start.
+To continue an active direct Worker, send only `workerId` and `task`. The Worker retains its conversation, tool results, workspace and permissions. The receipt contains `workerId` and `continued: true`.
 
 ```json
-{"tasks":[{"workerId":"<worker-id>","task":"Use the failing case you found to add a regression test."}]}
+{"workerId":"<worker-id>","task":"Use the failing case you found to add a regression test."}
 ```
 
-For new deliverables, give each Worker a short name and its own instructions.
+For a new deliverable, send `name`, `access` and `task`.
 
 ```json
 {
-  "tasks": [
-    {
-      "name": "implementation",
-      "task": "Implement the requested feature. Limit changes to the CLI package. Run its tests and report the changed paths, test command and exit code.",
-      "access": "read_write_and_run",
-      "effort": "high"
-    },
-    {
-      "name": "check edge cases",
-      "task": "Read the existing CLI specification and identify edge cases with file and line references.",
-      "access": "read_only",
-      "effort": "medium"
-    }
-  ]
+  "name": "CLI fix",
+  "access": "read_write_and_run",
+  "task": "Fix the reported CLI issue, run its tests and report the changed paths and exit code."
 }
 ```
 
-| New `moa_dispatch` item | Meaning |
+| New assignment | Meaning |
 | --- | --- |
-| `name` | Required deliverable name. New Workers sharing this batch and workspace see one another’s names and IDs. |
-| `task` | Required instructions for this Worker. The shared list omits task text and isolated assignments. |
-| `access` or `role` | Supply exactly one when creating a Worker. New calls use `access`. Saved calls can keep `role`. |
-| `source` | Optional session ID of an active team member. The new Worker inherits that member's committed conversation, including file reads and other tool results. Omit or leave blank for an independent assignment. |
-| `workspace` | `shared` by default. Request `isolated` explicitly for a separate Git worktree. |
-| `effort` | Optional per-worker reasoning effort routing (`low`, `medium`, `high`), applied via native `agent.model.select()`. |
-| `model` | Optional model ID override when heterogeneous models are configured. |
+| `name` | Required short name of the deliverable. |
+| `access` | Required tool access for the work and its verification. |
+| `task` | Required goal, scope and expected evidence. |
+| `source` | Optional session ID of an active team member. The new Worker inherits that member’s committed history, including file reads and other tool results. Omit for an independent assignment. |
+| `workspace` | `shared` by default. Request `isolated` for a separate Git worktree. |
+| `effort` | Optional reasoning effort (`low`, `medium`, `high`), applied via native `agent.model.select()`. |
 | `reportTo` | Optional Coordinator or active Worker session ID. Omit to report to the creator. |
 | `nested` | Defaults to `false`. Set to `true` to let this Worker manage its own team. |
 
-To hand a specific part of the work to someone else, set `source` on the new item. For example, `{"name":"CLI fix","access":"read_write_and_run","source":"<worker-id>","task":"Implement and test the reported CLI fix."}` copies the selected history into the new conversation. DSH checks file versions and permissions in the receiving session.
+For a scoped handoff, add `"source":"<worker-id>"` to the new assignment. DSH checks file versions and permissions in the receiving session.
+
+Saved `tasks` arrays still accept one to twenty new assignments and return an array of receipts. Only this legacy form shares names and IDs among Workers in the same batch and workspace. The list excludes task text and isolated Workers. Send follow-ups as individual calls.
 
 ### Choose a role by the tools needed
 
@@ -79,9 +67,9 @@ Use `read_only` to compare a local trace with a screenshot. If the same Worker w
 
 Saved creation calls using `role` remain valid. Supplying both fields or omitting both on creation fails validation before admission. Restored Workers keep their original restrictions. For example, a legacy `Critic` keeps local file and image access, while an `Investigator` can also look up web sources.
 
-An invalid `reportTo` returns `moa/invalid-report-to`, identifies the item field, and explains how to omit the field or supply an actual session ID. Recipient membership is checked for the entire batch before reserving identities or admitting children. A caller outside the enabled MoA family still receives the separate `moa/not-member` error.
+An invalid `reportTo` returns `moa/invalid-report-to` before the Host reserves a Worker ID. A caller outside the enabled MoA family receives `moa/not-member`.
 
-The twenty-item limit applies to one batch. Native capacity can limit the number of resident Agents. Workers share the workspace by default. Assign one writer to each change and order dependent edits explicitly.
+Native capacity can limit the number of resident Agents. Workers share the workspace by default. Assign one writer to each change and order dependent edits explicitly.
 
 Each new Worker receives its actual ID, role, working directory and reporting target in its conversation history.
 
@@ -95,9 +83,9 @@ Each new Worker receives its actual ID, role, working directory and reporting ta
 }
 ```
 
-The optional `workspace`, `effort` and `model` fields work as in [moa_dispatch](#moa_dispatch). The Worker shares the creator’s workspace by default and reports to the creator. For a narrower scope or another reporting target, use `moa_dispatch`.
+The only optional fields are `workspace` and `effort`. The Worker inherits the caller’s history, shares its workspace by default and reports to the creator. For a scoped handoff, a different history `source` or another reporting target, use [moa_dispatch](#moa_dispatch).
 
-Omit `source` to inherit the caller’s history. Supply another current project member’s session ID to copy that member’s history instead. Saved calls still accept `role` in place of `access` and retain their original `task` or `name` scope.
+Saved branch calls still accept `role` in place of `access` and preserve legacy `name`, `task`, `source` and `model` values.
 
 The call returns one admission receipt. Native fork preparation repairs open history tails and appends the new identity after the inherited history. Pending or uncertain admission retains the seed for recovery. Acceptance transfers the history to the child Session. Acceptance and definitive rejection both release the temporary seed. Retrying a settled operation returns the original receipt or error before workspace preparation.
 
