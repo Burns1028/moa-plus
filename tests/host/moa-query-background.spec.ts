@@ -7,14 +7,14 @@ function query(args: object): StreamChunk[] {
   const value = JSON.stringify(args);
   return [
     { type: "block-start", index: 0, blockType: "tool-call" },
-    { type: "tool-call-delta", index: 0, id: "query-wait", name: "moa_wait", argumentsDelta: value },
-    { type: "block-end", index: 0, block: { type: "tool-call", id: "query-wait", name: "moa_wait", arguments: value } },
+    { type: "tool-call-delta", index: 0, id: "query-wait", name: "moa_observe", argumentsDelta: value },
+    { type: "block-end", index: 0, block: { type: "tool-call", id: "query-wait", name: "moa_observe", arguments: value } },
     { type: "finish", reason: { kind: "tool-calls" } },
   ];
 }
 const user = (text: string) => createUserMessage({ source: { kind: "user" }, content: [{ type: "text", text }] });
 
-it.each(["all", "selected"] as const)("keeps moa_wait for %s children foreground beyond the background threshold", async scope => {
+it.each(["all", "selected"] as const)("keeps moa_observe wait=%s foreground until its child completes beyond the background threshold", async wait => {
   const f = await fixture(undefined, { backgroundStrategy: "after-seconds", backgroundAfterSeconds: 0.01 });
   const childStarted = Promise.withResolvers<void>();
   const releaseChild = Promise.withResolvers<void>();
@@ -26,11 +26,11 @@ it.each(["all", "selected"] as const)("keeps moa_wait for %s children foreground
     const childId = SessionId("query-wait-child");
     let parentCalls = 0;
     f.ctx.on("agent/tool-activity-started", activity => {
-      if (activity.execution.agent === agent && activity.execution.name === "moa_wait") queryStarted.resolve();
+      if (activity.execution.agent === agent && activity.execution.name === "moa_observe") queryStarted.resolve();
     });
     f.adapter.handler = async options => {
       if (options.sessionId === childId) { childStarted.resolve(); await releaseChild.promise; return response("child finished"); }
-      if (++parentCalls === 1) return query({ ...(scope === "selected" ? { ids: [childId] } : {}), timeout_ms: 5000 });
+      if (++parentCalls === 1) return query({ wait, ...(wait === "selected" ? { ids: [childId] } : {}), timeout_ms: 5000 });
       parentContinued.resolve();
       return response("parent continued");
     };
@@ -49,13 +49,13 @@ it.each(["all", "selected"] as const)("keeps moa_wait for %s children foreground
     const result = agent.session.snapshotEvents().find(event => event.type === "tool/result" && event.data.message.toolCallId === "query-wait");
     expect(result?.type === "tool/result" && result.data.message.isError).toBeFalsy();
     expect(JSON.stringify(result)).not.toContain("moaBackground");
-    if (result?.type !== "tool/result") throw new Error("Missing moa_wait result");
+    if (result?.type !== "tool/result") throw new Error("Missing moa_observe result");
     expect(["done", "interrupted"]).toContain(JSON.parse(result.data.message.content.filter(block => block.type === "text").map(block => block.text).join("\n")).reason);
     expect((f.ctx.projectMode as any).moa.lifecycle(agent)).not.toBe("Waiting");
   } finally { releaseChild.resolve(); await f.dispose(); }
 });
 
-it.each(["timeout", "input"] as const)("lets moa_wait's own %s end its foreground wait with the native result", async end => {
+it.each(["timeout", "input"] as const)("lets moa_observe's own %s end its foreground wait with the native result", async end => {
   const f = await fixture(undefined, { backgroundStrategy: "after-seconds", backgroundAfterSeconds: 0.01 });
   const childStarted = Promise.withResolvers<void>();
   const releaseChild = Promise.withResolvers<void>();
@@ -68,11 +68,11 @@ it.each(["timeout", "input"] as const)("lets moa_wait's own %s end its foregroun
     let parentCalls = 0;
     let lifecycleAtContinuation: string | undefined;
     f.ctx.on("agent/tool-activity-started", activity => {
-      if (activity.execution.agent === agent && activity.execution.name === "moa_wait") queryStarted.resolve();
+      if (activity.execution.agent === agent && activity.execution.name === "moa_observe") queryStarted.resolve();
     });
     f.adapter.handler = async options => {
       if (options.sessionId === childId) { childStarted.resolve(); await releaseChild.promise; return response("child finished"); }
-      if (++parentCalls === 1) return query({ timeout_ms: end === "timeout" ? 60 : 5000 });
+      if (++parentCalls === 1) return query({ wait: "all", timeout_ms: end === "timeout" ? 60 : 5000 });
       lifecycleAtContinuation = (f.ctx.projectMode as any).moa.lifecycle(agent);
       parentContinued.resolve();
       return response("handled wait result");
@@ -89,7 +89,7 @@ it.each(["timeout", "input"] as const)("lets moa_wait's own %s end its foregroun
     await parentContinued.promise;
     const result = agent.session.snapshotEvents().find(event => event.type === "tool/result" && event.data.message.toolCallId === "query-wait");
     expect(result?.type).toBe("tool/result");
-    if (result?.type !== "tool/result") throw new Error("Missing moa_wait result");
+    if (result?.type !== "tool/result") throw new Error("Missing moa_observe result");
     expect(result.data.message.isError).toBeFalsy();
     expect(JSON.stringify(result)).not.toContain("moaBackground");
     expect(JSON.parse(result.data.message.content.filter(block => block.type === "text").map(block => block.text).join("\n")).reason).toBe(end === "timeout" ? "timeout" : "interrupted");

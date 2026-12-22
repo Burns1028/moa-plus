@@ -3,10 +3,11 @@
 MoA+ **v0.4.1** supplies audited profiles for **DSH 0.2.1-rc.3** and
 **DSH 0.2.2-rc.1 / DSH Next 2.0.22-next**, with **Node 24.9+**.
 Every installation needs the matching explicit native extensions from the same
-checkout. These extensions are maintained locally for the listed DSH versions.
+release. These are local compatibility extensions, not claims of upstream
+acceptance or support for every DSH version.
 
 The rc.3 profile covers **22 packages / 50 file paths**, including Worker
-ordinary-file uploads and attachment-aware Worker views. The rc.2 profile for
+ordinary-file uploads and attachment-aware query views. The rc.2 profile for
 Desktop Next covers **33 packages / 38 file paths**. Counts use distinct
 package/path pairs across variants. See [the rc.2 manifest](../compat/rc2/manifest.json)
 for the exact runtime files, hashes and upgrade variants.
@@ -15,7 +16,7 @@ Read [native compatibility profiles](native-compatibility.md) and the rc.2
 [client](native-rc2-client-contract.md), and
 [record ownership](native-rc2-memory-contract.md) contracts for that baseline.
 
-When [upgrading](quickstart.md#upgrading), prepare the
+When [upgrading from v0.3.x](quickstart.md#upgrade-from-v03x), prepare the
 native profile as well as the plugin. In v0.4.0 the native background notice
 points to automatic result delivery. Matching previously patched builds have
 an explicit upgrade path for `dsh-agent-loop` on rc.3 or `dsh-tools` on rc.2.

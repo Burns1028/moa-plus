@@ -12,9 +12,9 @@ function toolCalls(id: string, actions: object[]): StreamChunk[] {
     ...actions.flatMap((action, index): StreamChunk[] => {
       const callId = `${id}-${index}`;
       const input = action as { action: string; name?: string; task?: string; worker_id?: string; message?: string; delivery?: string };
-      const name = input.action === "spawn" ? "moa_spawn" : "moa_message";
+      const name = input.action === "spawn" ? "moa_dispatch" : "moa_message";
       const args = JSON.stringify(input.action === "spawn"
-        ? { name: input.name, task: input.task, workspace: "shared" }
+        ? { tasks: [{ name: input.name, task: input.task, role: "Executor", workspace: "shared" }] }
         : { target: input.worker_id, message: input.message, delivery: input.delivery });
       return [
         { type: "block-start", index, blockType: "tool-call" },
@@ -79,7 +79,7 @@ it("continues real native tool results with no new inbox messages, then queues a
             message.role === "tool" && message.source.callId === "spawn-0",
         );
         expect(receipt).toBeDefined();
-        const { accepted, workerId } = JSON.parse(textOf(receipt!));
+        const [{ accepted, workerId }] = JSON.parse(textOf(receipt!));
         expect(accepted).toBe(true);
         expect(workerId).toBeTruthy();
         return toolCalls("continue", [

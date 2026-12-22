@@ -12,7 +12,7 @@ body:
     id: versions
     attributes:
       label: Versions
-      description: Include the plugin and DSH versions. For a source build, include the commit ID if available.
+      description: Plugin version and DSH version; paste the launcher's doctor summary if available.
       placeholder: "MoA+ 0.4.1 / DSH 0.2.1-rc.3"
     validations:
       required: true
@@ -64,12 +64,10 @@ body:
     attributes:
       label: What did you exercise?
       options:
-        - label: Running independent assignments in parallel
+        - label: Coordinator dispatching or reusing Workers
         - label: Talking to a Worker directly and returning to Coordinator
         - label: Full final AI result returning automatically
         - label: Continuing a task with an existing Worker
-        - label: Starting a new Worker from an existing Worker’s conversation
-        - label: Waiting for or stopping a Worker
         - label: Worker capsules, timeline or progress in the main chat
         - label: Shared workspace or isolated Git worktree
   - type: textarea
@@ -83,6 +81,6 @@ body:
     id: task_checks
     attributes:
       label: Task checks and manual intervention (optional)
-      description: Which checks ran and what did they show? Did Workers repeat work, miss a report or need help to finish?
+      description: If you ran a task, which checks or tests passed, failed, or were not run? Where did you need to correct, retry, or stop the team? Leave blank or write "not reached" for an installation-only attempt.
     validations:
       required: false

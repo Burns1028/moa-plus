@@ -46,7 +46,7 @@ it.each([
     expect(f.adapter.requests).toHaveLength(1);
     const request = f.adapter.requests[0];
     expect(request.tools?.map(t => t.name).filter(name => name.startsWith("moa_")).sort()).toEqual([
-      "moa_message", "moa_send_user_message", "moa_spawn", "moa_stop", "moa_wait",
+      "moa_branch", "moa_dispatch", "moa_message", "moa_observe", "moa_send_user_message", "moa_stop",
     ]);
     const facts = request.messages
       .filter((message) => message.source.kind === "runtime-context")

@@ -1,16 +1,18 @@
 # Run MoA+ in an isolated DSH Web runtime
 
-Run **MoA+ v0.4.1** in a separate local Web environment. Use the plugin, launcher and native profile from this checkout. For a stable build, follow the instructions at the [latest release](https://github.com/Burns1028/moa-plus/releases/latest).
+Set up **[MoA+ v0.4.1](https://github.com/Burns1028/moa-plus/tree/v0.4.1)** in a separate local Web environment. The commands below use the plugin, launcher and native profile from the same tag. If you already checked out that tag, start at `npm ci` in the repository root.
 
 Requires **Node 24.9+**, npm, and Git, plus the matching **DSH 0.2.1-rc.3 compatibility runtime**. Setup prepares the locked runtime. Its manifest covers **22 native packages across 50 file paths**.
 
-This checkout also includes an audited **DSH 0.2.2-rc.1 / DSH Next 2.0.22-next** profile. The launcher here remains pinned to rc.3. Use the separate [native compatibility instructions](native-compatibility.md) to prepare Desktop Next with a full application backup.
+This release also includes an audited **DSH 0.2.2-rc.1 / DSH Next 2.0.22-next** profile. The launcher here remains pinned to rc.3; use the separate [native compatibility instructions](native-compatibility.md) to prepare Desktop Next with a full application backup.
 
 ## Install and start
 
-Run these commands from the repository root. Choose a new empty runtime directory outside the checkout and your ordinary DSH home. Use the same `--dir` for setup, doctor and start.
+Run from a parent directory where `moa-plus-0.4.1` is available for the clone. Choose a new empty runtime directory outside the checkout and your ordinary DSH home. Use the same `--dir` for setup, doctor, and start.
 
 ```sh
+git clone --branch v0.4.1 --single-branch https://github.com/Burns1028/moa-plus.git moa-plus-0.4.1
+cd moa-plus-0.4.1
 npm ci
 node scripts/apply-native-compat.mjs --dry-run
 node scripts/apply-native-compat.mjs --backup "$PWD/.superpowers/native-backup"
@@ -28,14 +30,14 @@ When reopening a legacy project with protected records, rc.3 needs macOS Seatbel
 
 Keep the plugin build, runtime lockfile, and compatibility manifest from the same checkout. A dry-run preflight does not apply changes. The [compatibility guide](compatibility.md) covers manual installation and rollback.
 
-## Upgrading
+## Upgrade from v0.3.x
 
 1. Keep the previous checkout and Web directory together for access to old conversations. Install v0.4.1 in a new directory using the steps above. This creates a separate profile. For Desktop Next, stop the application, back it up and follow the [native profile instructions](native-compatibility.md#preparation-and-verification).
-2. Update [custom integrations](tool-api.md#updating-existing-integrations) for the five coordination tools. Start one Worker per `moa_spawn` call. Use `moa_message` for follow-ups. Set `source` on a new assignment only when that Worker needs the committed history of a direct child.
+2. Update custom prompts to use the [six tools](tool-api.md). Call `moa_dispatch` with `name`, `task` and [`access`](tool-api.md#choose-a-role-by-the-tools-needed) for each new deliverable. Independent calls can run in parallel. Continue the same Worker through `moa_message` with its ID as `target`. If a new Worker needs a direct child’s existing evidence, call `moa_branch` with that child’s `workerId` as `source`, plus `name`, `task` and `access` for the follow-up.
 3. Assign one writer per change. Workers share the workspace by default, including parallel writers. Replace `workspace: "auto"` with `"shared"` or `"isolated"`. Review and bring back changes from an isolated worktree with Git before destroying its Worker.
-4. Remove obsolete review settings (`completionVerification`, `maxVerificationReworks`, `verificationTimeoutMs`). The default `thinCoordinator: true` delegates file reads, searches and commands to Workers. Check any custom `coordinatorHeavyTools` list against the [current defaults](tool-api.md#moa_spawn).
+4. Remove obsolete review settings (`completionVerification`, `maxVerificationReworks`, `verificationTimeoutMs`). The default `thinCoordinator: true` delegates file reads, searches and commands to Workers. Check any custom `coordinatorHeavyTools` list against the [current defaults](tool-api.md#moa_dispatch).
 
-Existing conversations keep their original tool names and records. Workers deliver full reports by default. Remove any saved `workerReportInlineMaxChars` setting to use this default, or keep an explicit threshold for [optional report archiving](tool-api.md#configuration). For work you want to reuse, continue the original Worker conversation or ask a Worker to save the result in a project file.
+Existing conversations keep their original tool names and records. Workers deliver full reports by default. Remove any saved `workerReportInlineMaxChars` setting to use this default, or keep an explicit threshold for [optional report archiving](tool-api.md#configuration). For work you want to reuse, continue the original Worker conversation or ask an Editor to save the result in a project file.
 
 ## Configure a conversation
 
@@ -64,13 +66,13 @@ The default location, `~/.dsh-project-mode/rc3`, and the profile/package names r
 
 ## Give the team its first task
 
-Give the Coordinator a goal with an observable result. Workers share a workspace by default. Assign a single writer to each change. If an experiment needs a separate Git worktree, specify `workspace: "isolated"`. See the [Tool API](tool-api.md) for the five coordination tools.
+Give the Coordinator a goal with an observable result. Workers share a workspace by default. Assign a single writer to each change. If an experiment needs a separate Git worktree, specify `workspace: "isolated"`. See the [Tool API](tool-api.md) for the six coordination tools.
 
 The [Note Bundle starter](../examples/note-bundle) is a small task fixture with one intentionally failing feature test. Copy it to a new workspace, initialize Git if using isolated Workers, and follow its feature request.
 
 Click a Worker capsule to enter its native conversation, give it instructions directly, and use Back to return to the Coordinator. Each finished Worker turn sends a report to the designated Agent. The conversation remains available for another assignment.
 
-Try adding a requirement after the Worker reports. Open the same conversation to see the follow-up alongside the original evidence. See [Worker conversations and common flows](moa-architecture.md).
+For an independent check, name the question and the sources. A `Reader` can check local files and images, a `Researcher` can consult web and file sources, and an `Executor` can run a test. See [roles and common flows](moa-architecture.md).
 
 For an optional collaboration prompt, type `@` and choose **并行攻坚**, **多方会审**, **协同探索**, **迭代精修**, or **统筹推进**. Selection inserts editable text; add the actual task and send normally. A simple chat acknowledgement or clarification does not require a team or workspace investigation. See the [orchestration guide](orchestration.md).
 

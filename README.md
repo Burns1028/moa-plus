@@ -12,21 +12,30 @@
 
 [![MoA+ real multi-agent collaboration walkthrough](docs/media/moa-plus-workflow.gif)](docs/media/moa-plus-workflow.mp4)
 
-> This walkthrough replays a v0.2.0 task. Two Workers build a CLI and exchange messages. A user adds a requirement in a Worker conversation. [Watch full MP4](docs/media/moa-plus-workflow.mp4) · [Try the task](docs/demo-moa-plus.md)
+> This walkthrough replays a v0.2.0 task. Two Workers build a CLI and exchange messages. A user adds a requirement in a Worker conversation. [Watch full MP4](docs/media/moa-plus-workflow.mp4) · [Try the task on v0.4.1](docs/demo-moa-plus.md)
 
 ---
 
 ## Architecture
 
-When the answer is already in the conversation, the Coordinator can reply directly. For a bug in a command-line tool, one Worker can reproduce the bug, fix it and run the tests. Another can check the published behavior independently. Both report back automatically. If you ask for one more test, the original Worker can continue with its files, conversation and test output.
+The Coordinator can answer directly from the conversation. For a debugging task, it might ask one Worker to trace a failing request and another to check whether the service was down. Both report their findings to the Coordinator, who reconciles the evidence and replies to you.
 
-MoA+ adds [five coordination tools](docs/tool-api.md) to DSH.
+MoA+ adds six coordination tools to DSH.
 
-- **Start work.** `moa_spawn` creates one Worker with a name and a task. Independent assignments can run in parallel. An optional `source` lets a new Worker inherit a direct child’s committed conversation and tool results.
-- **Stay in touch.** `moa_message` continues an existing conversation. The Coordinator can use `moa_send_user_message` to share an important update while work continues.
-- **Wait or stop.** `moa_wait` waits for all or selected direct Workers. `moa_stop` stops a Worker and keeps its session by default.
+- **Delegate and branch.** `moa_dispatch` starts one Worker per deliverable. Independent calls can run in parallel. `moa_branch` starts a new Worker for a specific follow-up using a direct Worker’s conversation and tool results.
+- **Exchange messages.** Use `moa_message` to continue with the same Worker or ask a question. `moa_send_user_message` lets the Coordinator share an important update with you while work continues.
+- **Follow and stop work.** `moa_observe` reads progress or waits for reports. `moa_stop` stops a Worker and can give it a revised task.
 
-New Workers use the native DSH Executor with DSH permissions. They share a workspace by default. Give each change one writer, or request `workspace: "isolated"` for a separate Git worktree. Set `thinCoordinator: false` if the Coordinator also needs native execution tools.
+Name each assignment for the work it covers. Use [`access`](docs/tool-api.md#choose-a-role-by-the-tools-needed) to select the DSH tools needed for the whole assignment. The Coordinator decides how to divide the work. The following role names appear in Worker records.
+
+- **Reader** searches local files and reads text and images.
+- **Editor** reads and writes local files using DSH file tools. It can turn existing material into a report without running commands.
+- **Researcher** searches the web and reads files.
+- **Executor** can run commands, edit files and test changes within DSH permissions.
+
+Reader and Researcher are read-only and have no shell. A Reader can check a claim against a saved log. Reproducing the failure with a command takes an Executor. The Coordinator can request an independent check when needed.
+
+Workers share the workspace by default. Give each change one writer. Request `workspace: "isolated"` for a separate Git worktree. Set `thinCoordinator: false` to let the Coordinator use DSH's permitted execution tools as well.
 
 Type `@` in the main MoA+ conversation to choose one of five editable prompts (**并行攻坚**, **多方会审**, **协同探索**, **迭代精修**, **统筹推进**). See the [collaboration guide](docs/orchestration.md).
 
@@ -34,11 +43,13 @@ Type `@` in the main MoA+ conversation to choose one of five editable prompts (*
 
 ## Quick start
 
-For **MoA+ v0.4.1**, run these commands in the root of this checkout. For a stable installation, follow the instructions from the [latest release](https://github.com/Burns1028/moa-plus/releases/latest).
+Install **[MoA+ v0.4.1](https://github.com/Burns1028/moa-plus/releases/tag/v0.4.1)** with its matching native compatibility profile. If you already have this tag checked out, start at `npm ci` in its root directory.
 
 You’ll need **Node 24.9+**, npm and Git. Use a new, empty directory outside the checkout for each build. This example prepares DSH `0.2.1-rc.3` in `$HOME/moa-plus-web-0.4.1`, separate from your Desktop app and `~/.dsh`.
 
 ```sh
+git clone --branch v0.4.1 --single-branch https://github.com/Burns1028/moa-plus.git moa-plus-0.4.1
+cd moa-plus-0.4.1
 npm ci
 node scripts/apply-native-compat.mjs --dry-run
 node scripts/apply-native-compat.mjs --backup "$PWD/.superpowers/native-backup"
@@ -50,7 +61,7 @@ node scripts/moa.mjs start --dir "$HOME/moa-plus-web-0.4.1"
 
 After `doctor` passes, start the Web UI. Configure a model in native settings, open a new conversation, and toggle **MoA+** on before your first message. The guide can fill in a sample task for you to edit and send.
 
-**Upgrading?** Keep the previous runtime for its conversations. Use a fresh Web directory and [update custom prompts and settings](docs/quickstart.md#upgrading).
+**Upgrading from v0.3.x?** Keep the previous runtime for its conversations. Use a fresh Web directory and [update custom prompts and settings](docs/quickstart.md#upgrade-from-v03x) for the six tools. Workers now share the workspace even when several can write. Request `workspace: "isolated"` for a separate Git worktree.
 
 - For Desktop Next (DSH `0.2.2-rc.1`) setup and platform support details, see [native compatibility profiles](docs/native-compatibility.md).
 - For model setup, `doctor` diagnostics, and rollback instructions, see the [first-run guide](docs/quickstart.md) and [compatibility guide](docs/compatibility.md).
@@ -59,16 +70,19 @@ After `doctor` passes, start the Web UI. Configure a model in native settings, o
 
 ## Native experience
 
-- **Per-conversation toggle.** Click **MoA+** before the first message. The conversation keeps that mode.
-- **Updates in the main chat.** After the final answer, expand the turn to review earlier updates.
-- **Direct instructions.** Click a Worker capsule or expand the Coordinator in the sidebar to open a Worker conversation. Native `steer`, `queue`, attachments and file references remain available.
-- **Worker timeline.** Open *Views → Workers* for each Worker’s inputs, outputs and files by turn.
+MoA+ integrates directly into DSH's native interface and interaction model:
+
+- **Per-conversation toggle**: click the **MoA+** wordmark before the first message to enable the mode; once started, the conversation keeps that identity.
+- **Updates in the main chat**. The Coordinator can share a finding while work continues. Open a Worker to follow its conversations. After the final answer, earlier updates are available in the turn’s process.
+- **Capsules are live child conversations**: click any Worker capsule (or expand the Coordinator in the sidebar) to open its native conversation and give direct instructions; the Coordinator observes your updates automatically.
+- **Live human steering**: while Workers execute, the Coordinator stays clean and responsive to native `steer`, `queue`, attachments, and file references.
+- **Worker timeline.** Open *Views → Workers* for each Worker’s inputs, outputs, and files by turn.
 
 ---
 
 ## Documentation
 
-- [Worker conversations and common flows](docs/moa-architecture.md)
+- [Roles, lifecycle, and common flows](docs/moa-architecture.md)
 - [Choosing a collaboration prompt with `@`](docs/orchestration.md)
 - [Code architecture](docs/architecture.md) · [Tool API](docs/tool-api.md)
 - [First-run guide](docs/quickstart.md) · [Native compatibility profiles](docs/native-compatibility.md) · [Compatibility & rollback](docs/compatibility.md)

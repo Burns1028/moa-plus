@@ -168,14 +168,16 @@ it("removes the exact initial identity only from its accepted native birth messa
     const host = service.access as HostAccess;
     const task =
       "## Prepare report\n\nAgent ID: this quoted user text stays.\nWorkdir: keep this too.\n";
-    const result = await service.moa.spawn(
+    const [result] = await service.moa.dispatch(
       parent,
-      {
-        name: "writer",
-        task,
-        role: "General-purpose",
-        workspace: "shared",
-      },
+      [
+        {
+          name: "writer",
+          task,
+          role: "General-purpose",
+          workspace: "shared",
+        },
+      ],
       "birth",
       new AbortController().signal,
     );

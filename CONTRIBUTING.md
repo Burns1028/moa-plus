@@ -20,7 +20,7 @@ Submit changes from a branch through a pull request. `main` requires the GitHub 
 
 Edit `packages/project-mode/src`; generated `lib` artifacts are committed for Git installation. Build to regenerate them. Keep plugin state schemas separate from public view types, and keep execution state owned by DSH.
 
-The Coordinator and Worker instructions live in `host/prompts/`. The five model-facing tools live in `host/moa/tools.ts`. Message routing and recovery belong in `messages.ts`, Agent controls in `agents.ts`, and durable result delivery in `host/completion-outbox.ts`. Test independent `moa_spawn` calls, follow-ups through `moa_message`, and new work that uses a direct child as `source`. Cover shared directories and explicit `workspace: "isolated"` separately. See the [v0.4.1 migration notes](docs/quickstart.md#upgrading).
+Role instructions live in `host/prompts/`. The six model-facing tools live in `host/moa/tools.ts`. Message routing and recovery belong in `messages.ts`, Agent controls in `agents.ts`, and durable result delivery in `host/completion-outbox.ts`. Let the Coordinator decide when another Worker should check a claim. Exercise the `tasks` array for both single and parallel assignments. When testing multiple writers, cover shared directories and explicit `workspace: "isolated"` separately. See the [v0.4.1 migration notes](docs/quickstart.md#upgrade-from-v03x).
 
 For behavior changes, add a regression covering a meaningful native or UI boundary, and run the relevant checks. Start with a focused test; before releasing, run the full integration and package checks:
 
@@ -49,7 +49,7 @@ The single-worker command is useful on a busy machine because several native int
 | Isolated runtime preparation, ownership, retry and diagnostics | `tests/launcher/` |
 | Native profiles, protected records, process cleanup and platform-specific behavior | `tests/compat/` |
 
-For a coordination change, inspect the actual model tool list and the final native message. Cover both a direct answer and a task that delegates work. Record the reports available before each follow-up, repeated file reads and the purpose of each new assignment.
+For a coordination change, inspect the actual model tool list and the final native message. Cover both a direct answer and a task that delegates work. If the Coordinator requests a second opinion, check the visible Worker assignment and its report.
 
 Use [manual verification](docs/manual-verification.md) for real application changes. `tests/application/acceptance-provider` is a scripted model adapter, not proof of natural delegation quality. Do not send test prompts to an existing personal conversation.
 

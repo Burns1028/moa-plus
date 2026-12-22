@@ -2,6 +2,7 @@ import type {} from "@deepseek-ai/dsh-user-approval";
 import { withManagedAgent } from "./residency.ts";
 import { randomUUID } from "node:crypto";
 import { observeForTurn, waitForTurn } from "../native.ts";
+import { toolHistory } from "../history.ts";
 import { identityMessage } from "../prompts/identity.ts";
 import {
   inspectLingeringBackground,
@@ -88,17 +89,21 @@ export interface AgentDescriptor {
   forkOperation?: string;
   workspaceIncomplete?: boolean;
 }
-export interface TeamWait {
+export interface TeamObservation {
   ids?: string[];
-  timeoutMs?: number;
+  resultSeqs?: number[];
+  wait?: "all" | "selected";
+  /** A branch waits until its native tool signal ends or the inbox changes. */
+  timeoutMs?: number | null;
+  history?: { offset: number; limit: number };
 }
 
 /** Views are derived from native Agents and Project membership; no agent loop is duplicated. */
 export class MoAAgents {
   private waiting = new Set<string>();
-  private spawns = new Map<
+  private dispatches = new Map<
     string,
-    Promise<Awaited<ReturnType<MoAAgents["startAgent"]>>>
+    Promise<Awaited<ReturnType<MoAAgents["startAssignments"]>>>
   >();
   private unregisterFork?: () => void;
   dispose() {
@@ -184,22 +189,24 @@ export class MoAAgents {
       subprocess: presets?.serviceFor(agent, "subprocess") ?? agent.ctx.get("subprocess"),
     });
   }
-  spawn(
+  dispatch(
     agent: Agent,
-    item: WorkAssignment,
+    tasks: WorkAssignment[],
     operationId: string,
     signal: AbortSignal,
   ) {
     const key = JSON.stringify([agent.id, operationId]);
-    const pending = this.spawns.get(key);
+    const pending = this.dispatches.get(key);
     if (pending) return pending;
-    const work = this.startAgent(agent, item, operationId, signal).finally(() => {
-      if (this.spawns.get(key) === work) this.spawns.delete(key);
+    const work = this.startAssignments(agent, tasks, operationId, signal).finally(() => {
+      if (this.dispatches.get(key) === work) this.dispatches.delete(key);
     });
-    this.spawns.set(key, work);
+    this.dispatches.set(key, work);
     return work;
   }
-  private validateAssignment(agent: Agent, item: WorkAssignment) {
+  private validateAssignments(agent: Agent, tasks: WorkAssignment[]) {
+    if (!tasks.length || tasks.length > 20)
+      throw new Error("moa/invalid-task-batch-size");
     const record = this.host.record(agent.id) ?? this.host.owner(agent.id);
     if (
       !record ||
@@ -219,191 +226,223 @@ export class MoAAgents {
       throw new Error("moa/nested-disabled");
     const member = (id: string) => id === rootId ||
       record.workers.some(w => w.id === id && w.lifecycle === "active");
-    if (item.source !== undefined && !member(item.source))
-      throw new Error("moa/not-member");
-    if (item.reportTo !== undefined && !member(item.reportTo))
-      throw new Error("moa/invalid-report-to");
+    for (const [index, item] of tasks.entries()) {
+      if (item.source !== undefined && !member(item.source))
+        throw new Error("moa/not-member");
+      const reportTo = item.reportTo ?? agent.id;
+      if (!member(reportTo))
+        throw new Error(
+          `moa/invalid-report-to: tasks[${index}].reportTo ${JSON.stringify(reportTo)} is not an active MoA session ID. Omit reportTo to report to the creating Agent (${agent.id}), or use the actual session ID of the project Coordinator or an active Worker. Role labels are not session IDs.`,
+        );
+    }
     return record;
   }
-  private async startAgent(
+  private async startAssignments(
     agent: Agent,
-    item: WorkAssignment,
+    tasks: WorkAssignment[],
     operationId: string,
     signal: AbortSignal,
   ) {
-    const record = this.validateAssignment(agent, item);
+    const record = this.validateAssignments(agent, tasks);
     const rootId = SessionId(record.project.coordinatorSessionId);
-    // Keep the existing on-disk operation keys for replay of interrupted spawns.
-    const taskKey = `moa:task:${operationId}`;
-    const ids = record.operations[taskKey] as string[] | undefined;
-    if (ids && ids.length !== 1) throw new Error("moa/task-replay-mismatch");
-    const childId = SessionId(ids?.[0] ?? randomUUID());
-    if (!ids) {
-      await this.host.update(rootId, (r) => ({
-        ...r,
-        operations: { ...r.operations, [taskKey]: [childId] },
-      }));
-    }
-    const manager = this.workspaceManager(agent);
-    const key = `moa:agent:${childId}`;
-    const admissionId = `${operationId}:0`;
-    const forkKey = `moa:fork:${operationId}`;
-    const current = this.host.record(rootId)!;
-    let descriptor = current.operations[key] as unknown as
-      | AgentDescriptor
+    const batchKey = `moa:task:${operationId}`;
+    let ids = this.host.record(rootId)?.operations[batchKey] as
+      | string[]
       | undefined;
-    const forkOperation = item.source === undefined ? undefined : forkKey;
-    const fork = current.operations[forkKey] as unknown as
-      { sourceId: string; seed?: SessionEvent[] } | undefined;
-    if ((descriptor && descriptor.forkOperation !== forkOperation) ||
-        (fork && fork.sourceId !== item.source))
-      throw new Error("moa/fork-replay-mismatch");
-    if (descriptor) {
-      const receipt = current.operations[admissionId];
-      if (receipt) return receipt as unknown as ControlReceipt;
-      checkAdmission(current.assignments.find(a => a.operationId === admissionId));
-    }
-    if ((fork || descriptor?.forkOperation) && !fork?.seed)
-      throw new Error("moa/fork-seed-unavailable");
-    if (item.source !== undefined && !fork)
-      await this.prepareFork(rootId, SessionId(item.source), forkKey, signal);
-    if (!descriptor) {
-      descriptor = {
-        id: childId,
-        creatorId: agent.id,
-        reportTo: item.reportTo ?? agent.id,
-        role: item.role,
-        nested: item.nested ?? false,
-        sourceDirectory: this.host.ctx.workingDirectory.get(agent.session),
-        workspaceMode: item.workspace === "isolated" ? "isolated" : "shared",
-        ...(item.effort ? { effort: item.effort } : {}),
-        ...(item.model ? { model: item.model } : {}),
-        workspaceIncomplete: true,
-        ...(forkOperation ? { forkOperation } : {}),
-      };
+    if (!ids) {
+      ids = tasks.map(() => randomUUID());
       await this.host.update(rootId, (r) => ({
         ...r,
-        operations: {
-          ...r.operations,
-          [key]: JSON.parse(JSON.stringify(descriptor)),
-        },
+        operations: { ...r.operations, [batchKey]: ids! },
       }));
     }
-    if (descriptor.workspaceIncomplete && descriptor.workspace) {
-      await manager.destroy(descriptor.workspace, signal);
-      descriptor = {
-        ...descriptor,
-        workspace: undefined,
-        workspaceIncomplete: undefined,
-      };
-      await this.host.update(rootId, (r) => ({
-        ...r,
-        operations: {
-          ...r.operations,
-          [key]: JSON.parse(JSON.stringify(descriptor)),
-        },
-      }));
-    }
-    if (!descriptor.workspace) {
-      if (descriptor.workspaceMode === "isolated") {
-        const recovered = await manager.discoverOwned(
-          descriptor.sourceDirectory,
-          childId,
-          signal,
-        );
-        for (const partial of recovered)
-          await manager.destroy(partial, signal);
+    if (ids.length !== tasks.length)
+      throw new Error("moa/task-replay-mismatch");
+    const outcomes = Object.fromEntries(tasks.flatMap((task, index) =>
+      task.workspace !== "isolated" ? [[ids[index]!, task.name]] : [],
+    ));
+    const manager = this.workspaceManager(agent);
+    const results = [];
+    for (let i = 0; i < tasks.length; i++) {
+      const item = tasks[i],
+        childId = SessionId(ids[i]);
+      const key = `moa:agent:${childId}`;
+      const admissionId = `${operationId}:${i}`;
+      // Each native admission consumes its own seed. Keep the existing key for single branches.
+      const forkKey = `moa:fork:${tasks.length === 1 ? operationId : admissionId}`;
+      const current = this.host.record(rootId)!;
+      let descriptor = current.operations[key] as unknown as
+        | AgentDescriptor
+        | undefined;
+      const forkOperation = item.source === undefined ? undefined : forkKey;
+      const fork = current.operations[forkKey] as unknown as
+        { sourceId: string; seed?: SessionEvent[] } | undefined;
+      if ((descriptor && descriptor.forkOperation !== forkOperation) ||
+          (fork && fork.sourceId !== item.source))
+        throw new Error("moa/fork-replay-mismatch");
+      if (descriptor) {
+        const receipt = current.operations[admissionId];
+        if (receipt) {
+          results.push(receipt as unknown as ControlReceipt);
+          continue;
+        }
+        checkAdmission(current.assignments.find(a => a.operationId === admissionId));
       }
-      let workspace: MoAWorkspaceRecord;
-      try {
-        workspace = await manager.prepare({
-          ownerId: childId,
-          sourceDirectory: descriptor.sourceDirectory,
-          mode: descriptor.workspaceMode,
-          signal,
-        });
-      } catch (error) {
+      if ((fork || descriptor?.forkOperation) && !fork?.seed)
+        throw new Error("moa/fork-seed-unavailable");
+      if (item.source !== undefined && !fork)
+        await this.prepareFork(rootId, SessionId(item.source), forkKey, signal);
+      if (!descriptor) {
+        descriptor = {
+          id: childId,
+          ...(outcomes[childId] && Object.keys(outcomes).length > 1 ? { outcomes } : {}),
+          creatorId: agent.id,
+          reportTo: item.reportTo ?? agent.id,
+          role: item.role,
+          nested: item.nested ?? false,
+          sourceDirectory: this.host.ctx.workingDirectory.get(agent.session),
+          workspaceMode: item.workspace === "isolated" ? "isolated" : "shared",
+          ...(item.effort ? { effort: item.effort } : {}),
+          ...(item.model ? { model: item.model } : {}),
+          workspaceIncomplete: true,
+          ...(forkOperation ? { forkOperation } : {}),
+        };
         await this.host.update(rootId, (r) => ({
           ...r,
           operations: {
             ...r.operations,
-            [key]: JSON.parse(
-              JSON.stringify(
-                error instanceof MoAWorkspacePrepareError
-                  ? {
-                      ...descriptor,
-                      workspace: error.record,
-                      workspaceIncomplete: true,
-                    }
-                  : { ...descriptor, workspaceIncomplete: undefined },
-              ),
-            ),
+            [key]: JSON.parse(JSON.stringify(descriptor)),
           },
         }));
+      }
+      if (descriptor.workspaceIncomplete && descriptor.workspace) {
+        await manager.destroy(descriptor.workspace, signal);
+        descriptor = {
+          ...descriptor,
+          workspace: undefined,
+          workspaceIncomplete: undefined,
+        };
+        await this.host.update(rootId, (r) => ({
+          ...r,
+          operations: {
+            ...r.operations,
+            [key]: JSON.parse(JSON.stringify(descriptor)),
+          },
+        }));
+      }
+      if (!descriptor.workspace) {
+        if (descriptor.workspaceMode === "isolated") {
+          const recovered = await manager.discoverOwned(
+            descriptor.sourceDirectory,
+            childId,
+            signal,
+          );
+          for (const partial of recovered)
+            await manager.destroy(partial, signal);
+        }
+        let workspace: MoAWorkspaceRecord;
+        try {
+          workspace = await manager.prepare({
+            ownerId: childId,
+            sourceDirectory: descriptor.sourceDirectory,
+            mode: descriptor.workspaceMode,
+            signal,
+          });
+        } catch (error) {
+          await this.host.update(rootId, (r) => ({
+            ...r,
+            operations: {
+              ...r.operations,
+              [key]: JSON.parse(
+                JSON.stringify(
+                  error instanceof MoAWorkspacePrepareError
+                    ? {
+                        ...descriptor,
+                        workspace: error.record,
+                        workspaceIncomplete: true,
+                      }
+                    : { ...descriptor, workspaceIncomplete: undefined },
+                ),
+              ),
+            },
+          }));
+          throw error;
+        }
+        descriptor = {
+          ...descriptor,
+          workspaceMode: workspace.mode,
+          workspace,
+          workspaceIncomplete: undefined,
+        };
+        await this.host.update(rootId, (r) => ({
+          ...r,
+          operations: {
+            ...r.operations,
+            [key]: JSON.parse(JSON.stringify(descriptor)),
+          },
+        }));
+      }
+      const identity = identityMessage({
+        id: childId,
+        role: descriptor.role,
+        outcomes: descriptor.outcomes,
+        workdir: descriptor.workspace!.directory,
+        isolated: descriptor.workspace!.mode === "isolated",
+        reportTo: descriptor.reportTo,
+      });
+      try {
+        const result = await this.workers.spawnMoA(
+          agent,
+          {
+            name: item.name,
+            task: item.task,
+            childId,
+            cwd: descriptor.workspace!.directory,
+            identity,
+            provider: descriptor.forkOperation ? "moa-fork" : "spawn",
+          },
+          admissionId,
+          signal,
+        );
+        if (!("workerId" in result))
+          throw new Error("moa/invalid-task-receipt");
+        results.push(result);
+      } catch (error) {
+        // Only a native pre-admission rejection proves the workspace was unused.
+        if (
+          this.host
+            .record(rootId)
+            ?.workers.some(
+              (w) => w.id === childId && w.lifecycle === "provision-failed",
+            )
+        ) {
+          try {
+            await manager.destroy(
+              descriptor.workspace!,
+              new AbortController().signal,
+            );
+            await this.clearWorkspace(rootId, key);
+          } catch (cleanupError) {
+            throw new AggregateError(
+              [error, cleanupError],
+              "MoA admission failed and workspace cleanup remains pending",
+            );
+          }
+        }
         throw error;
       }
-      descriptor = {
-        ...descriptor,
-        workspaceMode: workspace.mode,
-        workspace,
-        workspaceIncomplete: undefined,
-      };
-      await this.host.update(rootId, (r) => ({
-        ...r,
-        operations: {
-          ...r.operations,
-          [key]: JSON.parse(JSON.stringify(descriptor)),
-        },
-      }));
     }
-    const identity = identityMessage({
-      id: childId,
-      role: descriptor.role,
-      workdir: descriptor.workspace!.directory,
-      isolated: descriptor.workspace!.mode === "isolated",
-      reportTo: descriptor.reportTo,
-    });
-    try {
-      const result = await this.workers.spawnMoA(
-        agent,
-        {
-          name: item.name,
-          task: item.task,
-          childId,
-          cwd: descriptor.workspace!.directory,
-          identity,
-          provider: descriptor.forkOperation ? "moa-fork" : "spawn",
-        },
-        admissionId,
-        signal,
-      );
-      if (!("workerId" in result))
-        throw new Error("moa/invalid-task-receipt");
-      return result;
-    } catch (error) {
-      // Only a native pre-admission rejection proves the workspace was unused.
-      if (
-        this.host
-          .record(rootId)
-          ?.workers.some(
-            (w) => w.id === childId && w.lifecycle === "provision-failed",
-          )
-      ) {
-        try {
-          await manager.destroy(
-            descriptor.workspace!,
-            new AbortController().signal,
-          );
-          await this.clearWorkspace(rootId, key);
-        } catch (cleanupError) {
-          throw new AggregateError(
-            [error, cleanupError],
-            "MoA admission failed and workspace cleanup remains pending",
-          );
-        }
-      }
-      throw error;
-    }
+    return results;
+  }
+  async branch(
+    agent: Agent,
+    sourceId: SessionId,
+    item: WorkAssignment,
+    operationId: string,
+    signal: AbortSignal,
+  ) {
+    const [result] = await this.dispatch(agent, [{ ...item, source: sourceId }], operationId, signal);
+    return result;
   }
   private async prepareFork(
     rootId: SessionId,
@@ -516,7 +555,7 @@ export class MoAAgents {
     if (!descriptors.length) return;
     const manager = this.workspaceManager(agent);
     const activePreparations = new Set<string>();
-    for (const key of this.spawns.keys()) {
+    for (const key of this.dispatches.keys()) {
       const [creator, operation] = JSON.parse(key);
       const owner =
         this.host.record(SessionId(creator)) ??
@@ -556,7 +595,11 @@ export class MoAAgents {
     agent: Agent,
     childId: SessionId,
     signal: AbortSignal,
-    options: { destroy?: boolean } = {},
+    options: {
+      destroy?: boolean;
+      continueWith?: string;
+      operationId?: string;
+    } = {},
   ) {
     const record = this.host.record(agent.id) ?? this.host.owner(agent.id);
     if (
@@ -569,25 +612,83 @@ export class MoAAgents {
     const direct = await this.host.ctx.subagents.listChildren(agent.id, signal);
     if (!direct.some((child) => child.id === childId))
       throw new Error("moa/not-direct-child");
+    if (options.destroy && options.continueWith)
+      throw new Error("moa/destroy-cannot-continue");
     signal.throwIfAborted();
     const rootId = SessionId(record.project.coordinatorSessionId);
     const child = this.host.ctx.agents.get(childId);
     this.host.notify();
     try {
-      if (child) await withManagedAgent(this.host, childId, signal, async (target) => {
-        this.host.ctx.subagents.interrupt(childId, { kind: "ancestor", agent });
-        const joined = target.cancelAndJoin({ kind: "parent" });
-        this.host.notify();
-        await joined;
-        if (!options.destroy && target.moaStopped) {
-          await this.host.update(rootId, r => ({
-            ...r,
-            workers: r.workers.map(w =>
-              w.id === childId && target.moaStopped ? { ...w, reportsPaused: true } : w,
-            ),
-          }));
-        }
-      });
+      const stop = async (target: Agent) => {
+        const { createUserMessage } = await import("@deepseek-ai/dsh-llm");
+        const operationId = options.operationId ?? `kill:${randomUUID()}`;
+        const alreadyAdmitted =
+          target.session
+            .snapshotEvents()
+            .some(
+              (e) =>
+                e.type === "user/message" &&
+                e.data.source.kind === "moa-message" &&
+                e.data.source.operationId === operationId,
+            ) ||
+          [...target.inbox.nextStep, ...target.inbox.nextTurn].some(
+            (m) =>
+              m.source.kind === "moa-message" &&
+              m.source.operationId === operationId,
+          );
+        if (alreadyAdmitted) return;
+        const continuation = options.continueWith
+          ? createUserMessage({
+              source: {
+                kind: "moa-message",
+                form: "relay",
+                rootId,
+                senderId: agent.id,
+                operationId,
+              },
+              content: [{ type: "text", text: options.continueWith }],
+            })
+          : undefined;
+        const join = async () => {
+          this.host.ctx.subagents.interrupt(childId, {
+            kind: "ancestor",
+            agent,
+          });
+          const joined = target.cancelAndJoin(
+            { kind: "parent" },
+            continuation ? { continuation } : undefined,
+          );
+          this.host.notify();
+          await joined;
+          if (!continuation && !options.destroy && target.moaStopped) {
+            await this.host.update(rootId, (r) => ({
+              ...r,
+              workers: r.workers.map((w) =>
+                w.id === childId && target.moaStopped
+                  ? { ...w, reportsPaused: true }
+                  : w,
+              ),
+            }));
+          }
+          return continuation?.id ?? "";
+        };
+        if (continuation && agent.id === rootId)
+          await this.workers.controlForAgent(
+            agent,
+            {
+              action: "send",
+              worker_id: childId,
+              delivery: "steer",
+              message: options.continueWith!,
+            },
+            operationId,
+            signal,
+            join,
+          );
+        else await join();
+      };
+      if (child || options.continueWith)
+        await withManagedAgent(this.host, childId, signal, stop);
       if (options.destroy) {
         await this.host.update(rootId, (r) => ({
           ...r,
@@ -640,7 +741,7 @@ export class MoAAgents {
       );
     });
   }
-  async wait(agent: Agent, input: TeamWait, signal: AbortSignal) {
+  async observe(agent: Agent, input: TeamObservation, signal: AbortSignal) {
     const record = this.host.record(agent.id) ?? this.host.owner(agent.id);
     if (
       !record ||
@@ -648,9 +749,17 @@ export class MoAAgents {
       this.host.ctx.agents.get(agent.id) !== agent
     )
       throw new Error("moa/not-member");
-    this.waiting.add(agent.id);
+    if (
+      input.history &&
+      (!Number.isInteger(input.history.offset) ||
+        input.history.offset < 0 ||
+        !Number.isInteger(input.history.limit) ||
+        input.history.limit < 0)
+    )
+      throw new Error("moa/invalid-history-window");
+    if (input.wait) this.waiting.add(agent.id);
     const rootId = SessionId(record.project.coordinatorSessionId);
-    const deadline = input.timeoutMs === undefined ? null : Date.now() + input.timeoutMs;
+    const deadline = input.timeoutMs === null ? null : Date.now() + (input.timeoutMs ?? 30000);
     try {
       for (;;) {
         signal.throwIfAborted();
@@ -678,6 +787,9 @@ export class MoAAgents {
             input.ids.some((id) => !selected.some((worker) => worker.id === id))
           )
             throw new Error("moa/not-direct-child");
+          // Sequence numbers are local to the selected session. Omitted IDs select all direct children.
+          if (input.resultSeqs && selected.length !== 1)
+            throw new Error("moa/select-one-worker");
           const children = await Promise.all(
             selected.map(async (worker) => {
               const view = await this.host.view(worker, signal);
@@ -707,10 +819,30 @@ export class MoAAgents {
               };
             }),
           );
-          const snapshot = (reason: "interrupted" | "done" | "timeout") => ({
-            reason,
-            children: children.map(({ acknowledgedLingering: _ack, ...child }) => child),
+          const history = input.history
+            ? await Promise.all(
+                selected.map((worker) =>
+                  this.host.readHistory(
+                    rootId,
+                    SessionId(worker.id),
+                    input.history!.offset,
+                    input.history!.limit,
+                    signal,
+                  ),
+                ),
+              )
+            : undefined;
+          const snapshot = async (reason?: "interrupted" | "done" | "timeout") => ({
+            callerId: agent.id,
+            children: await Promise.all(children.map(async ({ acknowledgedLingering: _ack, ...child }) => ({
+              ...child,
+              ...(history && !input.resultSeqs ? {} :
+                await toolHistory(this.host, SessionId(child.workerId), signal, input.resultSeqs)),
+            }))),
+            ...(history ? { history } : {}),
+            ...(reason ? { reason } : {}),
           });
+          if (!input.wait) return await snapshot();
           signal.throwIfAborted();
           // Successful reports from the requested workers satisfy this wait.
           // Leave them in the native inbox for the same next model step.
@@ -720,22 +852,22 @@ export class MoAAgents {
             !children.some(child => child.workerId === source.workerId) ||
             completions.findLast(c => c.id === source.completionId)?.outcome !== "completed"
           ))
-            return snapshot("interrupted");
+            return await snapshot("interrupted");
           if (
             children.every(
               (child) =>
                 child.status === "idle" ||
-                (!input.ids && child.acknowledgedLingering),
+                ((!input.ids || input.wait === "all") && child.acknowledgedLingering),
             ) &&
             !this.awaitingReport(rootId, agent.id, children)
           )
-            return snapshot("done");
+            return await snapshot("done");
           if (deadline === null) {
             await waitForTurn(changed, signal);
             continue;
           }
           const remaining = deadline - Date.now();
-          if (remaining <= 0) return snapshot("timeout");
+          if (remaining <= 0) return await snapshot("timeout");
           let timer: ReturnType<typeof setTimeout> | undefined;
           try {
             await waitForTurn(Promise.race([
@@ -752,7 +884,7 @@ export class MoAAgents {
         }
       }
     } finally {
-      this.waiting.delete(agent.id);
+      if (input.wait) this.waiting.delete(agent.id);
     }
   }
 }

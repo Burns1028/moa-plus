@@ -57,9 +57,11 @@ selects `danger-full-access`. Native policy refusals, read-only mode, protected
 record paths, canonical project containment and owned-resource checks remain in
 force; using a workspace API cannot bypass them.
 
-New Workers use DSH’s native Executor. Tool availability, approvals and
-sandbox restrictions follow the native session policy. Restored Workers keep
-the permissions assigned to their existing sessions.
+The Coordinator can request a second opinion through the normal native
+delegation path. `Reader` checks local files and images. `Researcher` looks up
+web and file sources. Neither read-only role has a shell. `Editor` can also
+write local files through the native filesystem tools. `Executor` uses
+DSH's permitted tools for commands, edits and tests.
 
 The `project-mode-results` projection uses `stateVersion: 5`. Starting a turn
 removes the prior optional `lastAssistant` field, keeping checkpoints plain JSON

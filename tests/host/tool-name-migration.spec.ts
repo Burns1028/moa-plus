@@ -6,14 +6,12 @@ import { moaToolNames } from "../../packages/project-mode/src/shared/tool-names.
 import { createNativeMessageBroker } from "../../packages/project-mode/src/host/moa/messages.ts";
 
 const legacyNames = ["Task", "Fork", "SendMessage", "QueryAgent", "KillAgent", "ProjectContext",
-  "moa_dispatch", "moa_branch", "moa_observe", "set_completion_criteria", "query_background_tool", "cancel_background_tool"];
+  "set_completion_criteria", "query_background_tool", "cancel_background_tool"];
 const currentNames = Object.values(moaToolNames);
 
-it.each(["Task", "moa_dispatch", "moa_branch"].flatMap(name =>
-  ["completed", "interrupted"].map(state => ({ name, state })),
-))(
-  "resumes $state $name through native history repair without redispatch or schema aliases",
-  async ({ name, state }) => {
+it.each(["completed", "interrupted"] as const)(
+  "resumes %s legacy calls through native history repair without redispatch or schema aliases",
+  async (state) => {
     const first = await fixture(undefined, { keepFiles: true });
     let second: Awaited<ReturnType<typeof fixture>> | undefined;
     const id = SessionId(`old-tool-${state}`), callId = ToolCallId("old-dispatch");
@@ -23,14 +21,13 @@ it.each(["Task", "moa_dispatch", "moa_branch"].flatMap(name =>
       await first.ctx.projectMode.setEnabled(id, true, 0, "enable");
       agent.session.append("turn/start", { turn: 1 });
       agent.session.append("step/start", { turn: 1, step: 1 });
-      const item = { name: "must-not-start-again", task: "old work",
-        role: name === "Task" ? "General-purpose" : "Executor", workspace: "shared" };
-      const args = JSON.stringify(name === "moa_branch" ? { source: id, ...item } : { tasks: [item] });
+      const args = JSON.stringify({ tasks: [{ name: "must-not-start-again", task: "old work",
+        role: "General-purpose", workspace: "shared" }] });
       agent.session.append("assistant/message", { turn: 1, step: 1, stream: [],
         message: createAssistantMessage({ source: { provider: "test", model: "test" }, content: [
-          { type: "tool-call", id: callId, name, arguments: args },
+          { type: "tool-call", id: callId, name: "Task", arguments: args },
         ] }) }, { surfaceOp: "append" });
-      const oldCall = agent.session.append("tool/call", { turn: 1, step: 1, callId, name, arguments: args });
+      const oldCall = agent.session.append("tool/call", { turn: 1, step: 1, callId, name: "Task", arguments: args });
       if (state === "completed") {
         agent.session.append("tool/result", { turn: 1, step: 1, message: createToolResultMessage({
           callId, isError: false, content: [{ type: "text", text: "Previously completed work" }],
@@ -59,7 +56,7 @@ it.each(["Task", "moa_dispatch", "moa_branch"].flatMap(name =>
       for (const name of currentNames) expect(schemas).toContain(name);
       for (const name of legacyNames) expect(schemas).not.toContain(name);
       expect(second.adapter.requests[0].messages.some(message => message.role === "assistant" &&
-        message.content.some(block => block.type === "tool-call" && block.name === name))).toBe(true);
+        message.content.some(block => block.type === "tool-call" && block.name === "Task"))).toBe(true);
       expect((await second.ctx.projectMode.snapshot(id))?.workers).toHaveLength(0);
     } finally {
       if (second) await second.dispose();

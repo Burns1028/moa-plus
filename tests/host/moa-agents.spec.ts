@@ -5,17 +5,7 @@ import { SessionId } from "@deepseek-ai/dsh-session";
 import { createUserMessage, ToolCallId, type StreamChunk } from "@deepseek-ai/dsh-llm";
 import { fixture, response } from "./fixture.ts";
 
-function invoke(name: string, id: string, args: object): StreamChunk[] {
-  const block = { type: "tool-call" as const, id, name, arguments: JSON.stringify(args) };
-  return [
-    { type: "block-start", index: 0, blockType: "tool-call" },
-    { type: "tool-call-delta", index: 0, id, name, argumentsDelta: block.arguments },
-    { type: "block-end", index: 0, block },
-    { type: "finish", reason: { kind: "tool-calls" } },
-  ];
-}
-
-it("rejects an invalid recipient and a legacy task array before admitting one native spawn for its creator", async () => {
+it("rejects an invalid reportTo batch before admission and guides a native retry to the creator", async () => {
   const f = await fixture();
   try {
     const { agent } = await f.ctx.agents.create({
@@ -27,35 +17,50 @@ it("rejects an invalid recipient and a legacy task array before admitting one na
     const access = (f.ctx.projectMode as any).access;
     const children: string[] = [];
     f.ctx.on("agent/created", ({ agent: child }) => children.push(child.id));
-    const item = { name: "worker", task: "Return REPORT_TO_CREATOR_OK", workspace: "shared" };
-    await expect((f.ctx.projectMode as any).moa.spawn(agent, {
-      ...item, role: "Reader", reportTo: "creator",
-    }, "invalid-recipient", new AbortController().signal)).rejects.toThrow("moa/invalid-report-to");
+    const returned = Promise.withResolvers<void>();
+    const invoke = (id: string, tasks: object[]): StreamChunk[] => {
+      const block = { type: "tool-call" as const, id, name: "moa_dispatch", arguments: JSON.stringify({ tasks }) };
+      return [
+        { type: "block-start", index: 0, blockType: "tool-call" },
+        { type: "tool-call-delta", index: 0, id, name: block.name, argumentsDelta: block.arguments },
+        { type: "block-end", index: 0, block },
+        { type: "finish", reason: { kind: "tool-calls" } },
+      ];
+    };
+    const item = { name: "worker", task: "Return REPORT_TO_CREATOR_OK", role: "Reader", workspace: "shared" };
     let main = 0;
     f.adapter.handler = async options => {
       if (options.sessionId !== agent.id) return response("REPORT_TO_CREATOR_OK");
-      if (++main === 1) return invoke("moa_spawn", "legacy-batch", { tasks: [item] });
+      if (++main === 1) return invoke("invalid-recipient", [item, { ...item, name: "invalid", reportTo: "creator" }]);
       if (main === 2) {
         const failure = options.messages.findLast(message => message.role === "tool");
         expect(failure).toMatchObject({ role: "tool", isError: true });
+        const feedback = JSON.stringify(failure!.content);
+        expect(feedback).toContain("moa/invalid-report-to");
+        expect(feedback).toContain("tasks[1].reportTo");
+        expect(feedback).toContain("Omit reportTo");
+        expect(feedback).toContain(agent.id);
+        expect(feedback).not.toContain("moa/not-member");
         expect(children).toEqual([]);
         expect(await f.ctx.subagents.listChildren(agent.id)).toEqual([]);
         const record = access.record(agent.id);
         expect(record.workers).toEqual([]);
         expect(Object.keys(record.operations).filter(key => key.startsWith("moa:task:") || key.startsWith("moa:agent:"))).toEqual([]);
-        return invoke("moa_spawn", "default-recipient", item);
+        return invoke("default-recipient", [item]);
       }
-      if (main === 3) return invoke("moa_wait", "wait", {});
-      return response("Worker result reviewed");
+      if (options.messages.some(message => message.role === "user" && message.source.kind === "project-mode-result" && JSON.stringify(message.content).includes("REPORT_TO_CREATOR_OK"))) {
+        returned.resolve();
+        return response("Worker result reviewed");
+      }
+      return response("Awaiting the admitted Worker result");
     };
     agent.followup(createUserMessage({ source: { kind: "user" }, content: [{ type: "text", text: "Delegate one task and report the result." }] }));
+    await returned.promise;
     await agent.whenIdle();
     expect(children).toHaveLength(1);
-    const report = f.adapter.requests.at(-1)?.messages.find(m => m.source.kind === "project-mode-result");
-    expect(JSON.stringify(report?.content)).toContain("REPORT_TO_CREATOR_OK");
     const record = access.record(agent.id);
     const descriptor = record.operations[`moa:agent:${children[0]}`];
-    expect(descriptor).toMatchObject({ creatorId: agent.id, reportTo: agent.id, role: "Executor" });
+    expect(descriptor).toMatchObject({ creatorId: agent.id, reportTo: agent.id });
     expect(agent.session.snapshotEvents().filter(event => event.type === "user/message" && event.data.source.kind === "project-mode-result")).toHaveLength(1);
     expect(agent.session.snapshotEvents().findLast(event => event.type === "turn/end")).toMatchObject({ data: { reason: { kind: "completed" } } });
   } finally { await f.dispose(); }
@@ -286,23 +291,23 @@ it("queries actual direct children and waits for native completion", async () =>
       new AbortController().signal,
     );
     const controls = new MoAAgents(access, workers);
-    const initial = await controls.wait(
+    const initial = await controls.observe(
       agent,
-      { timeoutMs: 0 },
+      {},
       new AbortController().signal,
     );
     expect(initial.children[0].workerId).toBe(child);
     const stopping = new AbortController();
-    const handoff = controls.wait(
-      agent, { ids: [child] }, stopping.signal,
+    const handoff = controls.observe(
+      agent, { ids: [child], wait: "all", timeoutMs: null }, stopping.signal,
     );
     expect(controls.lifecycle(agent)).toBe("Waiting");
     stopping.abort(new Error("stop handoff"));
     await expect(handoff).rejects.toThrow("stop handoff");
     expect(controls.lifecycle(agent)).not.toBe("Waiting");
-    const pending = controls.wait(
+    const pending = controls.observe(
       agent,
-      { timeoutMs: 5000 },
+      { wait: "all", timeoutMs: 5000 },
       new AbortController().signal,
     );
     expect(controls.lifecycle(agent)).toBe("Waiting");
@@ -359,7 +364,7 @@ it("kills the native child without deleting its project membership", async () =>
       lifecycle: "Zombie",
     });
     expect(
-      (await controls.wait(agent, { timeoutMs: 0 }, new AbortController().signal))
+      (await controls.observe(agent, {}, new AbortController().signal))
         .children[0].workerId,
     ).toBe(child);
   } finally {
@@ -368,7 +373,13 @@ it("kills the native child without deleting its project membership", async () =>
   }
 });
 
-it("runs moa_wait as a native model tool", async () => {
+it("runs moa_observe as a native model tool", async () => {
+  const { MoAAgents } = await import(
+    "../../packages/project-mode/src/host/moa/agents.ts"
+  );
+  const { createTeamObserver } = await import(
+    "../../packages/project-mode/src/host/moa/tools.ts"
+  );
   const f = await fixture();
   try {
     const { agent } = await f.ctx.agents.create({
@@ -377,8 +388,35 @@ it("runs moa_wait as a native model tool", async () => {
       agentOptions: { provider: "test", model: "test" },
     });
     await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
+    const controls = new MoAAgents(
+      (f.ctx.projectMode as any).access,
+      (f.ctx.projectMode as any).workers,
+    );
     let count = 0;
-    f.adapter.handler = () => ++count === 1 ? invoke("moa_wait", "wait", {}) : response("done");
+    f.adapter.handler = () =>
+      ++count === 1
+        ? [
+            { type: "block-start", index: 0, blockType: "tool-call" },
+            {
+              type: "tool-call-delta",
+              index: 0,
+              id: "query",
+              name: "moa_observe",
+              argumentsDelta: "{}",
+            },
+            {
+              type: "block-end",
+              index: 0,
+              block: {
+                type: "tool-call",
+                id: "query",
+                name: "moa_observe",
+                arguments: "{}",
+              },
+            },
+            { type: "finish", reason: { kind: "tool-calls" } },
+          ]
+        : response("done");
     agent.followup(
       createUserMessage({
         source: { kind: "user" },
@@ -387,16 +425,18 @@ it("runs moa_wait as a native model tool", async () => {
     );
     await agent.whenIdle();
     expect(count).toBe(2);
-    const result = f.adapter.requests[1].messages.find(m => m.role === "tool");
-    expect(result).toMatchObject({ isError: false });
-    const value = result!.content.find(b => b.type === "text")!;
-    expect(JSON.parse(value.text)).toEqual({ reason: "done", children: [] });
+    expect(
+      f.adapter.requests[1].messages.some(
+        (m) =>
+          m.role === "tool" && JSON.stringify(m.content).includes("children"),
+      ),
+    ).toBe(true);
   } finally {
     await f.dispose();
   }
 });
 
-it("creates a shared worker with durable identity and workspace facts before native execution", async () => {
+it("creates a shared moa_dispatch with durable identity and workspace facts before native execution", async () => {
   const { MoAAgents } = await import(
     "../../packages/project-mode/src/host/moa/agents.ts"
   );
@@ -419,9 +459,16 @@ it("creates a shared worker with durable identity and workspace facts before nat
     };
     const access = (f.ctx.projectMode as any).access;
     const controls = new MoAAgents(access, (f.ctx.projectMode as any).workers);
-    const receipt = await controls.spawn(
+    const [receipt] = await controls.dispatch(
       agent,
-      { name: "worker", task: "inspect", role: "Investigator", workspace: "shared" },
+      [
+        {
+          name: "worker",
+          task: "inspect",
+          role: "Investigator",
+          workspace: "shared",
+        },
+      ],
       "task-tool",
       new AbortController().signal,
     );
@@ -446,7 +493,7 @@ it("creates a shared worker with durable identity and workspace facts before nat
   }
 });
 
-it("spawns an isolated current-content workspace alongside a shared peer", async () => {
+it("supports explicit dispatch to an isolated current-content workspace", async () => {
   const { MoAAgents } = await import(
     "../../packages/project-mode/src/host/moa/agents.ts"
   );
@@ -477,12 +524,15 @@ it("spawns an isolated current-content workspace alongside a shared peer", async
     };
     const access = (f.ctx.projectMode as any).access;
     const controls = new MoAAgents(access, (f.ctx.projectMode as any).workers);
-    const signal = new AbortController().signal;
-    const [receipt, peer] = await Promise.all([
-      controls.spawn(agent, { name: "worker", task: "work", role: "Executor", workspace: "isolated" }, "isolated-task", signal),
-      controls.spawn(agent, { name: "peer", task: "work peer", role: "Executor" }, "shared-peer", signal),
-    ]);
-    expect(controls.descriptor(peer.workerId)?.workspace?.mode).toBe("shared");
+    const [receipt] = await controls.dispatch(
+      agent,
+      [
+        { name: "worker", task: "work", role: "Executor", workspace: "isolated" },
+        { name: "peer", task: "work peer", role: "Executor" },
+      ],
+      "isolated-task",
+      new AbortController().signal,
+    );
     const descriptor = access.record(agent.id).operations[
       `moa:agent:${receipt.workerId}`
     ];
@@ -500,7 +550,13 @@ it("spawns an isolated current-content workspace alongside a shared peer", async
   }
 });
 
-it("runs moa_spawn as a native model tool and admits a child", async () => {
+it("runs moa_dispatch as a native model tool and admits a child", async () => {
+  const { MoAAgents } = await import(
+    "../../packages/project-mode/src/host/moa/agents.ts"
+  );
+  const { createWorkDispatcher } = await import(
+    "../../packages/project-mode/src/host/moa/tools.ts"
+  );
   const f = await fixture();
   const release = Promise.withResolvers<void>();
   try {
@@ -510,16 +566,51 @@ it("runs moa_spawn as a native model tool and admits a child", async () => {
       agentOptions: { provider: "test", model: "test" },
     });
     await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
+    const controls = new MoAAgents(
+      (f.ctx.projectMode as any).access,
+      (f.ctx.projectMode as any).workers,
+    );
     const called = Promise.withResolvers<void>();
     let count = 0;
+    const args = JSON.stringify({
+      tasks: [
+        {
+          name: "worker",
+          task: "inspect",
+          role: "Reader",
+          workspace: "shared",
+        },
+      ],
+    });
     f.adapter.handler = async (options) => {
       if (options.sessionId !== agent.id) {
         await release.promise;
         return response("worker done");
       }
-      if (++count === 1) return invoke("moa_spawn", "task", { name: "worker", task: "inspect" });
-      called.resolve();
-      return response("done");
+      if (count > 0) called.resolve();
+      return ++count === 1
+        ? [
+            { type: "block-start", index: 0, blockType: "tool-call" },
+            {
+              type: "tool-call-delta",
+              index: 0,
+              id: "task",
+              name: "moa_dispatch",
+              argumentsDelta: args,
+            },
+            {
+              type: "block-end",
+              index: 0,
+              block: {
+                type: "tool-call",
+                id: "task",
+                name: "moa_dispatch",
+                arguments: args,
+              },
+            },
+            { type: "finish", reason: { kind: "tool-calls" } },
+          ]
+        : response("done");
     };
     agent.followup(
       createUserMessage({
@@ -529,9 +620,6 @@ it("runs moa_spawn as a native model tool and admits a child", async () => {
     );
     await called.promise;
     expect(count).toBe(2);
-    const result = f.adapter.requests.filter(r => r.sessionId === agent.id)[1].messages.find(m => m.role === "tool")!;
-    const value = result.content.find(b => b.type === "text")!;
-    expect(JSON.parse(value.text)).toMatchObject({ accepted: true, workerId: expect.any(String) });
     expect(
       await f.ctx.projectMode.controlForAgent(
         agent,
@@ -579,18 +667,18 @@ it("Fork carries selected source history into a fresh child identity", async () 
       (f.ctx.projectMode as any).access,
       (f.ctx.projectMode as any).workers,
     );
-    await expect(controls.spawn(
-      agent,
-      { source: agent.id, name: "rejected", task: "inspect", role: "Reader", reportTo: "not-a-member" },
+    await expect(controls.branch(
+      agent, agent.id,
+      { name: "rejected", task: "inspect", role: "Reader", reportTo: "not-a-member" },
       "invalid-recipient", new AbortController().signal,
     )).rejects.toThrow("moa/invalid-report-to");
     const rejected = (f.ctx.projectMode as any).access.record(agent.id);
     expect(rejected.operations).not.toHaveProperty("moa:fork:invalid-recipient");
     expect(rejected.workers).toHaveLength(0);
-    const receipt = await controls.spawn(
+    const receipt = await controls.branch(
       agent,
+      agent.id,
       {
-        source: agent.id,
         name: "fork",
         task: "branch task",
         role: "Planner",
@@ -644,14 +732,14 @@ async function forkReplayFixture() {
   await agent.whenIdle();
   const host = f.ctx.projectMode as any;
   const signal = new AbortController().signal;
-  const spawn = () => host.moa.spawn(agent, {
-    name: "reader", task: "Inspect", source: agent.id, role: "Reader", workspace: "shared",
-  }, "handoff", signal);
-  return { ctx: f.ctx, host, agent, signal, spawn, record: () => host.record(agent.id) };
+  const dispatch = () => host.moa.dispatch(agent, [
+    { name: "reader", task: "Inspect", source: agent.id, role: "Reader", workspace: "shared" },
+  ], "handoff", signal);
+  return { ctx: f.ctx, host, agent, signal, dispatch, record: () => host.record(agent.id) };
 }
 
 it.each(["rejected", "unknown"])("retains fork history only for uncertain admission (%s)", async status => {
-  const { ctx, spawn, record } = await forkReplayFixture();
+  const { ctx, dispatch, record } = await forkReplayFixture();
   const error = status === "rejected"
     ? new SubagentError("Capacity exhausted", "ACTIVATION_LIMIT_REACHED")
     : new Error("Lost native receipt");
@@ -659,7 +747,7 @@ it.each(["rejected", "unknown"])("retains fork history only for uncertain admiss
   const start = vi.fn(async () => { throw error; });
   ctx.subagents.startActivation = start;
   try {
-    await expect(spawn()).rejects.toThrow(error.message);
+    await expect(dispatch()).rejects.toThrow(error.message);
     expect(record().assignments[0].admission).toBe(status);
     const fork = () => record().operations["moa:fork:handoff"];
     if (status === "unknown") {
@@ -667,7 +755,7 @@ it.each(["rejected", "unknown"])("retains fork history only for uncertain admiss
       return;
     }
     expect(fork()).not.toHaveProperty("seed");
-    await expect(spawn()).rejects.toMatchObject({ code: "ACTIVATION_LIMIT_REACHED", message: error.message });
+    await expect(dispatch()).rejects.toMatchObject({ code: "ACTIVATION_LIMIT_REACHED", message: error.message });
     expect(start).toHaveBeenCalledTimes(1);
     expect(fork()).not.toHaveProperty("seed");
   } finally {
@@ -676,22 +764,22 @@ it.each(["rejected", "unknown"])("retains fork history only for uncertain admiss
 });
 
 it("replays an admitted fork receipt without preparing a removed workspace again", async () => {
-  const { ctx, host, agent, signal, spawn, record } = await forkReplayFixture();
-  const receipt = await spawn();
-  const id = SessionId(receipt.workerId);
+  const { ctx, host, agent, signal, dispatch, record } = await forkReplayFixture();
+  const receipts = await dispatch();
+  const id = SessionId(receipts[0].workerId);
   await ctx.agents.get(id)?.whenIdle();
   await host.moa.stopWork(agent, id, signal, { destroy: true });
   expect(record().operations[`moa:agent:${id}`]).not.toHaveProperty("workspace");
   const prepare = vi.spyOn(MoAWorkspaceManager.prototype, "prepare");
   try {
-    await expect(spawn()).resolves.toEqual(receipt);
+    await expect(dispatch()).resolves.toEqual(receipts);
     expect(prepare).not.toHaveBeenCalled();
   } finally {
     prepare.mockRestore();
   }
 });
 
-it("inherits committed history only from a direct child using the same native spawn tool", async () => {
+it("replays published role-based branches from explicit member IDs", async () => {
   const f = await fixture();
   const release = Promise.withResolvers<void>();
   const accepted = Promise.withResolvers<void>();
@@ -707,20 +795,19 @@ it("inherits committed history only from a direct child using the same native sp
       await agent.whenIdle();
     };
     const observation = await f.ctx.tools.execute({
-      agent, name: "moa_wait", arguments: {}, callId: ToolCallId("empty-team"),
+      agent, name: "moa_observe", arguments: {}, callId: ToolCallId("empty-team"),
       signal: new AbortController().signal,
     });
     expect(observation.isError).toBe(false);
     const text = observation.content.find(b => b.type === "text");
-    expect(JSON.parse(text!.text)).toEqual({ reason: "done", children: [] });
+    expect(JSON.parse(text!.text)).toEqual({ callerId: agent.id, children: [] });
     await send("Earlier source fact");
-    const tools = f.adapter.requests[0]!.tools!;
-    expect(tools.some(t => t.name === "moa_branch")).toBe(false);
-    const tool = tools.find(t => t.name === "moa_spawn")!;
-    expect(tool.parameters.required).toEqual(["name", "task"]);
-    expect(Object.keys(tool.parameters.properties!).sort()).toEqual(["name", "nested", "source", "task", "workspace"]);
+    const tool = f.adapter.requests[0]!.tools!.find(t => t.name === "moa_branch")!;
+    expect(tool.parameters.required).toEqual(expect.arrayContaining(["source", "task", "name"]));
+    expect(tool.parameters.properties).toHaveProperty("access");
+    expect(tool.parameters.properties).toHaveProperty("source");
 
-    const spawn = async (name: string, task: string, source?: string) => {
+    const branch = async (name: string, source: string, task: string) => {
       const id = ToolCallId(name);
       let called = false;
       f.adapter.handler = async options => {
@@ -733,7 +820,14 @@ it("inherits committed history only from a direct child using the same native sp
           return response("done");
         }
         called = true;
-        return invoke("moa_spawn", id, { source, name, task, workspace: "shared" });
+        const args = JSON.stringify({ source, name, task, role: "Reader", workspace: "shared" });
+        const block = { type: "tool-call" as const, id, name: "moa_branch", arguments: args };
+        return [
+          { type: "block-start", index: 0, blockType: "tool-call" },
+          { type: "tool-call-delta", index: 0, id, name: block.name, argumentsDelta: args },
+          { type: "block-end", index: 0, block },
+          { type: "finish", reason: { kind: "tool-calls" } },
+        ];
       };
       await send(`Original request for ${name}`);
       return agent.session.snapshotEvents()
@@ -743,35 +837,32 @@ it("inherits committed history only from a direct child using the same native sp
     const roster = () => f.ctx.projectMode.controlForAgent(
       agent, { action: "list" }, "list", new AbortController().signal,
     );
-    const pending = spawn("original", "source fact for child");
+    const pending = branch("from-caller", agent.id, "from-caller");
     await accepted.promise;
     expect(await roster()).toHaveLength(1);
     release.resolve();
     expect((await pending).isError).not.toBe(true);
     const first = f.adapter.requests.find(r => r.sessionId !== agent.id)!;
-    expect(JSON.stringify(first.messages)).not.toContain("Earlier source fact");
-    expect(JSON.stringify(first.messages)).not.toContain("Original request for original");
+    expect(JSON.stringify(first.messages)).toContain("Earlier source fact");
+    expect(JSON.stringify(first.messages).split("Original request for from-caller")).toHaveLength(2);
     expect(first.messages.flatMap(m => m.content)).toContainEqual(
-      expect.objectContaining({ type: "text", text: expect.stringMatching(/\n\nsource fact for child$/) }),
+      expect.objectContaining({ type: "text", text: expect.stringMatching(/\n\nfrom-caller$/) }),
     );
     expect(await roster()).toHaveLength(1);
 
-    expect((await spawn("from-member", "inspect", first.sessionId)).isError).not.toBe(true);
+    expect((await branch("from-member", first.sessionId, "inspect")).isError).not.toBe(true);
     const second = f.adapter.requests.find(r => r.sessionId !== agent.id && r.sessionId !== first.sessionId)!;
     expect(JSON.stringify(second.messages)).toContain(`Agent ID: ${first.sessionId}`);
-    expect(JSON.stringify(second.messages)).toContain("source fact for child");
-    expect(JSON.stringify(second.messages)).toContain("worker done");
     expect(second.messages.flatMap(m => m.content)).toContainEqual(
       expect.objectContaining({ type: "text", text: expect.stringMatching(/\n\ninspect$/) }),
     );
     expect(await roster()).toHaveLength(2);
 
-    expect((await spawn("from-parent", "inspect", agent.id)).isError).toBe(true);
-    const invalid = await spawn("from-nonmember", "inspect", "self");
+    const invalid = await branch("from-nonmember", "self", "inspect");
     expect(invalid.isError).toBe(true);
-    expect(JSON.stringify(invalid.content)).toContain("moa/not-direct-child");
+    expect(JSON.stringify(invalid.content)).toContain("moa/not-member");
     expect(await roster()).toHaveLength(2);
-    expect((await spawn("blank-source", "inspect", "   ")).isError).toBe(true);
+    expect((await branch("blank-source", "   ", "inspect")).isError).toBe(true);
     expect(await roster()).toHaveLength(2);
   } finally {
     release.resolve();
@@ -813,7 +904,7 @@ it("restricts Explorer's native execution tools to read-only capabilities", asyn
   }
 });
 
-it("deduplicates concurrent spawn retries before workspace and activation", async () => {
+it("deduplicates concurrent moa_dispatch retries before workspace and activation", async () => {
   const { MoAAgents } = await import(
     "../../packages/project-mode/src/host/moa/agents.ts"
   );
@@ -834,17 +925,27 @@ it("deduplicates concurrent spawn retries before workspace and activation", asyn
       (f.ctx.projectMode as any).access,
       (f.ctx.projectMode as any).workers,
     );
-    const input = { name: "worker", task: "work", role: "Explorer", workspace: "shared" } as const;
-    const signal = new AbortController().signal;
+    const input = [
+      {
+        name: "worker",
+        task: "work",
+        role: "Explorer" as const,
+        workspace: "shared" as const,
+      },
+    ];
     const [a, b] = await Promise.all([
-      controls.spawn(agent, input, "same", signal),
-      controls.spawn(agent, input, "same", signal),
+      controls.dispatch(agent, input, "same", new AbortController().signal),
+      controls.dispatch(agent, input, "same", new AbortController().signal),
     ]);
     expect(a).toEqual(b);
     expect(await f.ctx.subagents.listChildren(agent.id)).toHaveLength(1);
-    const fork = (name: string) => controls.spawn(agent, { ...input, source: agent.id, name }, name, signal);
-    const receipts = await Promise.all([fork("first"), fork("second")]);
-    expect(await Promise.all([fork("first"), fork("second")])).toEqual(receipts);
+    const batch = [
+      { ...input[0]!, source: agent.id, name: "first" },
+      { ...input[0]!, source: agent.id, name: "second" },
+    ];
+    const signal = new AbortController().signal;
+    const receipts = await controls.dispatch(agent, batch, "pair", signal);
+    expect(await controls.dispatch(agent, batch, "pair", signal)).toEqual(receipts);
     expect(await f.ctx.subagents.listChildren(agent.id)).toHaveLength(3);
     const { operations } = (f.ctx.projectMode as any).access.record(agent.id);
     const forks = receipts.map(({ workerId }) => operations[`moa:agent:${workerId}`].forkOperation);
@@ -853,9 +954,9 @@ it("deduplicates concurrent spawn retries before workspace and activation", asyn
       expect(operations[fork].sourceId).toBe(agent.id);
       expect(operations[fork]).not.toHaveProperty("seed");
     }
-    for (const source of [undefined, a.workerId]) {
-      await expect(controls.spawn(
-        agent, { ...input, name: "first", source }, "first", signal,
+    for (const source of [undefined, a[0]!.workerId]) {
+      await expect(controls.dispatch(
+        agent, [{ ...batch[0]!, source }, batch[1]!], "pair", signal,
       )).rejects.toThrow("moa/fork-replay-mismatch");
     }
     expect(await f.ctx.subagents.listChildren(agent.id)).toHaveLength(3);

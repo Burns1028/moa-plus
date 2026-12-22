@@ -1,12 +1,16 @@
 # Changelog
 
-## 0.4.1
+## 0.4.1 — 2026-12-22
 
-- Start one Worker with `moa_spawn` using `name` and `task`. Independent calls can run in parallel. An optional `source` copies a direct child’s committed conversation and tool results into the new session.
-- Continue an existing Worker with `moa_message`. When a Worker completes a turn that handled a request, the sender receives a `reported` receipt and one copy of the report through the native inbox.
-- Wait for all or selected direct Workers with `moa_wait`. Incoming messages can interrupt the wait. Stop a Worker with `moa_stop` and retain it by default. The Coordinator can still send progress through `moa_send_user_message`.
-- Use DSH’s native Executor for new Workers. Restored Workers keep their permissions. By default, native file, shell, job, planning, goal and skill tools stay with the executing session.
-- Update [custom integrations](docs/tool-api.md#updating-existing-integrations) for the five tools. Earlier call names remain in session history.
+- Inspect a direct Worker's recent tool receipts and retrieve selected output text through `moa_observe`. No extra command or new Worker is needed to review an existing result.
+- Match a Worker's final report to the request it processed. The sender gets a `reported` receipt and one copy of the report through the native inbox.
+- Reserve DSH todo, goal and skill tools for execution sessions by default. Set `thinCoordinator: false` to manage a native goal in the main session.
+- Scope `read_write_and_run` to file tools, commands and native job controls. Use `native_tools` for work that requires enabled integrations. Existing Executor sessions retain their original tools.
+- Assign one new deliverable per `moa_dispatch` call. Independent calls can run in parallel. Use `moa_message` for follow-ups with the original Worker.
+- Let the Coordinator select an Editor for work that only needs local file reads and writes. Executors retain native commands and tests. The six coordination tools stay the same.
+- Start `moa_branch` from a direct Worker’s committed history and tool results for a specific follow-up. The call waits for completion or interruption. `moa_observe` returns `callerId` and each direct Worker’s `workerId`.
+- Preserve v0.4.0 role-based dispatch batches and named branches with an explicit member `source`. Legacy branch calls still return an admission receipt without waiting.
+- Keep shell job controls and their instructions with the executing session. The default thin Coordinator observes its Workers through `moa_observe`.
 
 ## 0.4.0 — 2026-12-21
 

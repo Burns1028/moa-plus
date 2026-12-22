@@ -64,15 +64,17 @@ it.each(["shared", "isolated"] as const)(
         "enable",
       );
       const paths = await restoreLegacyRecords(f, parent.id);
-      const receipt = await (f.ctx.projectMode as any).moa.spawn(
+      const [receipt] = await (f.ctx.projectMode as any).moa.dispatch(
         parent,
-        {
-          name: "executor",
-          task: "work",
-          role: "General-purpose",
-          workspace,
-          nested: workspace === "shared",
-        },
+        [
+          {
+            name: "executor",
+            task: "work",
+            role: "General-purpose",
+            workspace,
+            nested: workspace === "shared",
+          },
+        ],
         "worker",
         signal,
       );
@@ -136,14 +138,16 @@ it.each(["shared", "isolated"] as const)(
             "Legacy coordinator record",
           );
           if (workspace === "shared") {
-            const leaf = await (f.ctx.projectMode as any).moa.spawn(
+            const [leaf] = await (f.ctx.projectMode as any).moa.dispatch(
               worker,
-              {
-                name: "leaf",
-                task: "work",
-                role: "General-purpose",
-                workspace: "shared",
-              },
+              [
+                {
+                  name: "leaf",
+                  task: "work",
+                  role: "General-purpose",
+                  workspace: "shared",
+                },
+              ],
               "nested-leaf",
               signal,
             );
@@ -293,14 +297,16 @@ it("keeps Worker restrictions until background cancellation cleanup actually joi
         { type: "finish", reason: { kind: "tool-calls" } },
       ];
     };
-    await (f.ctx.projectMode as any).moa.spawn(
+    await (f.ctx.projectMode as any).moa.dispatch(
       parent,
-      {
-        name: "worker",
-        task: "work",
-        role: "General-purpose",
-        workspace: "shared",
-      },
+      [
+        {
+          name: "worker",
+          task: "work",
+          role: "General-purpose",
+          workspace: "shared",
+        },
+      ],
       "held-worker",
       new AbortController().signal,
     );

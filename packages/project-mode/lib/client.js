@@ -1923,7 +1923,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1015,
+						"line": 1017,
 						"column": 9
 					}
 				},
@@ -2201,7 +2201,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1031,
+						"line": 1033,
 						"column": 9
 					}
 				},
@@ -2234,7 +2234,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 978,
+						"line": 980,
 						"column": 10
 					}
 				},
@@ -2290,7 +2290,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1005,
+						"line": 1007,
 						"column": 10
 					}
 				},
@@ -2535,7 +2535,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1043,
+						"line": 1045,
 						"column": 9
 					}
 				},
@@ -2566,7 +2566,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1097,
+						"line": 1099,
 						"column": 3
 					}
 				},
@@ -2647,7 +2647,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1102,
+						"line": 1104,
 						"column": 9
 					}
 				},
@@ -2678,7 +2678,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 953,
+						"line": 955,
 						"column": 9
 					}
 				},
@@ -3105,7 +3105,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1066,
+						"line": 1068,
 						"column": 10
 					}
 				}
@@ -3490,15 +3490,16 @@ window.__ModuleLoader__.load({
 				description: "从不同角度评估同一个选择，说明取舍。",
 				prompt: `# MoA+ 协作方案：多方会审
 
-把同一问题和证据交给不同视角的评议者。
-请每位评议者独立给出判断、依据和最强反例。汇总共识与分歧，区分可以查证的事实和需要权衡的偏好。最后说明各选项适合什么情况。`
+先指定一名助手主持会审，再把同一问题和证据交给不同视角的评议者，以主持人的会话 ID 作为 reportTo。
+请每位评议者独立给出判断、依据和最强反例。主持人汇总共识与分歧，区分可以查证的事实和需要权衡的偏好。最后说明各选项适合什么情况。`
 			},
 			"blackboard-team": {
 				title: "协同探索",
 				description: "沿不同线索探索，彼此分享能改变方向的发现。",
 				prompt: `# MoA+ 协作方案：协同探索
 
-让助手从不同线索出发。汇总已验证的事实、排除的方向和待查问题，把影响其他路线的发现及时发给相关助手。各助手据此调整路线。最后说明哪些证据支持结论，哪些问题仍待解决。`
+先指定一名记录员，再让其他助手从不同线索出发，以记录员的会话 ID 作为 reportTo。
+记录员汇总已验证的事实、排除的方向和待查问题，把影响其他路线的发现及时发给相关助手。各助手据此调整路线。最后说明哪些证据支持结论，哪些问题仍待解决。`
 			},
 			"critique-loop": {
 				title: "迭代精修",
@@ -5266,10 +5267,11 @@ body[data-ds-dark-theme] .pm-mode-button[aria-describedby]:enabled{outline-color
 		// src/shared/tool-names.ts
 		/** Current model-facing MoA names. Stored native history keeps its original names. */
 		const moaToolNames = {
-			spawn: "moa_spawn",
+			dispatch: "moa_dispatch",
+			branch: "moa_branch",
 			message: "moa_message",
 			sendUserMessage: "moa_send_user_message",
-			wait: "moa_wait",
+			observe: "moa_observe",
 			stop: "moa_stop"
 		};
 		// src/client/first-run-guide.tsx

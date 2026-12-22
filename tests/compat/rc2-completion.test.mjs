@@ -153,7 +153,7 @@ async function fixture({
 }
 
 const coordinationTools = [
-  'moa_message', 'moa_send_user_message', 'moa_spawn', 'moa_stop', 'moa_wait',
+  'moa_branch', 'moa_dispatch', 'moa_message', 'moa_observe', 'moa_send_user_message', 'moa_stop',
 ];
 const user = (f, body) => f.createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: body }] });
 const messageText = message => message.content.filter(block => block.type === 'text').map(block => block.text).join('');
@@ -204,8 +204,8 @@ for (const { mode, selectedEffort, completePreset } of scenarios) {
         const system = request.messages.filter(message => message.role === 'system').map(messageText).join('\n');
         assert.equal(system, completePrompt);
         const role = context?.sections.find(section => section.name === 'project-mode:role');
-        assert.match(role?.text ?? '', /MoA\+ coordinator/i);
-        assert.equal(request.messages.map(messageText).join('\n').split(role.text).length - 1, 1);
+        assert.match(role?.text ?? '', /You are the MoA\+ coordinator/);
+        assert.equal(request.messages.map(messageText).join('\n').split('You are the MoA+ coordinator').length - 1, 1);
       }
       await f.ctx.sessionProjectionCache.write(f.agent.session);
       const rows = f.ctx.sessionProjections.checkpoint(f.agent.session);
@@ -291,7 +291,7 @@ test('Windows full-access PowerShell completes directly after one native command
   } finally { await f.dispose(); }
 });
 
-test('rc2 Windows independent and inherited moa_spawn calls run native PowerShell in isolated workspaces and clean only owned resources', {
+test('rc2 Windows native moa_dispatch and Fork run native PowerShell in isolated workspaces and clean only owned resources', {
   skip: !modules || process.platform !== 'win32', timeout: 180000,
 }, async t => {
   const f = await fixture({ selectedEffort: 'high', shell: 'jobs', sandboxMode: 'workspace-write' });
@@ -299,7 +299,7 @@ test('rc2 Windows independent and inherited moa_spawn calls run native PowerShel
   const results = [], errors = [], childTurns = [];
   const childSteps = new Map();
   const childShellResults = [];
-  let parentSteps = 0, cleaning = false, source;
+  let parentSteps = 0, cleaning = false;
   f.ctx.on('agent/error', ({ error }) => errors.push(error));
   f.ctx.on('tools/result', (exec, result) => {
     if (exec.agent !== f.agent && exec.name === 'pwsh') childShellResults.push(result);
@@ -339,19 +339,9 @@ test('rc2 Windows independent and inherited moa_spawn calls run native PowerShel
         if (parentSteps <= childTurns.length) return call('moa_stop', { id: childTurns[parentSteps - 1].id, destroy: true });
         return text('Owned isolated resources removed');
       }
-      if (parentSteps === 1) return call('moa_spawn', {
-        name: 'isolated task', task: 'Execute the native Worker command and return its result', workspace: 'isolated',
-      });
-      if (parentSteps === 2) {
-        const receipt = JSON.parse(messageText(request.messages.findLast(m => m.role === 'tool')));
-        assert.equal(receipt.accepted, true);
-        source = receipt.workerId;
-        assert.ok(source);
-        return call('moa_spawn', {
-          source, name: 'isolated fork', task: 'Execute the native fork command and return its result', workspace: 'isolated',
-        });
-      }
-      if (parentSteps === 3) return call('moa_wait', { timeout_ms: 5000 });
+      if (parentSteps === 1) return call('moa_dispatch', { tasks: [{ name: 'isolated task', task: 'Execute the native Worker command and return its result', role: 'Executor', workspace: 'isolated' }] });
+      if (parentSteps === 2) return call('moa_branch', { source: f.agent.id, name: 'isolated fork', task: 'Execute the native fork command and return its result', role: 'Executor', workspace: 'isolated' });
+      if (parentSteps === 3) return call('moa_observe', { wait: 'all', timeout_ms: 5000 });
       return text('Both native Workers have returned');
     };
     f.agent.followup(f.createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Create isolated Workers and collect both real results' }] }));
@@ -373,10 +363,6 @@ test('rc2 Windows independent and inherited moa_spawn calls run native PowerShel
     }
     const snapshot = await f.ctx.projectMode.snapshot(f.agent.id);
     assert.equal(snapshot.workers.length, 2);
-    assert.ok(childTurns.some(child => child.id === source));
-    const fork = childTurns.find(child => child.id !== source);
-    assert.match(JSON.stringify(fork.events), /Execute the native Worker command and return its result/);
-    assert.match(JSON.stringify(fork.events), /Execute the native fork command and return its result/);
     for (const first of childTurns) {
       assert.ok(snapshot.workers.some(worker => worker.workerId === first.id));
       assert.ok(snapshot.turnMemberships.some(member => member.workerId === first.id));

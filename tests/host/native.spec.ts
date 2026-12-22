@@ -28,7 +28,7 @@ it("restricts only coordinator tools and restores them on disable", async () => 
     await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
     expect(f.ctx.tools.get("subagent", agent)).toBeUndefined();
     expect(f.ctx.tools.get("subagent", ordinary)).toBeDefined();
-    expect(f.ctx.tools.get("moa_spawn", agent)).toBeDefined();
+    expect(f.ctx.tools.get("moa_dispatch", agent)).toBeDefined();
     expect(f.ctx.tools.get("control_workers", agent)).toBeUndefined();
     await f.ctx.projectMode.setEnabled(agent.id, false, 1, "disable");
     expect(f.ctx.tools.get("subagent", agent)).toBeDefined();
@@ -1153,9 +1153,9 @@ it("treats a reused provider tool call ID in distinct native turns as distinct d
       const block = {
         type: "tool-call" as const,
         id: ToolCallId("provider-reuses-id"),
-        name: "moa_spawn",
+        name: "moa_dispatch",
         arguments: JSON.stringify({
-          name: "worker", task: "work", workspace: "shared",
+          tasks: [{ name: "worker", task: "work", role: "Executor", workspace: "shared" }],
         }),
       };
       return [
