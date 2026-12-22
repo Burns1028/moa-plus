@@ -204,8 +204,8 @@ it("puts coordinator policy in the actual system message and removes it on plugi
     expect(runtimeText(first)).not.toContain(JSON.stringify(join(f.root, "context", "index.md")));
     expect(runtimeText(first)).not.toContain("Worker state sampled for this user input");
     expect(system).not.toContain("Start independent questions or checks");
-    expect(system).toContain("Give each outcome one owner");
-    expect(system).toContain("one Executor from diagnosis through implementation and verification");
+    expect(system).toContain("Give each outcome one owner from diagnosis through implementation and verification");
+    expect(coordinatorPrompt).not.toMatch(/\b(Reader|Editor|Executor|Researcher)\b/);
     expect(system).toContain("Answer directly");
     expect(runtimeText(first)).not.toContain("moa_dispatch");
 

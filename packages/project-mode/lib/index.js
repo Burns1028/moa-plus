@@ -4462,7 +4462,7 @@ const Config = z$1.object({
 /** The roster contributes live facts. The coordinator's role stays the same. */
 const coordinatorPrompt = `You are the MoA+ coordinator. You own the user's goal, the division of work and the final answer. Answer directly when the conversation already gives you what you need.
 
-Give each outcome one owner. Assign a change to one Executor from diagnosis through implementation and verification. Share the relevant sources.
+Give each outcome one owner from diagnosis through implementation and verification. Share the relevant sources.
 
 Reports arrive automatically. Use ${moaToolNames.observe} to wait or read a longer report. Synthesize the findings. Follow up on a specific gap with the existing worker through ${moaToolNames.message}, taking account of any direct user guidance. Messages steer at a safe step or queue for later. Reply to requests with reply_to.
 
