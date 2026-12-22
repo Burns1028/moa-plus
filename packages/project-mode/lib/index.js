@@ -2241,7 +2241,7 @@ var WorkerOperations = class {
 					parent: agent,
 					prompt: [{
 						type: "text",
-						text: options ? `${options.identity}\n\n${req.task}` : req.task
+						text: [options?.identity, req.task].filter(Boolean).join("\n\n")
 					}],
 					cwd: options?.cwd ?? this.host.ctx.workingDirectory.get(agent.session)
 				}
@@ -3531,7 +3531,11 @@ const assignmentSchema = z.object({ tasks: z.array(z.union([
 	grant.transform(resolveRole),
 	saved
 ])).min(1).max(20) });
-const branchSchema = z.union([grant.extend({ task: optionalText }).transform(resolveRole), saved.extend({ task: optionalText })]);
+const legacyScope = {
+	name: optionalText,
+	task: optionalText
+};
+const branchSchema = z.union([grant.extend(legacyScope).transform(resolveRole), saved.extend(legacyScope)]);
 const assignmentParameters = {
 	name: {
 		type: "string",
@@ -3635,22 +3639,16 @@ function createWorkDispatcher(agents, broker) {
 function createContextBrancher(agents) {
 	return defineTool({
 		name: moaToolNames.branch,
-		description: "Hand off the complete request to one owner with its conversation and recorded tool results.",
+		description: "Transfer the user's entire request and its history to one worker for execution and verification.",
 		parameters: {
 			source: {
 				type: "string",
 				description: "Omit for the caller's history. An explicit member ID copies only that member's history."
 			},
-			...assignmentParameters,
-			name: {
-				type: "string",
-				required: true,
-				description: "Short assignment within the inherited conversation."
-			},
-			task: {
-				type: "string",
-				description: "Optional detailed scope in place of the short assignment."
-			}
+			access: assignmentParameters.access,
+			workspace: assignmentParameters.workspace,
+			effort: assignmentParameters.effort,
+			model: assignmentParameters.model
 		},
 		output,
 		async execute(args, exec) {
@@ -3658,7 +3656,8 @@ function createContextBrancher(agents) {
 			const { source, ...item } = branchSchema.parse(args);
 			return JSON.stringify(await agents.branch(exec.agent, source === void 0 ? exec.agent.id : SessionId(source), {
 				...item,
-				task: item.task ?? item.name
+				name: item.name ?? item.role,
+				task: item.task ?? item.name ?? ""
 			}, toolOperationId(exec), exec.signal));
 		}
 	});
@@ -4359,7 +4358,11 @@ function birthIdentity(record, worker) {
 	}
 	return {
 		messageId: assignment.messageId,
-		prefixes
+		prefixes,
+		handoff: descriptor.forkOperation && !worker.description && typeof descriptor.role === "string" ? identityMessage({
+			...identity,
+			role: descriptor.role
+		}) : void 0
 	};
 }
 /** Project only exactly verified wrappers; durable dialogue text stays intact. */
@@ -4413,11 +4416,13 @@ async function readWorkerTimeline(host, parentId, workerId, limit, signal) {
 			});
 			if (event.type === "user/message" && (event.data.source.kind === "user" || event.data.source.kind === "project-mode-assignment" || event.data.source.kind === "moa-message")) {
 				const presentation = displayText(event.data, birth);
+				const handoff = birth?.messageId === event.data.id && event.data.content.length === 1 && event.data.content[0]?.type === "text" && event.data.content[0].text === birth.handoff;
 				current.inputs.push({
 					id: event.data.id,
 					seq: event.seq,
 					time: event.time,
 					...messageContent(host.ctx, event.data.content),
+					...handoff ? { notice: "handoff" } : {},
 					...presentation === void 0 ? {} : { displayText: presentation },
 					actor: event.data.source.kind === "moa-message" ? event.data.source.senderId === record.project.coordinatorSessionId ? "coordinator" : "agent" : assignments.has(event.data.id) || event.data.source.kind === "project-mode-assignment" ? "coordinator" : "user"
 				});

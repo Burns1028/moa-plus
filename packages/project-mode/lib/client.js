@@ -1742,7 +1742,8 @@ window.__ModuleLoader__.load({
 					"notice": zod.z.union([
 						zod.z.undefined(),
 						zod.z.literal("backgroundResult"),
-						zod.z.literal("workerResult")
+						zod.z.literal("workerResult"),
+						zod.z.literal("handoff")
 					]).optional().describe("A synthetic continuation label. Internal results stay in the native session."),
 					"displayText": zod.z.union([zod.z.undefined(), zod.z.string()]).optional().describe("UI-only body without an exactly verified MoA transport/birth identity prefix; text stays original."),
 					"attachments": zod.z.union([zod.z.undefined(), zod.z.array(zod.z.union([zod.z.object({
@@ -1789,7 +1790,8 @@ window.__ModuleLoader__.load({
 					"notice": zod.z.union([
 						zod.z.undefined(),
 						zod.z.literal("backgroundResult"),
-						zod.z.literal("workerResult")
+						zod.z.literal("workerResult"),
+						zod.z.literal("handoff")
 					]).optional().describe("A synthetic continuation label. Internal results stay in the native session."),
 					"displayText": zod.z.union([zod.z.undefined(), zod.z.string()]).optional().describe("UI-only body without an exactly verified MoA transport/birth identity prefix; text stays original."),
 					"attachments": zod.z.union([zod.z.undefined(), zod.z.array(zod.z.union([zod.z.object({
@@ -2779,7 +2781,11 @@ window.__ModuleLoader__.load({
 														"text": { "type": "string" },
 														"notice": {
 															"type": "string",
-															"enum": ["backgroundResult", "workerResult"],
+															"enum": [
+																"backgroundResult",
+																"workerResult",
+																"handoff"
+															],
 															"description": "A synthetic continuation label. Internal results stay in the native session."
 														},
 														"displayText": {
@@ -2923,7 +2929,11 @@ window.__ModuleLoader__.load({
 														"text": { "type": "string" },
 														"notice": {
 															"type": "string",
-															"enum": ["backgroundResult", "workerResult"],
+															"enum": [
+																"backgroundResult",
+																"workerResult",
+																"handoff"
+															],
 															"description": "A synthetic continuation label. Internal results stay in the native session."
 														},
 														"displayText": {
@@ -4884,6 +4894,7 @@ body[data-ds-dark-theme] .pm-mode-button[aria-describedby]:enabled{outline-color
 			emptyInput: "No new input in this turn",
 			backgroundResult: "A background tool returned a result.",
 			workerResult: "A child worker reported back.",
+			handoff: "Took over the current request.",
 			collapseText: "Collapse full text",
 			fromCoordinator: "Coordinator",
 			fromAgent: "Agent",
@@ -4990,6 +5001,7 @@ body[data-ds-dark-theme] .pm-mode-button[aria-describedby]:enabled{outline-color
 			emptyInput: "本轮无新输入",
 			backgroundResult: "后台工具已返回结果。",
 			workerResult: "下级助手已发回汇报。",
+			handoff: "已接手当前请求。",
 			collapseText: "收起全文",
 			fromCoordinator: "主协调器",
 			fromAgent: "子智能体",

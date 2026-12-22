@@ -54,8 +54,8 @@ const translations = {
     toolkitLede:
       "Reader 只读检索本地文件、查看文本和图片。Editor 用文件工具读写本地材料。Researcher 只读检索网页和文件。Executor 在 DSH 授权范围内运行命令、修改文件和测试改动。",
     readToolContract: "阅读工具契约",
-    toolDispatch: "用任务名说清要查什么、做什么，再按所需工具选择角色。独立任务可以并行。",
-    toolBranch: "为新分支指定任务，按所需工具选择角色。分支会沿用原会话已提交的历史。",
+    toolDispatch: "让原助手接着做，或把独立任务分给不同助手并行处理。",
+    toolBranch: "将整个请求交给一名助手，沿用原会话已提交的记录。",
     toolMessage: "与同伴直接交流。即时引导、排队指令，或请求明确回复。",
     toolUpdate: "任务进行中，主助手可以在主会话里告诉你重要进展。",
     toolObserve: "查看状态和指定的对话历史，或等待协作有新进展。",

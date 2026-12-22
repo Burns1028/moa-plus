@@ -61,10 +61,10 @@ export declare class MoAAgents {
     requireActiveChild(agent: Agent, childId: SessionId): void;
     lifecycle(agent: Agent): "Idle" | "Waiting" | "Running" | "Aborting" | "Zombie";
     private workspaceManager;
-    dispatch(agent: Agent, tasks: WorkAssignment[], operationId: string, signal: AbortSignal): Promise<(import("../../shared/index.ts").WorkerView | import("../../shared/index.ts").WorkerHistoryPage | ControlReceipt)[]>;
+    dispatch(agent: Agent, tasks: WorkAssignment[], operationId: string, signal: AbortSignal): Promise<(import("../../shared/index.ts").WorkerView | ControlReceipt | import("../../shared/index.ts").WorkerHistoryPage)[]>;
     private validateAssignments;
     private startAssignments;
-    branch(agent: Agent, sourceId: SessionId, item: WorkAssignment, operationId: string, signal: AbortSignal): Promise<import("../../shared/index.ts").WorkerView | import("../../shared/index.ts").WorkerHistoryPage | ControlReceipt>;
+    branch(agent: Agent, sourceId: SessionId, item: WorkAssignment, operationId: string, signal: AbortSignal): Promise<import("../../shared/index.ts").WorkerView | ControlReceipt | import("../../shared/index.ts").WorkerHistoryPage>;
     private prepareFork;
     private recoveryState;
     needsRecovery(record: import("../state.ts").RecordState): boolean;

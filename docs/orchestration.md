@@ -20,7 +20,7 @@
 
 ## 分工与汇报
 
-主助手通过 `moa_dispatch` 的 `tasks` 分配工作。每项任务用 `name` 写明职责，把目标、范围限制和所需证据一起写进 `task`。补充问题可以用 `moa_message` 交回原负责人。
+主助手通过 `moa_dispatch` 的 `tasks` 分配工作。新建任务时，同批共享工作区的助手会看到彼此的交付物名称 `name`。把各自的目标、范围和所需证据写进 `task`。让原负责人续做时只传 `workerId` 和 `task`，补充问题可用 `moa_message`。
 
 按整项工作需要选择 [`access`](moa-architecture.md#选择角色)。核对本地日志和截图用 `read_only`，查阅网页和文件用 `read_and_search_web`，读写本地文件用 `read_write`，运行命令或测试用 `read_write_and_run`。工具权限仍受 DSH 限制。
 

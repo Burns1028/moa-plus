@@ -33,6 +33,7 @@ export declare const en: {
     readonly emptyInput: "No new input in this turn";
     readonly backgroundResult: "A background tool returned a result.";
     readonly workerResult: "A child worker reported back.";
+    readonly handoff: "Took over the current request.";
     readonly collapseText: "Collapse full text";
     readonly fromCoordinator: "Coordinator";
     readonly fromAgent: "Agent";

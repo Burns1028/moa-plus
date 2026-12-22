@@ -65,7 +65,13 @@ function birthIdentity(record: RecordState, worker: Worker) {
     prefixes.push(identityMessage(named) + "\n\n");
     prefixes.push(identityMessage({ ...named, reportingInstructions: "Report the finding and its evidence." }) + "\n\n");
   }
-  return { messageId: assignment.messageId, prefixes };
+  return {
+    messageId: assignment.messageId,
+    prefixes,
+    handoff: descriptor.forkOperation && !worker.description && typeof descriptor.role === "string"
+      ? identityMessage({ ...identity, role: descriptor.role })
+      : undefined,
+  };
 }
 
 /** Project only exactly verified wrappers; durable dialogue text stays intact. */
@@ -160,11 +166,14 @@ export async function readWorkerTimeline(
         event.data.source.kind === "moa-message")
     ) {
       const presentation = displayText(event.data, birth);
+      const handoff = birth?.messageId === event.data.id && event.data.content.length === 1 &&
+        event.data.content[0]?.type === "text" && event.data.content[0].text === birth.handoff;
       current.inputs.push({
         id: event.data.id,
         seq: event.seq,
         time: event.time,
         ...messageContent(host.ctx, event.data.content),
+        ...(handoff ? { notice: "handoff" as const } : {}),
         ...(presentation === undefined ? {} : { displayText: presentation }),
         actor:
           event.data.source.kind === "moa-message"

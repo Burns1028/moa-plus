@@ -151,9 +151,11 @@ const followUp = z.strictObject({ workerId: z.string().trim().min(1), task: assi
 const assignmentSchema = z.object({
   tasks: z.array(z.union([followUp, grant.transform(resolveRole), saved])).min(1).max(20),
 });
+// Older branch calls may carry a named subtask. New scopes belong to dispatch.
+const legacyScope = { name: optionalText, task: optionalText };
 const branchSchema = z.union([
-  grant.extend({ task: optionalText }).transform(resolveRole),
-  saved.extend({ task: optionalText }),
+  grant.extend(legacyScope).transform(resolveRole),
+  saved.extend(legacyScope),
 ]);
 const assignmentParameters = {
   name: { type: "string", required: true },
@@ -238,15 +240,16 @@ export function createContextBrancher(agents: MoAAgents) {
   return defineTool({
     name: moaToolNames.branch,
     description:
-      "Hand off the complete request to one owner with its conversation and recorded tool results.",
+      "Transfer the user's entire request and its history to one worker for execution and verification.",
     parameters: {
       source: {
         type: "string",
         description: "Omit for the caller's history. An explicit member ID copies only that member's history.",
       },
-      ...assignmentParameters,
-      name: { type: "string", required: true, description: "Short assignment within the inherited conversation." },
-      task: { type: "string", description: "Optional detailed scope in place of the short assignment." },
+      access: assignmentParameters.access,
+      workspace: assignmentParameters.workspace,
+      effort: assignmentParameters.effort,
+      model: assignmentParameters.model,
     },
     output,
     async execute(args, exec) {
@@ -256,7 +259,7 @@ export function createContextBrancher(agents: MoAAgents) {
         await agents.branch(
           exec.agent,
           source === undefined ? exec.agent.id : SessionId(source),
-          { ...item, task: item.task ?? item.name },
+          { ...item, name: item.name ?? item.role, task: item.task ?? item.name ?? "" },
           toolOperationId(exec),
           exec.signal,
         ),
