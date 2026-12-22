@@ -12,7 +12,13 @@ Use the six tools above in new requests. Remove references to the retired notes,
 
 ## moa_dispatch
 
-With the default `thinCoordinator: true`, Workers locate and inspect files and execute commands. `coordinatorHeavyTools` reserves `pwsh`, `bash`, `job_list`, `job_output`, `job_kill`, `working_directory`, `apply_patch`, `edit`, `write`, `glob`, `read`, `grep`, `read_image`, `web_search` and `web_fetch` for Workers. Assigning more Workers or receiving reports leaves the Coordinator’s tool list unchanged. Full reports arrive automatically. Use `moa_observe` to inspect progress or reread a direct child's messages.
+With the default `thinCoordinator: true`, the Coordinator delegates execution. The default `coordinatorHeavyTools` list reserves the following native tools for Workers with the corresponding permissions.
+
+- Local files and commands use `pwsh`, `bash`, `job_list`, `job_output`, `job_kill`, `working_directory`, `apply_patch`, `edit`, `write`, `glob`, `read`, `grep` and `read_image`.
+- Web access uses `web_search` and `web_fetch`.
+- Planning and skills use `todo_write`, `skill`, `create_goal`, `get_goal` and `update_goal`. Goals belong to the session that owns them. Use `thinCoordinator: false` when the Coordinator needs to manage a native goal directly.
+
+Full reports arrive automatically. Use `moa_observe` to inspect progress or reread a direct child's messages.
 
 The required `tasks` array starts one to twenty native Workers. Each starts fresh unless its own `source` selects a conversation to inherit. Each item specifies the assignment and the tool access needed to complete it. The result contains admission receipts. Each Worker reports when it finishes.
 
