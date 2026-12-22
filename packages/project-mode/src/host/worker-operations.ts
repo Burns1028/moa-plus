@@ -12,8 +12,8 @@ import type {
 import { controlSchema } from "./control.ts";
 import { projection, type RecordState } from "./state.ts";
 
-/** Native admission owns the copied history once its receipt is committed. */
-function withoutAdmittedForkSeed(
+/** Only unresolved admissions need the temporary copy of the source history. */
+function withoutForkSeed(
   operations: RecordState["operations"],
   workerId: string,
 ): RecordState["operations"] {
@@ -47,6 +47,15 @@ import {
   participatingMemberships,
 } from "./capsule-participation.ts";
 import type { HostAccess } from "./host-access.ts";
+
+export function checkAdmission(assignment: RecordState["assignments"][number] | undefined) {
+  if (assignment?.admission === "rejected")
+    throw new SubagentError(
+      assignment.rejection?.message ?? "Project operation was not admitted",
+      assignment.rejection?.code ?? "PROJECT_OPERATION_REJECTED",
+    );
+}
+
 export interface MoASpawnOptions {
   name: string;
   task: string;
@@ -227,11 +236,7 @@ export class WorkerOperations {
     )
       throw new Error("project-mode/worker-inactive");
     if (assignment) {
-      if (assignment.admission === "rejected")
-        throw new SubagentError(
-          assignment.rejection?.message ?? "Project operation was not admitted",
-          assignment.rejection?.code ?? "PROJECT_OPERATION_REJECTED",
-        );
+      checkAdmission(assignment);
       // An uncertain native call must be reconciled before another admission.
       await this.reconcileAssignment(agent, assignment.id, rootId);
       r = this.host.record(rootId)!;
@@ -291,6 +296,9 @@ export class WorkerOperations {
       const rejection = accepted ? undefined : nativeAdmissionRejection(error);
       await this.host.update(rootId, (r) => ({
         ...r,
+        operations: rejection && req.action === "spawn"
+          ? withoutForkSeed(r.operations, workerId)
+          : r.operations,
         workers:
           rejection && req.action === "spawn"
             ? r.workers.map((w) =>
@@ -507,7 +515,7 @@ export class WorkerOperations {
         a.id === assignmentId ? { ...a, messageId, admission: "accepted" } : a,
       ),
       operations: {
-        ...withoutAdmittedForkSeed(r.operations, workerId),
+        ...withoutForkSeed(r.operations, workerId),
         [operationId]: JSON.parse(JSON.stringify(receipt)),
       },
       memberships: participatingMemberships(

@@ -1780,6 +1780,516 @@ var MoAWorkspaceManager = class {
 		await this.runRemove(directory, fs.processPath(marker));
 	}
 };
+// src/shared/worker-membership.ts
+/** Public membership excludes removed Workers and creation-only placeholders. */
+function isVisibleWorker(worker) {
+	return worker.lifecycle !== "deleted" && worker.lifecycle !== "provision-failed";
+}
+// src/host/control.ts
+const worker_id = z.string().min(1).transform(SessionId);
+const historySchema = z.object({
+	action: z.literal("history"),
+	worker_id,
+	offset: z.number().int().nonnegative(),
+	limit: z.number().int().nonnegative()
+});
+const controlSchema = z.discriminatedUnion("action", [
+	z.object({
+		action: z.literal("spawn"),
+		name: z.string().min(1),
+		task: z.string().min(1),
+		task_ref: z.string().optional()
+	}),
+	z.object({ action: z.literal("list") }),
+	z.object({
+		action: z.literal("send"),
+		worker_id,
+		message: z.string().min(1),
+		delivery: z.enum(["steer", "queue"]),
+		task_ref: z.string().optional()
+	}),
+	z.object({
+		action: z.literal("get"),
+		worker_id
+	}),
+	z.object({
+		action: z.literal("interrupt"),
+		worker_id
+	}),
+	z.object({
+		action: z.literal("delete"),
+		worker_id
+	}),
+	historySchema
+]);
+// src/host/capsule-participation.ts
+/** Handoff preserves a seat; only that seat's real assignments can finish it. */
+function settleContinuedOutcomes(record) {
+	let changed = false;
+	const outcomes = record.outcomes.map((outcome) => {
+		if (outcome.status !== "continued") return outcome;
+		const assignments = record.assignments.filter((assignment) => assignment.workerId === outcome.workerId && assignment.coordinatorTurn === outcome.coordinatorTurn && assignment.segmentStartSeq === outcome.segmentStartSeq && assignment.admission !== "rejected");
+		const completed = record.completions.filter((completion) => completion.workerId === outcome.workerId && (outcome.completionIds.includes(completion.id) || completion.assignmentIds.some((id) => assignments.some((assignment) => assignment.id === id))));
+		if (!completed.length || assignments.some((assignment) => !completed.some((completion) => completion.assignmentIds.includes(assignment.id)))) return outcome;
+		const last = completed.at(-1);
+		changed = true;
+		return {
+			...outcome,
+			status: last.outcome === "completed" ? "completed" : last.outcome === "aborted" ? "stopped" : "failed",
+			completionIds: completed.map((completion) => completion.id),
+			...last.lastAssistant ? {
+				lastResultMessageId: last.lastAssistant.messageId,
+				lastResultSeq: last.lastAssistant.seq
+			} : {}
+		};
+	});
+	return changed ? {
+		...record,
+		outcomes
+	} : record;
+}
+/** Existing tool operation identity carries the committed root call's seq. */
+function nativeOperationSeq(operationId, sessionId) {
+	if (!operationId.startsWith("tool:")) return void 0;
+	let identity;
+	try {
+		identity = JSON.parse(operationId.slice(5));
+	} catch {
+		return;
+	}
+	return Array.isArray(identity) && identity[0] === sessionId && Number.isSafeInteger(identity[1]) && identity[1] >= 0 ? identity[1] : void 0;
+}
+/** Only accepted assignments and canonical received results establish participation. */
+function participatingMemberships(record, workerId, anchor, kind, identity, completionId) {
+	const existing = record.memberships.find((m) => m.workerId === workerId && m.coordinatorTurn === anchor.coordinatorTurn && m.segmentStartSeq === anchor.segmentStartSeq);
+	if (existing) {
+		if (!completionId || existing.completionIds?.includes(completionId)) return record.memberships;
+		return record.memberships.map((m) => m === existing ? {
+			...m,
+			completionIds: [...m.completionIds ?? [], completionId]
+		} : m);
+	}
+	return [...record.memberships, {
+		projectId: record.project.id,
+		coordinatorSessionId: record.project.coordinatorSessionId,
+		...anchor,
+		workerId,
+		participationKind: kind,
+		...completionId ? { completionIds: [completionId] } : {},
+		firstOperationId: identity,
+		firstCallId: identity,
+		order: record.memberships.length
+	}];
+}
+/** Repair old records only from canonical coordinator dispatch/result evidence. */
+function repairCapsuleOwnership(record, events) {
+	const anchors = /* @__PURE__ */ new Map();
+	const closedTurns = /* @__PURE__ */ new Map();
+	const results = [];
+	let coordinatorTurn = 0, segmentStartSeq = 0;
+	for (const event of events) {
+		if (event.type === "turn/start") {
+			coordinatorTurn = event.data.turn;
+			segmentStartSeq = event.seq;
+		}
+		if (event.type === "user/message" && event.data.source.kind === "user" && event.surfaceOp === "append") segmentStartSeq = event.seq;
+		const anchor = {
+			coordinatorTurn,
+			segmentStartSeq,
+			participationSeq: event.seq
+		};
+		if (event.type === "tool/call") anchors.set(event.seq, anchor);
+		if (event.type === "turn/end") closedTurns.set(event.data.turn, event);
+		if (event.type === "user/message" && event.data.source.kind === "project-mode-result") results.push({
+			workerId: event.data.source.workerId,
+			completionId: event.data.source.completionId,
+			anchor
+		});
+	}
+	const assignments = record.assignments.map((assignment) => {
+		if (assignment.segmentStartSeq !== void 0 || !assignment.operationId.startsWith("tool:")) return assignment;
+		const seq = nativeOperationSeq(assignment.operationId, record.project.coordinatorSessionId);
+		const anchor = seq === void 0 ? void 0 : anchors.get(seq);
+		if (!anchor || anchor.coordinatorTurn !== assignment.coordinatorTurn) return assignment;
+		return {
+			...assignment,
+			...anchor,
+			participationKind: record.workers.some((w) => w.id === assignment.workerId && w.creationOperationId === assignment.operationId) ? "spawn" : "send"
+		};
+	});
+	let repaired = {
+		...record,
+		assignments,
+		memberships: record.memberships.filter((m) => m.segmentStartSeq !== void 0 || !assignments.some((a) => a.operationId === m.firstOperationId && a.segmentStartSeq !== void 0))
+	};
+	for (const assignment of assignments) {
+		if (assignment.admission !== "accepted" || assignment.segmentStartSeq === void 0 || assignment.participationSeq === void 0) continue;
+		repaired = {
+			...repaired,
+			memberships: participatingMemberships(repaired, assignment.workerId, {
+				coordinatorTurn: assignment.coordinatorTurn,
+				segmentStartSeq: assignment.segmentStartSeq,
+				participationSeq: assignment.participationSeq
+			}, assignment.participationKind ?? "send", assignment.operationId)
+		};
+	}
+	for (const result of results) {
+		if (!record.completions.some((c) => c.id === result.completionId && c.workerId === result.workerId)) continue;
+		repaired = {
+			...repaired,
+			memberships: participatingMemberships(repaired, result.workerId, result.anchor, "result", `result:${result.completionId}`, result.completionId)
+		};
+	}
+	repaired = {
+		...repaired,
+		outcomes: record.outcomes.flatMap((outcome) => {
+			if (outcome.segmentStartSeq !== void 0) return [outcome];
+			const memberships = repaired.memberships.filter((m) => m.workerId === outcome.workerId && m.coordinatorTurn === outcome.coordinatorTurn && m.segmentStartSeq !== void 0);
+			return memberships.length ? memberships.map((m) => ({
+				...outcome,
+				segmentStartSeq: m.segmentStartSeq
+			})) : [outcome];
+		})
+	};
+	const outcomes = [...repaired.outcomes];
+	for (const membership of repaired.memberships) {
+		const closing = closedTurns.get(membership.coordinatorTurn);
+		if (!closing || membership.segmentStartSeq === void 0 || membership.participationSeq === void 0 || membership.participationSeq > closing.seq || outcomes.some((outcome) => outcome.coordinatorTurn === membership.coordinatorTurn && outcome.workerId === membership.workerId && outcome.segmentStartSeq === membership.segmentStartSeq)) continue;
+		const receipts = results.filter((result) => result.workerId === membership.workerId && result.anchor.coordinatorTurn === membership.coordinatorTurn && result.anchor.participationSeq < closing.seq);
+		const receiptSeqs = new Map(receipts.map((result) => [result.completionId, result.anchor.participationSeq]));
+		const segmentResultIds = new Set(receipts.filter((result) => result.anchor.segmentStartSeq === membership.segmentStartSeq).map((result) => result.completionId));
+		const assignments = repaired.assignments.filter((assignment) => assignment.workerId === membership.workerId && assignment.coordinatorTurn === membership.coordinatorTurn && assignment.segmentStartSeq === membership.segmentStartSeq && assignment.admission !== "rejected" && assignment.participationSeq !== void 0 && assignment.participationSeq < closing.seq);
+		const completed = repaired.completions.filter((completion) => completion.workerId === membership.workerId && receiptSeqs.has(completion.id) && (segmentResultIds.has(completion.id) || completion.assignmentIds.some((id) => assignments.some((assignment) => assignment.id === id)))).sort((a, b) => receiptSeqs.get(a.id) - receiptSeqs.get(b.id));
+		const last = completed.at(-1), pending = assignments.some((assignment) => !completed.some((completion) => completion.assignmentIds.includes(assignment.id)));
+		const continued = closing.data.reason.kind === "handoff" && (pending || !last);
+		const interrupted = closing.data.reason.kind !== "completed" && closing.data.reason.kind !== "handoff" || pending;
+		outcomes.push({
+			coordinatorSessionId: membership.coordinatorSessionId,
+			coordinatorTurn: membership.coordinatorTurn,
+			segmentStartSeq: membership.segmentStartSeq,
+			workerId: membership.workerId,
+			status: continued ? "continued" : interrupted ? "stopped" : last?.outcome === "completed" ? "completed" : last?.outcome === "aborted" ? "stopped" : "failed",
+			completionIds: completed.map((completion) => completion.id),
+			...interrupted && !continued ? { summary: "Coordinator turn interrupted; worker work may continue." } : {},
+			...last?.lastAssistant ? {
+				lastResultMessageId: last.lastAssistant.messageId,
+				lastResultSeq: last.lastAssistant.seq
+			} : {}
+		});
+	}
+	repaired = settleContinuedOutcomes({
+		...repaired,
+		outcomes
+	});
+	return JSON.stringify(repaired) === JSON.stringify(record) ? record : repaired;
+}
+// src/host/worker-operations.ts
+/** Only unresolved admissions need the temporary copy of the source history. */
+function withoutForkSeed(operations, workerId) {
+	const descriptor = operations[`moa:agent:${workerId}`];
+	if (!descriptor || typeof descriptor !== "object" || Array.isArray(descriptor) || typeof descriptor.forkOperation !== "string") return operations;
+	const fork = operations[descriptor.forkOperation];
+	if (!fork || typeof fork !== "object" || Array.isArray(fork) || !("seed" in fork)) return operations;
+	const { seed: _seed, ...facts } = fork;
+	return {
+		...operations,
+		[descriptor.forkOperation]: facts
+	};
+}
+function checkAdmission(assignment) {
+	if (assignment?.admission === "rejected") throw new SubagentError(assignment.rejection?.message ?? "Project operation was not admitted", assignment.rejection?.code ?? "PROJECT_OPERATION_REJECTED");
+}
+/** Native worker operations with durable operation identities. */
+var WorkerOperations = class {
+	host;
+	operations = /* @__PURE__ */ new Map();
+	workerQueues = /* @__PURE__ */ new Map();
+	constructor(host) {
+		this.host = host;
+	}
+	/** Reuse the Project admission and receipt path with pre-reserved native inputs. */
+	async spawnMoA(agent, options, operationId, signal) {
+		const record = this.host.record(agent.id) ?? this.host.owner(agent.id);
+		if (!record || record.project.mode !== "enabled" || this.host.ctx.agents.get(agent.id) !== agent) throw new Error("moa/not-member");
+		const rootId = SessionId(record.project.coordinatorSessionId);
+		if (agent.id !== rootId) {
+			if (!record.operations[`moa:agent:${agent.id}`]?.nested || !record.workers.some((worker) => worker.id === agent.id && worker.lifecycle === "active")) throw new Error("moa/nested-disabled");
+		}
+		options = {
+			...options,
+			rootId
+		};
+		const key = JSON.stringify([rootId, operationId]);
+		const receipt = this.host.record(rootId)?.operations[operationId];
+		if (receipt) return receipt;
+		const pending = this.operations.get(key);
+		if (pending) return pending;
+		const work = this.dispatch(agent, {
+			action: "spawn",
+			name: options.name,
+			task: options.task
+		}, operationId, AbortSignal.any([signal, this.host.closing.signal]), options).finally(() => {
+			this.operations.delete(key);
+			this.host.notify();
+		});
+		this.operations.set(key, work);
+		this.host.notify();
+		return work;
+	}
+	listWorkers(agent, signal) {
+		const r = this.host.requireCoordinator(agent);
+		return Promise.all(r.workers.filter(isVisibleWorker).map((w) => this.host.inspect(w, signal)));
+	}
+	async controlForAgent(agent, request, operationId, signal, nativeAdmit) {
+		const req = controlSchema.parse(request), r = this.host.requireCoordinator(agent);
+		if (!operationId) throw new Error("operationId required");
+		if (req.action === "list") return this.listWorkers(agent, signal);
+		if (req.action === "get") {
+			const worker = this.host.worker(r, req.worker_id);
+			if (worker.lifecycle === "deleted") throw new Error("project-mode/worker-inactive");
+			return this.host.inspect(worker, signal, true);
+		}
+		if (req.action === "history") return this.host.readHistory(agent.id, req.worker_id, req.offset, req.limit, signal);
+		if (r.operations[operationId]) return r.operations[operationId];
+		const key = JSON.stringify([agent.id, operationId]), pending = this.operations.get(key);
+		if (pending) return pending;
+		const work = (req.action === "spawn" ? Promise.resolve() : this.workerQueues.get(req.worker_id) ?? Promise.resolve()).catch(() => {}).then(() => this.dispatch(agent, req, operationId, AbortSignal.any([signal, this.host.closing.signal]), void 0, nativeAdmit)).finally(() => {
+			this.operations.delete(key);
+			if (req.action !== "spawn" && this.workerQueues.get(req.worker_id) === work) this.workerQueues.delete(req.worker_id);
+			this.host.notify();
+		});
+		this.operations.set(key, work);
+		if (req.action !== "spawn") this.workerQueues.set(req.worker_id, work);
+		this.host.notify();
+		return work;
+	}
+	async dispatch(agent, req, operationId, signal, options, nativeAdmit) {
+		signal.throwIfAborted();
+		const rootId = options?.rootId ?? agent.id;
+		let r = options ? this.host.record(rootId) : this.host.requireCoordinator(agent);
+		if (req.action === "interrupt" || req.action === "delete") return req.action === "delete" && r.operations[`moa:agent:${req.worker_id}`] ? this.host.stopManagedWorker(agent, req, operationId, signal) : this.interruptOrDelete(agent, req, operationId);
+		const rootAgent = rootId === agent.id ? agent : this.host.ctx.agents.get(rootId);
+		const placement = rootAgent ? projected(this.host.ctx, rootAgent.session) : await (async () => {
+			try {
+				var _usingCtx$7 = _usingCtx();
+				const observed = _usingCtx$7.u(await this.host.ctx.sessionQuery.observeSession(rootId, { signal }));
+				return observed.events.reduce(projection.apply, projection.init(observed.header, observed.inheritedEventCount));
+			} catch (_) {
+				_usingCtx$7.e = _;
+			} finally {
+				_usingCtx$7.d();
+			}
+		})();
+		const turn = rootAgent ? this.host.ctx.sessionProjections.stateOf(rootAgent.session, "turnBoundary").lastTurn : placement.turn;
+		let assignment = r.assignments.find((a) => a.operationId === operationId);
+		const workerId = req.action === "spawn" ? SessionId(assignment?.workerId ?? options?.childId ?? randomUUID()) : req.worker_id;
+		if (req.action === "send" && this.host.worker(r, workerId).lifecycle !== "active") throw new Error("project-mode/worker-inactive");
+		if (assignment) {
+			checkAdmission(assignment);
+			await this.reconcileAssignment(agent, assignment.id, rootId);
+			r = this.host.record(rootId);
+			assignment = r.assignments.find((a) => a.operationId === operationId);
+			if (assignment.admission === "accepted") return this.acceptReceipt(agent, operationId, workerId, assignment.id, assignment.messageId, assignment.coordinatorTurn, req.action === "spawn" ? void 0 : req.delivery, rootId);
+			throw new Error("project-mode/admission-uncertain: reconcile before retry");
+		}
+		const assignmentId = randomUUID();
+		await this.prepareAssignment(agent, req, operationId, workerId, assignmentId, turn, placement, rootId);
+		let accepted = false;
+		try {
+			const messageId = nativeAdmit ? await nativeAdmit(signal) : await this.admitWorkerInput(agent, req, operationId, workerId, signal, options);
+			accepted = true;
+			const receipt = await this.acceptReceipt(agent, operationId, workerId, assignmentId, messageId, turn, req.action === "spawn" ? void 0 : req.delivery, rootId);
+			this.host.enqueue(rootId, () => this.host.ingest(workerId));
+			return receipt;
+		} catch (error) {
+			const rejection = accepted ? void 0 : nativeAdmissionRejection(error);
+			await this.host.update(rootId, (r) => ({
+				...r,
+				operations: rejection && req.action === "spawn" ? withoutForkSeed(r.operations, workerId) : r.operations,
+				workers: rejection && req.action === "spawn" ? r.workers.map((w) => w.id === workerId && w.lifecycle === "provisioning" ? {
+					...w,
+					lifecycle: "provision-failed"
+				} : w) : r.workers,
+				assignments: r.assignments.map((a) => a.id === assignmentId ? {
+					...a,
+					admission: rejection ? "rejected" : "unknown",
+					...rejection ? { rejection } : {}
+				} : a)
+			}));
+			throw error;
+		}
+	}
+	/** Stop/removal is independent from assigning another turn of work. */
+	async interruptOrDelete(agent, req, operationId) {
+		const r = this.host.requireCoordinator(agent);
+		const worker = this.host.worker(r, req.worker_id);
+		if (req.action === "interrupt" && worker.lifecycle === "deleted") throw new Error("project-mode/worker-inactive");
+		if (req.action === "interrupt") {
+			this.host.ctx.subagents.interrupt(req.worker_id, {
+				kind: "ancestor",
+				agent
+			});
+			const target = this.host.ctx.agents.get(req.worker_id);
+			if (target?.moaHasPendingBackground) {
+				const joined = target.cancelAndJoin({ kind: "parent" });
+				this.host.notify();
+				await joined;
+			}
+		} else if (worker.lifecycle !== "deleted") {
+			await this.host.update(agent.id, (r) => ({
+				...r,
+				workers: r.workers.map((w) => w.id === worker.id ? {
+					...w,
+					lifecycle: "deleting"
+				} : w)
+			}));
+			await this.host.ctx.subagents.drainChildren(agent, [req.worker_id]);
+			await this.host.update(agent.id, (r) => ({
+				...r,
+				workers: r.workers.map((w) => w.id === worker.id ? {
+					...w,
+					lifecycle: "deleted",
+					deletedAt: Date.now()
+				} : w)
+			}));
+		}
+		const receipt = {
+			operationId,
+			workerId: req.worker_id,
+			accepted: true,
+			...req.action === "delete" ? {
+				lifecycle: "deleted",
+				historyRetained: true
+			} : { queuedWorkPolicy: "native-preserve" }
+		};
+		await this.host.update(agent.id, (r) => ({
+			...r,
+			operations: {
+				...r.operations,
+				[operationId]: JSON.parse(JSON.stringify(receipt))
+			}
+		}));
+		return receipt;
+	}
+	/** Record operation intent before crossing native inbox admission. */
+	async prepareAssignment(agent, req, operationId, workerId, assignmentId, turn, placement, rootId = agent.id) {
+		await this.host.update(rootId, (r) => ({
+			...r,
+			workers: req.action === "spawn" ? [...r.workers, {
+				id: workerId,
+				name: req.name,
+				description: req.task,
+				creationOperationId: operationId,
+				lifecycle: "provisioning",
+				createdAt: Date.now()
+			}] : r.workers,
+			assignments: [...r.assignments, {
+				id: assignmentId,
+				operationId,
+				workerId,
+				coordinatorTurn: turn,
+				segmentStartSeq: placement.segmentStartSeq,
+				participationSeq: (agent.id === rootId ? nativeOperationSeq(operationId, agent.id) : void 0) ?? placement.lastSeq,
+				participationKind: req.action === "spawn" ? "spawn" : "send",
+				delivery: req.action === "spawn" ? "steer" : req.delivery,
+				admission: "prepared",
+				...req.task_ref ? { taskRef: req.task_ref } : {}
+			}]
+		}));
+	}
+	async admitWorkerInput(agent, req, operationId, workerId, signal, options) {
+		if (req.action === "spawn") {
+			const activation = await this.host.ctx.subagents.startActivation({
+				provider: options?.provider ?? "spawn",
+				label: req.name,
+				childId: workerId,
+				delivery: "caller",
+				signal,
+				request: {
+					parent: agent,
+					prompt: [{
+						type: "text",
+						text: options ? `${options.identity}\n\n${req.task}` : req.task
+					}],
+					cwd: options?.cwd ?? this.host.ctx.workingDirectory.get(agent.session)
+				}
+			});
+			activation.result.catch((error) => {
+				this.host.ctx.logger.warn(`project-mode: worker ${workerId}: ${String(error)}`);
+				this.host.notify();
+			});
+			return activation.messageId;
+		} else {
+			const deliver = req.delivery === "queue" ? queueHostSubagentPrompt : steerHostSubagentPrompt;
+			const record = this.host.record(agent.id) ?? this.host.owner(agent.id);
+			return deliver(this.host.ctx.subagents, agent, workerId, [{
+				type: "text",
+				text: req.message
+			}], {
+				kind: "project-mode-assignment",
+				form: "relay",
+				operationId,
+				coordinatorSessionId: agent.id,
+				senderSessionId: agent.id,
+				senderName: agent.id === record?.project.coordinatorSessionId ? "Coordinator" : record?.workers.find((worker) => worker.id === agent.id)?.name
+			}, signal);
+		}
+	}
+	async acceptReceipt(agent, operationId, workerId, assignmentId, messageId, turn, delivery, rootId = agent.id) {
+		const receipt = {
+			operationId,
+			workerId,
+			assignmentId,
+			messageId,
+			coordinatorTurn: turn,
+			accepted: true,
+			...delivery ? { delivery } : {}
+		};
+		await this.host.update(rootId, (r) => ({
+			...r,
+			workers: r.workers.map((w) => w.id === workerId && w.lifecycle === "provisioning" ? {
+				...w,
+				lifecycle: "active"
+			} : w),
+			assignments: r.assignments.map((a) => a.id === assignmentId ? {
+				...a,
+				messageId,
+				admission: "accepted"
+			} : a),
+			operations: {
+				...withoutForkSeed(r.operations, workerId),
+				[operationId]: JSON.parse(JSON.stringify(receipt))
+			},
+			memberships: participatingMemberships(r, workerId, {
+				coordinatorTurn: turn,
+				segmentStartSeq: r.assignments.find((a) => a.id === assignmentId)?.segmentStartSeq ?? 0,
+				participationSeq: r.assignments.find((a) => a.id === assignmentId)?.participationSeq ?? 0
+			}, r.assignments.find((a) => a.id === assignmentId)?.participationKind ?? "send", operationId)
+		}));
+		return receipt;
+	}
+	async reconcileAssignment(agent, assignmentId, rootId = agent.id) {
+		try {
+			var _usingCtx3 = _usingCtx();
+			const r = this.host.record(rootId), assignment = r.assignments.find((a) => a.id === assignmentId);
+			if (assignment.admission === "accepted") return;
+			if (!(await this.host.ctx.subagents.listChildren(agent.id)).some((c) => c.id === assignment.workerId) && !r.operations[`moa:agent:${assignment.workerId}`]) return;
+			const observed = _usingCtx3.u(await this.host.ctx.sessionQuery.observeSession(SessionId(assignment.workerId)));
+			const first = r.workers.find((w) => w.id === assignment.workerId)?.creationOperationId === assignment.operationId;
+			for (const event of observed.events) {
+				if (event.seq < observed.inheritedEventCount) continue;
+				const message = (event.type === "agent/inbox/spliced" ? event.data.inserted : event.type === "user/message" ? [event.data] : []).find(({ source }) => first && source.kind === "user" || (source.kind === "project-mode-assignment" || source.kind === "moa-message") && source.operationId === assignment.operationId);
+				if (!message) continue;
+				await this.acceptReceipt(agent, assignment.operationId, SessionId(assignment.workerId), assignment.id, message.id, assignment.coordinatorTurn, assignment.delivery, rootId);
+				return;
+			}
+		} catch (_) {
+			_usingCtx3.e = _;
+		} finally {
+			_usingCtx3.d();
+		}
+	}
+};
 // src/host/moa/agents.ts
 /** Native continuation manager reserves the child and owns activation. */
 function createHistoryBranchProvider(loadSeed) {
@@ -1909,11 +2419,21 @@ var MoAAgents = class {
 			const key = `moa:agent:${childId}`;
 			const admissionId = `${operationId}:${i}`;
 			const forkKey = `moa:fork:${tasks.length === 1 ? operationId : admissionId}`;
-			let descriptor = this.host.record(rootId)?.operations[key];
+			const current = this.host.record(rootId);
+			let descriptor = current.operations[key];
 			const forkOperation = item.source === void 0 ? void 0 : forkKey;
-			if (descriptor && descriptor.forkOperation !== forkOperation) throw new Error("moa/fork-replay-mismatch");
-			if (item.source !== void 0) await this.prepareFork(rootId, SessionId(item.source), forkKey, admissionId, signal);
-			else if (this.host.record(rootId)?.operations[forkKey]) throw new Error("moa/fork-replay-mismatch");
+			const fork = current.operations[forkKey];
+			if (descriptor && descriptor.forkOperation !== forkOperation || fork && fork.sourceId !== item.source) throw new Error("moa/fork-replay-mismatch");
+			if (descriptor) {
+				const receipt = current.operations[admissionId];
+				if (receipt) {
+					results.push(receipt);
+					continue;
+				}
+				checkAdmission(current.assignments.find((a) => a.operationId === admissionId));
+			}
+			if ((fork || descriptor?.forkOperation) && !fork?.seed) throw new Error("moa/fork-seed-unavailable");
+			if (item.source !== void 0 && !fork) await this.prepareFork(rootId, SessionId(item.source), forkKey, signal);
 			if (!descriptor) {
 				descriptor = {
 					id: childId,
@@ -2032,13 +2552,12 @@ var MoAAgents = class {
 		}], operationId, signal);
 		return result;
 	}
-	async prepareFork(rootId, sourceId, key, admissionId, signal) {
-		let stored = this.host.record(rootId)?.operations[key];
-		if (!stored) try {
-			var _usingCtx$7 = _usingCtx();
-			const observed = _usingCtx$7.u(await observeForTurn(this.host.ctx, sourceId, signal));
+	async prepareFork(rootId, sourceId, key, signal) {
+		try {
+			var _usingCtx$6 = _usingCtx();
+			const observed = _usingCtx$6.u(await observeForTurn(this.host.ctx, sourceId, signal));
 			const last = observed.events.at(-1);
-			stored = {
+			const stored = {
 				sourceId,
 				watermark: last?.seq ?? null,
 				seed: last ? prepareHistoryBranch(observed.events, last.seq) : []
@@ -2051,12 +2570,10 @@ var MoAAgents = class {
 				}
 			}));
 		} catch (_) {
-			_usingCtx$7.e = _;
+			_usingCtx$6.e = _;
 		} finally {
-			_usingCtx$7.d();
+			_usingCtx$6.d();
 		}
-		if (stored.sourceId !== sourceId) throw new Error("moa/fork-replay-mismatch");
-		if (!stored.seed && !this.host.record(rootId)?.operations[admissionId]) throw new Error("moa/fork-seed-unavailable");
 	}
 	recoveryState(record) {
 		const descriptors = Object.entries(record.operations).filter(([key]) => key.startsWith("moa:agent:")).map(([, value]) => value);
@@ -2249,13 +2766,11 @@ var MoAAgents = class {
 						const view = await this.host.inspect(worker, signal);
 						const lingering = inspectLingeringBackground(this.host.ctx, SessionId(worker.id), worker.name);
 						const acknowledgedLingering = lingering !== void 0 && Boolean(current.reminders[lingeringBackgroundKey(lingering)]);
-						const tools = view.activity?.tools;
-						const reporting = agent.inbox.nextStep.some(({ source }) => source.kind === "project-mode-result" && source.workerId === worker.id);
 						return {
 							workerId: view.workerId,
 							name: view.name,
 							role: view.role,
-							...tools && (input.ids || reporting) ? { tools } : {},
+							tools: view.activity?.tools,
 							...input.resultSeqs ? { results: await readToolResults(this.host, SessionId(worker.id), input.resultSeqs, signal) } : {},
 							status: view.status,
 							phase: view.phase,
@@ -2386,167 +2901,6 @@ function applyRoleRestrictions(ctx, agent, role) {
 		allow,
 		dispose: agent.ctx.tools.restrict({ allow })
 	};
-}
-// src/host/capsule-participation.ts
-/** Handoff preserves a seat; only that seat's real assignments can finish it. */
-function settleContinuedOutcomes(record) {
-	let changed = false;
-	const outcomes = record.outcomes.map((outcome) => {
-		if (outcome.status !== "continued") return outcome;
-		const assignments = record.assignments.filter((assignment) => assignment.workerId === outcome.workerId && assignment.coordinatorTurn === outcome.coordinatorTurn && assignment.segmentStartSeq === outcome.segmentStartSeq && assignment.admission !== "rejected");
-		const completed = record.completions.filter((completion) => completion.workerId === outcome.workerId && (outcome.completionIds.includes(completion.id) || completion.assignmentIds.some((id) => assignments.some((assignment) => assignment.id === id))));
-		if (!completed.length || assignments.some((assignment) => !completed.some((completion) => completion.assignmentIds.includes(assignment.id)))) return outcome;
-		const last = completed.at(-1);
-		changed = true;
-		return {
-			...outcome,
-			status: last.outcome === "completed" ? "completed" : last.outcome === "aborted" ? "stopped" : "failed",
-			completionIds: completed.map((completion) => completion.id),
-			...last.lastAssistant ? {
-				lastResultMessageId: last.lastAssistant.messageId,
-				lastResultSeq: last.lastAssistant.seq
-			} : {}
-		};
-	});
-	return changed ? {
-		...record,
-		outcomes
-	} : record;
-}
-/** Existing tool operation identity carries the committed root call's seq. */
-function nativeOperationSeq(operationId, sessionId) {
-	if (!operationId.startsWith("tool:")) return void 0;
-	let identity;
-	try {
-		identity = JSON.parse(operationId.slice(5));
-	} catch {
-		return;
-	}
-	return Array.isArray(identity) && identity[0] === sessionId && Number.isSafeInteger(identity[1]) && identity[1] >= 0 ? identity[1] : void 0;
-}
-/** Only accepted assignments and canonical received results establish participation. */
-function participatingMemberships(record, workerId, anchor, kind, identity, completionId) {
-	const existing = record.memberships.find((m) => m.workerId === workerId && m.coordinatorTurn === anchor.coordinatorTurn && m.segmentStartSeq === anchor.segmentStartSeq);
-	if (existing) {
-		if (!completionId || existing.completionIds?.includes(completionId)) return record.memberships;
-		return record.memberships.map((m) => m === existing ? {
-			...m,
-			completionIds: [...m.completionIds ?? [], completionId]
-		} : m);
-	}
-	return [...record.memberships, {
-		projectId: record.project.id,
-		coordinatorSessionId: record.project.coordinatorSessionId,
-		...anchor,
-		workerId,
-		participationKind: kind,
-		...completionId ? { completionIds: [completionId] } : {},
-		firstOperationId: identity,
-		firstCallId: identity,
-		order: record.memberships.length
-	}];
-}
-/** Repair old records only from canonical coordinator dispatch/result evidence. */
-function repairCapsuleOwnership(record, events) {
-	const anchors = /* @__PURE__ */ new Map();
-	const closedTurns = /* @__PURE__ */ new Map();
-	const results = [];
-	let coordinatorTurn = 0, segmentStartSeq = 0;
-	for (const event of events) {
-		if (event.type === "turn/start") {
-			coordinatorTurn = event.data.turn;
-			segmentStartSeq = event.seq;
-		}
-		if (event.type === "user/message" && event.data.source.kind === "user" && event.surfaceOp === "append") segmentStartSeq = event.seq;
-		const anchor = {
-			coordinatorTurn,
-			segmentStartSeq,
-			participationSeq: event.seq
-		};
-		if (event.type === "tool/call") anchors.set(event.seq, anchor);
-		if (event.type === "turn/end") closedTurns.set(event.data.turn, event);
-		if (event.type === "user/message" && event.data.source.kind === "project-mode-result") results.push({
-			workerId: event.data.source.workerId,
-			completionId: event.data.source.completionId,
-			anchor
-		});
-	}
-	const assignments = record.assignments.map((assignment) => {
-		if (assignment.segmentStartSeq !== void 0 || !assignment.operationId.startsWith("tool:")) return assignment;
-		const seq = nativeOperationSeq(assignment.operationId, record.project.coordinatorSessionId);
-		const anchor = seq === void 0 ? void 0 : anchors.get(seq);
-		if (!anchor || anchor.coordinatorTurn !== assignment.coordinatorTurn) return assignment;
-		return {
-			...assignment,
-			...anchor,
-			participationKind: record.workers.some((w) => w.id === assignment.workerId && w.creationOperationId === assignment.operationId) ? "spawn" : "send"
-		};
-	});
-	let repaired = {
-		...record,
-		assignments,
-		memberships: record.memberships.filter((m) => m.segmentStartSeq !== void 0 || !assignments.some((a) => a.operationId === m.firstOperationId && a.segmentStartSeq !== void 0))
-	};
-	for (const assignment of assignments) {
-		if (assignment.admission !== "accepted" || assignment.segmentStartSeq === void 0 || assignment.participationSeq === void 0) continue;
-		repaired = {
-			...repaired,
-			memberships: participatingMemberships(repaired, assignment.workerId, {
-				coordinatorTurn: assignment.coordinatorTurn,
-				segmentStartSeq: assignment.segmentStartSeq,
-				participationSeq: assignment.participationSeq
-			}, assignment.participationKind ?? "send", assignment.operationId)
-		};
-	}
-	for (const result of results) {
-		if (!record.completions.some((c) => c.id === result.completionId && c.workerId === result.workerId)) continue;
-		repaired = {
-			...repaired,
-			memberships: participatingMemberships(repaired, result.workerId, result.anchor, "result", `result:${result.completionId}`, result.completionId)
-		};
-	}
-	repaired = {
-		...repaired,
-		outcomes: record.outcomes.flatMap((outcome) => {
-			if (outcome.segmentStartSeq !== void 0) return [outcome];
-			const memberships = repaired.memberships.filter((m) => m.workerId === outcome.workerId && m.coordinatorTurn === outcome.coordinatorTurn && m.segmentStartSeq !== void 0);
-			return memberships.length ? memberships.map((m) => ({
-				...outcome,
-				segmentStartSeq: m.segmentStartSeq
-			})) : [outcome];
-		})
-	};
-	const outcomes = [...repaired.outcomes];
-	for (const membership of repaired.memberships) {
-		const closing = closedTurns.get(membership.coordinatorTurn);
-		if (!closing || membership.segmentStartSeq === void 0 || membership.participationSeq === void 0 || membership.participationSeq > closing.seq || outcomes.some((outcome) => outcome.coordinatorTurn === membership.coordinatorTurn && outcome.workerId === membership.workerId && outcome.segmentStartSeq === membership.segmentStartSeq)) continue;
-		const receipts = results.filter((result) => result.workerId === membership.workerId && result.anchor.coordinatorTurn === membership.coordinatorTurn && result.anchor.participationSeq < closing.seq);
-		const receiptSeqs = new Map(receipts.map((result) => [result.completionId, result.anchor.participationSeq]));
-		const segmentResultIds = new Set(receipts.filter((result) => result.anchor.segmentStartSeq === membership.segmentStartSeq).map((result) => result.completionId));
-		const assignments = repaired.assignments.filter((assignment) => assignment.workerId === membership.workerId && assignment.coordinatorTurn === membership.coordinatorTurn && assignment.segmentStartSeq === membership.segmentStartSeq && assignment.admission !== "rejected" && assignment.participationSeq !== void 0 && assignment.participationSeq < closing.seq);
-		const completed = repaired.completions.filter((completion) => completion.workerId === membership.workerId && receiptSeqs.has(completion.id) && (segmentResultIds.has(completion.id) || completion.assignmentIds.some((id) => assignments.some((assignment) => assignment.id === id)))).sort((a, b) => receiptSeqs.get(a.id) - receiptSeqs.get(b.id));
-		const last = completed.at(-1), pending = assignments.some((assignment) => !completed.some((completion) => completion.assignmentIds.includes(assignment.id)));
-		const continued = closing.data.reason.kind === "handoff" && (pending || !last);
-		const interrupted = closing.data.reason.kind !== "completed" && closing.data.reason.kind !== "handoff" || pending;
-		outcomes.push({
-			coordinatorSessionId: membership.coordinatorSessionId,
-			coordinatorTurn: membership.coordinatorTurn,
-			segmentStartSeq: membership.segmentStartSeq,
-			workerId: membership.workerId,
-			status: continued ? "continued" : interrupted ? "stopped" : last?.outcome === "completed" ? "completed" : last?.outcome === "aborted" ? "stopped" : "failed",
-			completionIds: completed.map((completion) => completion.id),
-			...interrupted && !continued ? { summary: "Coordinator turn interrupted; worker work may continue." } : {},
-			...last?.lastAssistant ? {
-				lastResultMessageId: last.lastAssistant.messageId,
-				lastResultSeq: last.lastAssistant.seq
-			} : {}
-		});
-	}
-	repaired = settleContinuedOutcomes({
-		...repaired,
-		outcomes
-	});
-	return JSON.stringify(repaired) === JSON.stringify(record) ? record : repaired;
 }
 // src/host/moa/messages.ts
 const peerMessageSchema = z.object({
@@ -2875,14 +3229,14 @@ function createNativeMessageBroker(host, judge) {
 			]);
 			const routes = Object.entries(record.operations).filter(([key]) => key.startsWith("moa:route:")).map(([, value]) => value);
 			for (const route of routes) try {
-				var _usingCtx$6 = _usingCtx();
+				var _usingCtx$5 = _usingCtx();
 				if (route.state !== "answered" || route.answer === void 0 || step && route.senderId !== step.agent.id) continue;
 				const current = host.record(SessionId(rootId));
 				if (current?.project.mode !== "enabled" || route.senderId !== rootId && !current.workers.some((worker) => worker.id === route.senderId && (worker.lifecycle === "active" || worker.lifecycle === "provisioning"))) continue;
 				const senderId = SessionId(route.senderId);
 				const live = host.ctx.agents.get(senderId);
 				if (!step && live && (live.status === "running" || live.moaStopped)) continue;
-				const observed = _usingCtx$6.u(await observeForTurn(host.ctx, senderId, signal));
+				const observed = _usingCtx$5.u(await observeForTurn(host.ctx, senderId, signal));
 				const pending = live ? [...live.inbox.nextStep, ...live.inbox.nextTurn] : [...observed.projections?.values.inbox?.["next-step"] ?? [], ...observed.projections?.values.inbox?.["next-turn"] ?? []].map((message) => messageSchema.parse(message));
 				if (hasCommittedAnswer(observed.events, route) || step?.messages.some((message) => isAnswer(message, route)) || pending.some((message) => isAnswer(message, route))) continue;
 				const message = nativeMessage({
@@ -2906,9 +3260,9 @@ function createNativeMessageBroker(host, judge) {
 					sender.send(message, "next-step", true);
 				});
 			} catch (_) {
-				_usingCtx$6.e = _;
+				_usingCtx$5.e = _;
 			} finally {
-				_usingCtx$6.d();
+				_usingCtx$5.d();
 			}
 		},
 		membership(actor, targetId) {
@@ -3341,12 +3695,12 @@ async function* followWorkerParent(host, rootId, workerId, signal) {
 	const ready = Promise.withResolvers();
 	const held = (async () => {
 		try {
-			var _usingCtx$5 = _usingCtx();
-			parentId = _usingCtx$5.u(await observeForTurn(host.ctx, workerId, control)).header.parentSession;
+			var _usingCtx$4 = _usingCtx();
+			parentId = _usingCtx$4.u(await observeForTurn(host.ctx, workerId, control)).header.parentSession;
 		} catch (_) {
-			_usingCtx$5.e = _;
+			_usingCtx$4.e = _;
 		} finally {
-			_usingCtx$5.d();
+			_usingCtx$4.d();
 		}
 		if (!parentId) throw new Error("moa/invalid-parent");
 		check();
@@ -3414,11 +3768,6 @@ function buildProjectSnapshot({ sessionId, record: r, workers, memberIds, bounda
 		streamEpoch,
 		revision: r.project.revision
 	};
-}
-// src/shared/worker-membership.ts
-/** Public membership excludes removed Workers and creation-only placeholders. */
-function isVisibleWorker(worker) {
-	return worker.lifecycle !== "deleted" && worker.lifecycle !== "provision-failed";
 }
 // src/host/project-lifecycle.ts
 function hasOwnTurn(events, inheritedEventCount) {
@@ -3662,13 +4011,13 @@ var CompletionOutbox = class {
 		if (agent) state = projected(this.host.ctx, agent.session);
 		else if (this.workerCuts.has(workerId)) state = this.workerCuts.get(workerId);
 		else try {
-			var _usingCtx$4 = _usingCtx();
-			const observed = _usingCtx$4.u(await this.host.ctx.sessionQuery.observeSession(workerId));
+			var _usingCtx$3 = _usingCtx();
+			const observed = _usingCtx$3.u(await this.host.ctx.sessionQuery.observeSession(workerId));
 			state = observed.events.reduce(projection.apply, projection.init(observed.header, observed.inheritedEventCount));
 		} catch (_) {
-			_usingCtx$4.e = _;
+			_usingCtx$3.e = _;
 		} finally {
-			_usingCtx$4.d();
+			_usingCtx$3.d();
 		}
 		if (r.assignments.some((a) => a.workerId === workerId && (a.admission === "prepared" || a.admission === "unknown"))) return;
 		for (const finished of state.finished) {
@@ -3865,346 +4214,6 @@ var CompletionOutbox = class {
 				}, Math.min(this.host.config.retryMaxDelayMs, this.host.config.retryInitialDelayMs * 2 ** d.attempts)));
 				this.host.notify();
 			}
-		}
-	}
-};
-// src/host/control.ts
-const worker_id = z.string().min(1).transform(SessionId);
-const historySchema = z.object({
-	action: z.literal("history"),
-	worker_id,
-	offset: z.number().int().nonnegative(),
-	limit: z.number().int().nonnegative()
-});
-const controlSchema = z.discriminatedUnion("action", [
-	z.object({
-		action: z.literal("spawn"),
-		name: z.string().min(1),
-		task: z.string().min(1),
-		task_ref: z.string().optional()
-	}),
-	z.object({ action: z.literal("list") }),
-	z.object({
-		action: z.literal("send"),
-		worker_id,
-		message: z.string().min(1),
-		delivery: z.enum(["steer", "queue"]),
-		task_ref: z.string().optional()
-	}),
-	z.object({
-		action: z.literal("get"),
-		worker_id
-	}),
-	z.object({
-		action: z.literal("interrupt"),
-		worker_id
-	}),
-	z.object({
-		action: z.literal("delete"),
-		worker_id
-	}),
-	historySchema
-]);
-// src/host/worker-operations.ts
-/** Native admission owns the copied history once its receipt is committed. */
-function withoutAdmittedForkSeed(operations, workerId) {
-	const descriptor = operations[`moa:agent:${workerId}`];
-	if (!descriptor || typeof descriptor !== "object" || Array.isArray(descriptor) || typeof descriptor.forkOperation !== "string") return operations;
-	const fork = operations[descriptor.forkOperation];
-	if (!fork || typeof fork !== "object" || Array.isArray(fork) || !("seed" in fork)) return operations;
-	const { seed: _seed, ...facts } = fork;
-	return {
-		...operations,
-		[descriptor.forkOperation]: facts
-	};
-}
-/** Native worker operations with durable operation identities. */
-var WorkerOperations = class {
-	host;
-	operations = /* @__PURE__ */ new Map();
-	workerQueues = /* @__PURE__ */ new Map();
-	constructor(host) {
-		this.host = host;
-	}
-	/** Reuse the Project admission and receipt path with pre-reserved native inputs. */
-	async spawnMoA(agent, options, operationId, signal) {
-		const record = this.host.record(agent.id) ?? this.host.owner(agent.id);
-		if (!record || record.project.mode !== "enabled" || this.host.ctx.agents.get(agent.id) !== agent) throw new Error("moa/not-member");
-		const rootId = SessionId(record.project.coordinatorSessionId);
-		if (agent.id !== rootId) {
-			if (!record.operations[`moa:agent:${agent.id}`]?.nested || !record.workers.some((worker) => worker.id === agent.id && worker.lifecycle === "active")) throw new Error("moa/nested-disabled");
-		}
-		options = {
-			...options,
-			rootId
-		};
-		const key = JSON.stringify([rootId, operationId]);
-		const receipt = this.host.record(rootId)?.operations[operationId];
-		if (receipt) return receipt;
-		const pending = this.operations.get(key);
-		if (pending) return pending;
-		const work = this.dispatch(agent, {
-			action: "spawn",
-			name: options.name,
-			task: options.task
-		}, operationId, AbortSignal.any([signal, this.host.closing.signal]), options).finally(() => {
-			this.operations.delete(key);
-			this.host.notify();
-		});
-		this.operations.set(key, work);
-		this.host.notify();
-		return work;
-	}
-	listWorkers(agent, signal) {
-		const r = this.host.requireCoordinator(agent);
-		return Promise.all(r.workers.filter(isVisibleWorker).map((w) => this.host.inspect(w, signal)));
-	}
-	async controlForAgent(agent, request, operationId, signal, nativeAdmit) {
-		const req = controlSchema.parse(request), r = this.host.requireCoordinator(agent);
-		if (!operationId) throw new Error("operationId required");
-		if (req.action === "list") return this.listWorkers(agent, signal);
-		if (req.action === "get") {
-			const worker = this.host.worker(r, req.worker_id);
-			if (worker.lifecycle === "deleted") throw new Error("project-mode/worker-inactive");
-			return this.host.inspect(worker, signal, true);
-		}
-		if (req.action === "history") return this.host.readHistory(agent.id, req.worker_id, req.offset, req.limit, signal);
-		if (r.operations[operationId]) return r.operations[operationId];
-		const key = JSON.stringify([agent.id, operationId]), pending = this.operations.get(key);
-		if (pending) return pending;
-		const work = (req.action === "spawn" ? Promise.resolve() : this.workerQueues.get(req.worker_id) ?? Promise.resolve()).catch(() => {}).then(() => this.dispatch(agent, req, operationId, AbortSignal.any([signal, this.host.closing.signal]), void 0, nativeAdmit)).finally(() => {
-			this.operations.delete(key);
-			if (req.action !== "spawn" && this.workerQueues.get(req.worker_id) === work) this.workerQueues.delete(req.worker_id);
-			this.host.notify();
-		});
-		this.operations.set(key, work);
-		if (req.action !== "spawn") this.workerQueues.set(req.worker_id, work);
-		this.host.notify();
-		return work;
-	}
-	async dispatch(agent, req, operationId, signal, options, nativeAdmit) {
-		signal.throwIfAborted();
-		const rootId = options?.rootId ?? agent.id;
-		let r = options ? this.host.record(rootId) : this.host.requireCoordinator(agent);
-		if (req.action === "interrupt" || req.action === "delete") return req.action === "delete" && r.operations[`moa:agent:${req.worker_id}`] ? this.host.stopManagedWorker(agent, req, operationId, signal) : this.interruptOrDelete(agent, req, operationId);
-		const rootAgent = rootId === agent.id ? agent : this.host.ctx.agents.get(rootId);
-		const placement = rootAgent ? projected(this.host.ctx, rootAgent.session) : await (async () => {
-			try {
-				var _usingCtx$3 = _usingCtx();
-				const observed = _usingCtx$3.u(await this.host.ctx.sessionQuery.observeSession(rootId, { signal }));
-				return observed.events.reduce(projection.apply, projection.init(observed.header, observed.inheritedEventCount));
-			} catch (_) {
-				_usingCtx$3.e = _;
-			} finally {
-				_usingCtx$3.d();
-			}
-		})();
-		const turn = rootAgent ? this.host.ctx.sessionProjections.stateOf(rootAgent.session, "turnBoundary").lastTurn : placement.turn;
-		let assignment = r.assignments.find((a) => a.operationId === operationId);
-		const workerId = req.action === "spawn" ? SessionId(assignment?.workerId ?? options?.childId ?? randomUUID()) : req.worker_id;
-		if (req.action === "send" && this.host.worker(r, workerId).lifecycle !== "active") throw new Error("project-mode/worker-inactive");
-		if (assignment) {
-			if (assignment.admission === "rejected") throw new SubagentError(assignment.rejection?.message ?? "Project operation was not admitted", assignment.rejection?.code ?? "PROJECT_OPERATION_REJECTED");
-			await this.reconcileAssignment(agent, assignment.id, rootId);
-			r = this.host.record(rootId);
-			assignment = r.assignments.find((a) => a.operationId === operationId);
-			if (assignment.admission === "accepted") return this.acceptReceipt(agent, operationId, workerId, assignment.id, assignment.messageId, assignment.coordinatorTurn, req.action === "spawn" ? void 0 : req.delivery, rootId);
-			throw new Error("project-mode/admission-uncertain: reconcile before retry");
-		}
-		const assignmentId = randomUUID();
-		await this.prepareAssignment(agent, req, operationId, workerId, assignmentId, turn, placement, rootId);
-		let accepted = false;
-		try {
-			const messageId = nativeAdmit ? await nativeAdmit(signal) : await this.admitWorkerInput(agent, req, operationId, workerId, signal, options);
-			accepted = true;
-			const receipt = await this.acceptReceipt(agent, operationId, workerId, assignmentId, messageId, turn, req.action === "spawn" ? void 0 : req.delivery, rootId);
-			this.host.enqueue(rootId, () => this.host.ingest(workerId));
-			return receipt;
-		} catch (error) {
-			const rejection = accepted ? void 0 : nativeAdmissionRejection(error);
-			await this.host.update(rootId, (r) => ({
-				...r,
-				workers: rejection && req.action === "spawn" ? r.workers.map((w) => w.id === workerId && w.lifecycle === "provisioning" ? {
-					...w,
-					lifecycle: "provision-failed"
-				} : w) : r.workers,
-				assignments: r.assignments.map((a) => a.id === assignmentId ? {
-					...a,
-					admission: rejection ? "rejected" : "unknown",
-					...rejection ? { rejection } : {}
-				} : a)
-			}));
-			throw error;
-		}
-	}
-	/** Stop/removal is independent from assigning another turn of work. */
-	async interruptOrDelete(agent, req, operationId) {
-		const r = this.host.requireCoordinator(agent);
-		const worker = this.host.worker(r, req.worker_id);
-		if (req.action === "interrupt" && worker.lifecycle === "deleted") throw new Error("project-mode/worker-inactive");
-		if (req.action === "interrupt") {
-			this.host.ctx.subagents.interrupt(req.worker_id, {
-				kind: "ancestor",
-				agent
-			});
-			const target = this.host.ctx.agents.get(req.worker_id);
-			if (target?.moaHasPendingBackground) {
-				const joined = target.cancelAndJoin({ kind: "parent" });
-				this.host.notify();
-				await joined;
-			}
-		} else if (worker.lifecycle !== "deleted") {
-			await this.host.update(agent.id, (r) => ({
-				...r,
-				workers: r.workers.map((w) => w.id === worker.id ? {
-					...w,
-					lifecycle: "deleting"
-				} : w)
-			}));
-			await this.host.ctx.subagents.drainChildren(agent, [req.worker_id]);
-			await this.host.update(agent.id, (r) => ({
-				...r,
-				workers: r.workers.map((w) => w.id === worker.id ? {
-					...w,
-					lifecycle: "deleted",
-					deletedAt: Date.now()
-				} : w)
-			}));
-		}
-		const receipt = {
-			operationId,
-			workerId: req.worker_id,
-			accepted: true,
-			...req.action === "delete" ? {
-				lifecycle: "deleted",
-				historyRetained: true
-			} : { queuedWorkPolicy: "native-preserve" }
-		};
-		await this.host.update(agent.id, (r) => ({
-			...r,
-			operations: {
-				...r.operations,
-				[operationId]: JSON.parse(JSON.stringify(receipt))
-			}
-		}));
-		return receipt;
-	}
-	/** Record operation intent before crossing native inbox admission. */
-	async prepareAssignment(agent, req, operationId, workerId, assignmentId, turn, placement, rootId = agent.id) {
-		await this.host.update(rootId, (r) => ({
-			...r,
-			workers: req.action === "spawn" ? [...r.workers, {
-				id: workerId,
-				name: req.name,
-				description: req.task,
-				creationOperationId: operationId,
-				lifecycle: "provisioning",
-				createdAt: Date.now()
-			}] : r.workers,
-			assignments: [...r.assignments, {
-				id: assignmentId,
-				operationId,
-				workerId,
-				coordinatorTurn: turn,
-				segmentStartSeq: placement.segmentStartSeq,
-				participationSeq: (agent.id === rootId ? nativeOperationSeq(operationId, agent.id) : void 0) ?? placement.lastSeq,
-				participationKind: req.action === "spawn" ? "spawn" : "send",
-				delivery: req.action === "spawn" ? "steer" : req.delivery,
-				admission: "prepared",
-				...req.task_ref ? { taskRef: req.task_ref } : {}
-			}]
-		}));
-	}
-	async admitWorkerInput(agent, req, operationId, workerId, signal, options) {
-		if (req.action === "spawn") {
-			const activation = await this.host.ctx.subagents.startActivation({
-				provider: options?.provider ?? "spawn",
-				label: req.name,
-				childId: workerId,
-				delivery: "caller",
-				signal,
-				request: {
-					parent: agent,
-					prompt: [{
-						type: "text",
-						text: options ? `${options.identity}\n\n${req.task}` : req.task
-					}],
-					cwd: options?.cwd ?? this.host.ctx.workingDirectory.get(agent.session)
-				}
-			});
-			activation.result.catch((error) => {
-				this.host.ctx.logger.warn(`project-mode: worker ${workerId}: ${String(error)}`);
-				this.host.notify();
-			});
-			return activation.messageId;
-		} else {
-			const deliver = req.delivery === "queue" ? queueHostSubagentPrompt : steerHostSubagentPrompt;
-			const record = this.host.record(agent.id) ?? this.host.owner(agent.id);
-			return deliver(this.host.ctx.subagents, agent, workerId, [{
-				type: "text",
-				text: req.message
-			}], {
-				kind: "project-mode-assignment",
-				form: "relay",
-				operationId,
-				coordinatorSessionId: agent.id,
-				senderSessionId: agent.id,
-				senderName: agent.id === record?.project.coordinatorSessionId ? "Coordinator" : record?.workers.find((worker) => worker.id === agent.id)?.name
-			}, signal);
-		}
-	}
-	async acceptReceipt(agent, operationId, workerId, assignmentId, messageId, turn, delivery, rootId = agent.id) {
-		const receipt = {
-			operationId,
-			workerId,
-			assignmentId,
-			messageId,
-			coordinatorTurn: turn,
-			accepted: true,
-			...delivery ? { delivery } : {}
-		};
-		await this.host.update(rootId, (r) => ({
-			...r,
-			workers: r.workers.map((w) => w.id === workerId && w.lifecycle === "provisioning" ? {
-				...w,
-				lifecycle: "active"
-			} : w),
-			assignments: r.assignments.map((a) => a.id === assignmentId ? {
-				...a,
-				messageId,
-				admission: "accepted"
-			} : a),
-			operations: {
-				...withoutAdmittedForkSeed(r.operations, workerId),
-				[operationId]: JSON.parse(JSON.stringify(receipt))
-			},
-			memberships: participatingMemberships(r, workerId, {
-				coordinatorTurn: turn,
-				segmentStartSeq: r.assignments.find((a) => a.id === assignmentId)?.segmentStartSeq ?? 0,
-				participationSeq: r.assignments.find((a) => a.id === assignmentId)?.participationSeq ?? 0
-			}, r.assignments.find((a) => a.id === assignmentId)?.participationKind ?? "send", operationId)
-		}));
-		return receipt;
-	}
-	async reconcileAssignment(agent, assignmentId, rootId = agent.id) {
-		try {
-			var _usingCtx3 = _usingCtx();
-			const r = this.host.record(rootId), assignment = r.assignments.find((a) => a.id === assignmentId);
-			if (assignment.admission === "accepted") return;
-			if (!(await this.host.ctx.subagents.listChildren(agent.id)).some((c) => c.id === assignment.workerId) && !r.operations[`moa:agent:${assignment.workerId}`]) return;
-			const observed = _usingCtx3.u(await this.host.ctx.sessionQuery.observeSession(SessionId(assignment.workerId)));
-			const first = r.workers.find((w) => w.id === assignment.workerId)?.creationOperationId === assignment.operationId;
-			for (const event of observed.events) {
-				if (event.seq < observed.inheritedEventCount) continue;
-				const message = (event.type === "agent/inbox/spliced" ? event.data.inserted : event.type === "user/message" ? [event.data] : []).find(({ source }) => first && source.kind === "user" || (source.kind === "project-mode-assignment" || source.kind === "moa-message") && source.operationId === assignment.operationId);
-				if (!message) continue;
-				await this.acceptReceipt(agent, assignment.operationId, SessionId(assignment.workerId), assignment.id, message.id, assignment.coordinatorTurn, assignment.delivery, rootId);
-				return;
-			}
-		} catch (_) {
-			_usingCtx3.e = _;
-		} finally {
-			_usingCtx3.d();
 		}
 	}
 };

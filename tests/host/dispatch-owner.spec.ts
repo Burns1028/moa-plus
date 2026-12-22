@@ -288,7 +288,7 @@ it("reveals a direct child's committed tool output only for an explicit result s
   await writeFile(file, "revised-amount=999");
 
   let n = 0;
-  const observe = (args: { ids?: string[]; result_seqs?: number[] }) => ctx.tools.execute({
+  const observe = (args: { ids?: string[]; result_seqs?: number[]; wait?: string }) => ctx.tools.execute({
     agent, name: "moa_observe", callId: ToolCallId(`observe-${++n}`), arguments: args,
     signal: new AbortController().signal,
   });
@@ -298,6 +298,13 @@ it("reveals a direct child's committed tool output only for an explicit result s
   const child = JSON.parse(summary.content.find(b => b.type === "text")!.text).children[0];
   expect(child.tools).toMatchObject([{ name: "read", seq: expect.any(Number), isError: false }]);
   expect(child.tools[0]).not.toHaveProperty("text");
+  // A group wait can resolve before delivery, or after the native inbox was consumed.
+  expect(agent.inbox.nextStep).toHaveLength(0);
+  const group = await observe({ wait: "selected" });
+  const view = JSON.parse(group.content.find(b => b.type === "text")!.text);
+  expect(view.reason).toBe("done");
+  expect(view.children.find((c: { workerId: string }) => c.workerId === ids[0]).tools).toEqual(child.tools);
+  expect(JSON.stringify(view)).not.toContain("original-amount");
   const { seq } = child.tools[0];
   const detail = await observe({ ids, result_seqs: [seq] });
   expect(detail.isError).toBe(false);

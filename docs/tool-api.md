@@ -86,7 +86,7 @@ For a direct handoff, `{"name":"Fix and verify the reported discrepancy","role":
 
 Omit `source` or leave it blank to inherit the caller's committed history. To reuse evidence already gathered by another member, pass that member's session ID. An explicit ID must belong to the current project.
 
-Its single result is an accepted receipt. Native fork-seed preparation repairs open history tails. The new identity follows the inherited history and precedes the new assignment. Pending native admission retains the seed for recovery. Confirmed admission leaves the copied history in the child Session and removes that temporary duplicate.
+Its single result is an accepted receipt. Native fork-seed preparation repairs open history tails. The new identity follows the inherited history and precedes the new assignment. Pending or uncertain admission retains the seed for recovery. Acceptance transfers the history to the child Session. Acceptance and definitive rejection both release the temporary seed. Retrying a settled operation returns the original receipt or error before workspace preparation.
 
 ## moa_message
 
@@ -165,7 +165,7 @@ Inspect direct managed children without running a model:
 
 Results include the calling session's `callerId` and its `children`, even when the team is empty. Request a history window to include `history`. Only a wait returns `reason`, one of `done`, `interrupted` or `timeout`.
 
-When a Worker reports or you select its ID, `tools` lists up to 20 recent tool results in its current or latest turn. Each entry includes the native sequence number, tool name and tool error flag. A file path or shell description may be available. The error flag alone does not establish whether tests passed.
+Each observed Worker with recorded tool results includes `tools` for up to 20 recent results in its current or latest turn. Group waits and individual queries use the same committed history, independent of report delivery. Each entry includes the native sequence number, tool name and tool error flag. A file path or shell description may be available. The error flag alone does not establish whether tests passed.
 
 For a closer look, `{"ids":["<worker-id>"],"result_seqs":[21,33]}` retrieves the recorded output text in `results`. Select up to 20 results from one direct child. These are historical observations. The query does not execute commands or open the files again. A branch's inherited events belong to the source session.
 

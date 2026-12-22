@@ -1,4 +1,6 @@
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { SubagentError } from "@deepseek-ai/dsh-subagent";
+import { MoAWorkspaceManager } from "../../packages/project-mode/src/host/moa/workspaces.ts";
 import { SessionId } from "@deepseek-ai/dsh-session";
 import { createUserMessage, ToolCallId, type StreamChunk } from "@deepseek-ai/dsh-llm";
 import { fixture, response } from "./fixture.ts";
@@ -707,6 +709,65 @@ it("Fork carries selected source history into a fresh child identity", async () 
   } finally {
     release.resolve();
     await f.dispose();
+  }
+});
+
+async function forkReplayFixture() {
+  const f = await fixture();
+  onTestFinished(() => f.dispose());
+  const { agent } = await f.ctx.agents.create({
+    sessionId: SessionId("fork-replay"), meta: { cwd: f.root },
+    agentOptions: { provider: "test", model: "test" },
+  });
+  await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
+  agent.followup(createUserMessage({ source: { kind: "user" }, content: [{ type: "text", text: "Source fact" }] }));
+  await agent.whenIdle();
+  const host = f.ctx.projectMode as any;
+  const signal = new AbortController().signal;
+  const dispatch = () => host.moa.dispatch(agent, [
+    { name: "reader", task: "Inspect", source: agent.id, role: "Reader", workspace: "shared" },
+  ], "handoff", signal);
+  return { ctx: f.ctx, host, agent, signal, dispatch, record: () => host.record(agent.id) };
+}
+
+it.each(["rejected", "unknown"])("retains fork history only for uncertain admission (%s)", async status => {
+  const { ctx, dispatch, record } = await forkReplayFixture();
+  const error = status === "rejected"
+    ? new SubagentError("Capacity exhausted", "ACTIVATION_LIMIT_REACHED")
+    : new Error("Lost native receipt");
+  const native = ctx.subagents.startActivation;
+  const start = vi.fn(async () => { throw error; });
+  ctx.subagents.startActivation = start;
+  try {
+    await expect(dispatch()).rejects.toThrow(error.message);
+    expect(record().assignments[0].admission).toBe(status);
+    const fork = () => record().operations["moa:fork:handoff"];
+    if (status === "unknown") {
+      expect(JSON.stringify(fork().seed)).toContain("Source fact");
+      return;
+    }
+    expect(fork()).not.toHaveProperty("seed");
+    await expect(dispatch()).rejects.toMatchObject({ code: "ACTIVATION_LIMIT_REACHED", message: error.message });
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(fork()).not.toHaveProperty("seed");
+  } finally {
+    ctx.subagents.startActivation = native;
+  }
+});
+
+it("replays an admitted fork receipt without preparing a removed workspace again", async () => {
+  const { ctx, host, agent, signal, dispatch, record } = await forkReplayFixture();
+  const receipts = await dispatch();
+  const id = SessionId(receipts[0].workerId);
+  await ctx.agents.get(id)?.whenIdle();
+  await host.moa.stopWork(agent, id, signal, { destroy: true });
+  expect(record().operations[`moa:agent:${id}`]).not.toHaveProperty("workspace");
+  const prepare = vi.spyOn(MoAWorkspaceManager.prototype, "prepare");
+  try {
+    await expect(dispatch()).resolves.toEqual(receipts);
+    expect(prepare).not.toHaveBeenCalled();
+  } finally {
+    prepare.mockRestore();
   }
 });
 

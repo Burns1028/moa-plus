@@ -55,7 +55,8 @@ export function prepareHistoryBranch(
 
 import type { Agent } from "@deepseek-ai/dsh-agent";
 import type { HostAccess } from "../host-access.ts";
-import type { WorkerOperations } from "../worker-operations.ts";
+import { checkAdmission, type WorkerOperations } from "../worker-operations.ts";
+import type { ControlReceipt } from "../../shared/index.ts";
 
 import type { WorkerRole } from "./roles.ts";
 export type { WorkerRole } from "./roles.ts";
@@ -258,16 +259,28 @@ export class MoAAgents {
       const admissionId = `${operationId}:${i}`;
       // Each native admission consumes its own seed. Keep the existing key for single branches.
       const forkKey = `moa:fork:${tasks.length === 1 ? operationId : admissionId}`;
-      let descriptor = this.host.record(rootId)?.operations[key] as unknown as
+      const current = this.host.record(rootId)!;
+      let descriptor = current.operations[key] as unknown as
         | AgentDescriptor
         | undefined;
       const forkOperation = item.source === undefined ? undefined : forkKey;
-      if (descriptor && descriptor.forkOperation !== forkOperation)
+      const fork = current.operations[forkKey] as unknown as
+        { sourceId: string; seed?: SessionEvent[] } | undefined;
+      if ((descriptor && descriptor.forkOperation !== forkOperation) ||
+          (fork && fork.sourceId !== item.source))
         throw new Error("moa/fork-replay-mismatch");
-      if (item.source !== undefined)
-        await this.prepareFork(rootId, SessionId(item.source), forkKey, admissionId, signal);
-      else if (this.host.record(rootId)?.operations[forkKey])
-        throw new Error("moa/fork-replay-mismatch");
+      if (descriptor) {
+        const receipt = current.operations[admissionId];
+        if (receipt) {
+          results.push(receipt as unknown as ControlReceipt);
+          continue;
+        }
+        checkAdmission(current.assignments.find(a => a.operationId === admissionId));
+      }
+      if ((fork || descriptor?.forkOperation) && !fork?.seed)
+        throw new Error("moa/fork-seed-unavailable");
+      if (item.source !== undefined && !fork)
+        await this.prepareFork(rootId, SessionId(item.source), forkKey, signal);
       if (!descriptor) {
         descriptor = {
           id: childId,
@@ -422,32 +435,19 @@ export class MoAAgents {
     rootId: SessionId,
     sourceId: SessionId,
     key: string,
-    admissionId: string,
     signal: AbortSignal,
   ) {
-    let stored = this.host.record(rootId)?.operations[key] as unknown as
-      | { sourceId: string; watermark: number | null; seed?: SessionEvent[] }
-      | undefined;
-    if (!stored) {
-      using observed = await observeForTurn(this.host.ctx, sourceId, signal);
-      const last = observed.events.at(-1);
-      stored = {
-        sourceId,
-        watermark: last?.seq ?? null,
-        seed: last ? prepareHistoryBranch(observed.events, last.seq) : [],
-      };
-      await this.host.update(rootId, (r) => ({
-        ...r,
-        operations: {
-          ...r.operations,
-          [key]: JSON.parse(JSON.stringify(stored)),
-        },
-      }));
-    }
-    if (stored.sourceId !== sourceId)
-      throw new Error("moa/fork-replay-mismatch");
-    if (!stored.seed && !this.host.record(rootId)?.operations[admissionId])
-      throw new Error("moa/fork-seed-unavailable");
+    using observed = await observeForTurn(this.host.ctx, sourceId, signal);
+    const last = observed.events.at(-1);
+    const stored = {
+      sourceId,
+      watermark: last?.seq ?? null,
+      seed: last ? prepareHistoryBranch(observed.events, last.seq) : [],
+    };
+    await this.host.update(rootId, (r) => ({
+      ...r,
+      operations: { ...r.operations, [key]: JSON.parse(JSON.stringify(stored)) },
+    }));
   }
   private recoveryState(record: import("../state.ts").RecordState) {
     const descriptors = Object.entries(record.operations)
@@ -787,14 +787,11 @@ export class MoAAgents {
               const acknowledgedLingering =
                 lingering !== undefined &&
                 Boolean(current.reminders[lingeringBackgroundKey(lingering)]);
-              const tools = view.activity?.tools;
-              const reporting = agent.inbox.nextStep.some(({ source }) =>
-                source.kind === "project-mode-result" && source.workerId === worker.id);
               return {
                 workerId: view.workerId,
                 name: view.name,
                 role: view.role,
-                ...(tools && (input.ids || reporting) ? { tools } : {}),
+                tools: view.activity?.tools,
                 ...(input.resultSeqs ? {
                   results: await readToolResults(this.host, SessionId(worker.id), input.resultSeqs, signal),
                 } : {}),
