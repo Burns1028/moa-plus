@@ -59,10 +59,10 @@ export declare class MoAAgents {
     descriptor(id: SessionId): AgentDescriptor | undefined;
     lifecycle(agent: Agent): "Idle" | "Waiting" | "Running" | "Aborting" | "Zombie";
     private workspaceManager;
-    dispatch(agent: Agent, tasks: WorkAssignment[], operationId: string, signal: AbortSignal): Promise<(ControlReceipt | import("../../shared/index.ts").WorkerView | import("../../shared/index.ts").WorkerHistoryPage)[]>;
+    dispatch(agent: Agent, tasks: WorkAssignment[], operationId: string, signal: AbortSignal): Promise<(import("../../shared/index.ts").WorkerView | ControlReceipt | import("../../shared/index.ts").WorkerHistoryPage)[]>;
     private validateAssignments;
     private startAssignments;
-    branch(agent: Agent, sourceId: SessionId, item: WorkAssignment, operationId: string, signal: AbortSignal): Promise<ControlReceipt | import("../../shared/index.ts").WorkerView | import("../../shared/index.ts").WorkerHistoryPage>;
+    branch(agent: Agent, sourceId: SessionId, item: WorkAssignment, operationId: string, signal: AbortSignal): Promise<import("../../shared/index.ts").WorkerView | ControlReceipt | import("../../shared/index.ts").WorkerHistoryPage>;
     private prepareFork;
     private recoveryState;
     needsRecovery(record: import("../state.ts").RecordState): boolean;
@@ -80,119 +80,63 @@ export declare class MoAAgents {
     }>;
     private awaitingReport;
     observe(agent: Agent, input: TeamObservation, signal: AbortSignal): Promise<{
+        reason?: "interrupted" | "done" | "timeout" | undefined;
         history?: import("../../shared/index.ts").WorkerHistoryPage[] | undefined;
         callerId: SessionId;
-        children: {
+        children: ({
+            results: {
+                seq: number;
+                text: string;
+            }[];
+            tools?: undefined;
             hasPendingBackground?: boolean | undefined;
             backgroundJobs?: {
                 id: string;
                 label: string;
             }[] | undefined;
             progressText?: string | undefined;
-            status: "busy" | "idle" | null;
-            phase: "failed" | "stopped" | "idle" | "starting" | "working" | "waiting-user" | "stopping" | "disconnected";
-            workspaceBranch: string | undefined;
-            results?: {
-                seq: number;
-                text: string;
-            }[] | undefined;
             workerId: SessionId;
             name: string;
             role: string | undefined;
+            status: "idle" | "busy" | null;
+            phase: "starting" | "working" | "waiting-user" | "stopping" | "idle" | "failed" | "stopped" | "disconnected";
+            workspaceBranch: string | undefined;
+        } | {
             tools: {
-                seq: number;
+                description?: string | undefined;
+                path?: string | undefined;
+                seq: SessionSeq;
                 name: string;
-                path?: string;
-                description?: string;
                 isError: boolean;
-            }[] | undefined;
-        }[];
-    } | {
-        reason: "interrupted";
-        history?: import("../../shared/index.ts").WorkerHistoryPage[] | undefined;
-        callerId: SessionId;
-        children: {
+            }[];
+            results?: undefined;
             hasPendingBackground?: boolean | undefined;
             backgroundJobs?: {
                 id: string;
                 label: string;
             }[] | undefined;
             progressText?: string | undefined;
-            status: "busy" | "idle" | null;
-            phase: "failed" | "stopped" | "idle" | "starting" | "working" | "waiting-user" | "stopping" | "disconnected";
-            workspaceBranch: string | undefined;
-            results?: {
-                seq: number;
-                text: string;
-            }[] | undefined;
             workerId: SessionId;
             name: string;
             role: string | undefined;
-            tools: {
-                seq: number;
-                name: string;
-                path?: string;
-                description?: string;
-                isError: boolean;
-            }[] | undefined;
-        }[];
-    } | {
-        reason: "done";
-        history?: import("../../shared/index.ts").WorkerHistoryPage[] | undefined;
-        callerId: SessionId;
-        children: {
+            status: "idle" | "busy" | null;
+            phase: "starting" | "working" | "waiting-user" | "stopping" | "idle" | "failed" | "stopped" | "disconnected";
+            workspaceBranch: string | undefined;
+        } | {
+            results?: undefined;
+            tools?: undefined;
             hasPendingBackground?: boolean | undefined;
             backgroundJobs?: {
                 id: string;
                 label: string;
             }[] | undefined;
             progressText?: string | undefined;
-            status: "busy" | "idle" | null;
-            phase: "failed" | "stopped" | "idle" | "starting" | "working" | "waiting-user" | "stopping" | "disconnected";
-            workspaceBranch: string | undefined;
-            results?: {
-                seq: number;
-                text: string;
-            }[] | undefined;
             workerId: SessionId;
             name: string;
             role: string | undefined;
-            tools: {
-                seq: number;
-                name: string;
-                path?: string;
-                description?: string;
-                isError: boolean;
-            }[] | undefined;
-        }[];
-    } | {
-        reason: "timeout";
-        history?: import("../../shared/index.ts").WorkerHistoryPage[] | undefined;
-        callerId: SessionId;
-        children: {
-            hasPendingBackground?: boolean | undefined;
-            backgroundJobs?: {
-                id: string;
-                label: string;
-            }[] | undefined;
-            progressText?: string | undefined;
-            status: "busy" | "idle" | null;
-            phase: "failed" | "stopped" | "idle" | "starting" | "working" | "waiting-user" | "stopping" | "disconnected";
+            status: "idle" | "busy" | null;
+            phase: "starting" | "working" | "waiting-user" | "stopping" | "idle" | "failed" | "stopped" | "disconnected";
             workspaceBranch: string | undefined;
-            results?: {
-                seq: number;
-                text: string;
-            }[] | undefined;
-            workerId: SessionId;
-            name: string;
-            role: string | undefined;
-            tools: {
-                seq: number;
-                name: string;
-                path?: string;
-                description?: string;
-                isError: boolean;
-            }[] | undefined;
-        }[];
+        })[];
     }>;
 }

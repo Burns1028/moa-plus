@@ -308,7 +308,9 @@ it("reveals a direct child's committed tool output only for an explicit result s
   const { seq } = child.tools[0];
   const detail = await observe({ ids, result_seqs: [seq] });
   expect(detail.isError).toBe(false);
-  const { results } = JSON.parse(detail.content.find(b => b.type === "text")!.text).children[0];
+  const selected = JSON.parse(detail.content.find(b => b.type === "text")!.text).children[0];
+  expect(selected).not.toHaveProperty("tools");
+  const { results } = selected;
   expect(results).toEqual([{ seq, text: expect.stringContaining("original-amount=482") }]);
   expect(results[0].text).not.toContain("revised-amount");
   expect((await observe({ ids, result_seqs: [0] })).isError).toBe(true);

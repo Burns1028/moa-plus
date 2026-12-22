@@ -1087,25 +1087,55 @@ function messageContent(ctx, content, separator = "") {
 	};
 }
 // src/host/history.ts
-/** The caller has checked direct membership. Return only committed visible tool output. */
-async function readToolResults(host, workerId, seqs, signal) {
+/** The caller has selected direct children. Only materialize evidence at the end of a wait. */
+async function toolHistory(host, workerId, signal, seqs) {
 	try {
 		var _usingCtx$9 = _usingCtx();
-		const observed = _usingCtx$9.u(await observeForTurn(host.ctx, workerId, signal));
-		return [...new Set(seqs)].map((seq) => {
-			const event = observed.events[seq];
-			if (seq < observed.inheritedEventCount || event?.seq !== seq || event.type !== "tool/result") throw new Error("moa/tool-result-not-found");
-			const { message } = event.data;
-			return {
-				seq,
-				text: message.content.filter((block) => block.type === "text").map((block) => block.text).join("\n")
-			};
-		});
+		const { events, inheritedEventCount: inherited } = _usingCtx$9.u(await observeForTurn(host.ctx, workerId, signal));
+		if (seqs) return { results: recordedResults(events, inherited, seqs) };
+		const start = Math.max(inherited, events.findLastIndex((e) => e.type === "turn/start"));
+		const calls = /* @__PURE__ */ new Map();
+		const tools = [];
+		for (let i = start; i < events.length; i++) {
+			const event = events[i];
+			if (event.type === "tool/call") calls.set(event.data.callId, event.data);
+			if (event.type !== "tool/result") continue;
+			const { message, meta } = event.data;
+			const call = calls.get(message.toolCallId);
+			if (!call) continue;
+			const path = meta && typeof meta === "object" && !Array.isArray(meta) && meta.path;
+			tools.push({
+				seq: event.seq,
+				name: call.name,
+				isError: !!message.isError,
+				...typeof path === "string" ? { path } : {},
+				...shellDescription(call)
+			});
+		}
+		return tools.length ? { tools: tools.slice(-20) } : {};
 	} catch (_) {
 		_usingCtx$9.e = _;
 	} finally {
 		_usingCtx$9.d();
 	}
+}
+function shellDescription(call) {
+	if (call.name !== "pwsh" && call.name !== "bash") return;
+	try {
+		const description = JSON.parse(call.arguments)?.description;
+		if (typeof description === "string") return { description: description.slice(0, 120) };
+	} catch {}
+}
+function recordedResults(events, inherited, seqs) {
+	return [...new Set(seqs)].map((seq) => {
+		const event = events[seq];
+		if (seq < inherited || event?.seq !== seq || event.type !== "tool/result") throw new Error("moa/tool-result-not-found");
+		const { message } = event.data;
+		return {
+			seq,
+			text: message.content.filter((block) => block.type === "text").map((block) => block.text).join("\n")
+		};
+	});
 }
 /** A relative window over committed dialogue, indexed from its newest message. */
 async function readHistory(host, parentId, workerId, offset, limit, signal) {
@@ -2763,15 +2793,13 @@ var MoAAgents = class {
 					const selected = current.workers.filter((worker) => ids.has(SessionId(worker.id)) && worker.lifecycle !== "deleted" && worker.lifecycle !== "provision-failed" && (!input.ids || input.ids.includes(worker.id)));
 					if (input.ids && input.ids.some((id) => !selected.some((worker) => worker.id === id))) throw new Error("moa/not-direct-child");
 					const children = await Promise.all(selected.map(async (worker) => {
-						const view = await this.host.inspect(worker, signal);
+						const view = await this.host.view(worker, signal);
 						const lingering = inspectLingeringBackground(this.host.ctx, SessionId(worker.id), worker.name);
 						const acknowledgedLingering = lingering !== void 0 && Boolean(current.reminders[lingeringBackgroundKey(lingering)]);
 						return {
 							workerId: view.workerId,
 							name: view.name,
 							role: view.role,
-							tools: view.activity?.tools,
-							...input.resultSeqs ? { results: await readToolResults(this.host, SessionId(worker.id), input.resultSeqs, signal) } : {},
 							status: view.status,
 							phase: view.phase,
 							workspaceBranch: view.workspaceBranch,
@@ -2784,28 +2812,22 @@ var MoAAgents = class {
 						};
 					}));
 					const history = input.history ? await Promise.all(selected.map((worker) => this.host.readHistory(rootId, SessionId(worker.id), input.history.offset, input.history.limit, signal))) : void 0;
-					const publicChildren = children.map(({ acknowledgedLingering: _ack, ...child }) => child);
-					const snapshot = {
+					const snapshot = async (reason) => ({
 						callerId: agent.id,
-						children: publicChildren,
-						...history ? { history } : {}
-					};
-					if (!input.wait) return snapshot;
+						children: await Promise.all(children.map(async ({ acknowledgedLingering: _ack, ...child }) => ({
+							...child,
+							...history && !input.resultSeqs ? {} : await toolHistory(this.host, SessionId(child.workerId), signal, input.resultSeqs)
+						}))),
+						...history ? { history } : {},
+						...reason ? { reason } : {}
+					});
+					if (!input.wait) return await snapshot();
 					signal.throwIfAborted();
 					const completions = (this.host.record(rootId) ?? current).completions;
-					if (agent.inbox.nextStep.some(({ source }) => source.kind !== "project-mode-result" || !children.some((child) => child.workerId === source.workerId) || completions.findLast((c) => c.id === source.completionId)?.outcome !== "completed")) return {
-						...snapshot,
-						reason: "interrupted"
-					};
-					if (children.every((child) => child.status === "idle" || (!input.ids || input.wait === "all") && child.acknowledgedLingering) && !this.awaitingReport(rootId, agent.id, children)) return {
-						...snapshot,
-						reason: "done"
-					};
+					if (agent.inbox.nextStep.some(({ source }) => source.kind !== "project-mode-result" || !children.some((child) => child.workerId === source.workerId) || completions.findLast((c) => c.id === source.completionId)?.outcome !== "completed")) return await snapshot("interrupted");
+					if (children.every((child) => child.status === "idle" || (!input.ids || input.wait === "all") && child.acknowledgedLingering) && !this.awaitingReport(rootId, agent.id, children)) return await snapshot("done");
 					const remaining = deadline - Date.now();
-					if (remaining <= 0) return {
-						...snapshot,
-						reason: "timeout"
-					};
+					if (remaining <= 0) return await snapshot("timeout");
 					let timer;
 					const abort = new AbortController();
 					try {
@@ -4587,29 +4609,8 @@ function summarize(host, events, inherited, nextStep, nextTurn, coordinatorInput
 			...position
 		};
 	};
-	const tools = [];
-	const calls = /* @__PURE__ */ new Map();
 	for (const event of events) {
 		if (event.seq < inherited) continue;
-		if (event.type === "turn/start") {
-			calls.clear();
-			tools.length = 0;
-		}
-		if (event.type === "tool/call") calls.set(event.data.callId, event.data);
-		if (event.type === "tool/result") {
-			const { message, meta } = event.data;
-			const call = calls.get(message.toolCallId);
-			if (call) {
-				const path = meta && typeof meta === "object" && !Array.isArray(meta) && meta.path;
-				tools.push({
-					seq: event.seq,
-					name: call.name,
-					isError: !!message.isError,
-					...typeof path === "string" ? { path } : {},
-					...shellDescription(call)
-				});
-			}
-		}
 		if (event.type === "agent/inbox/spliced") for (const message of event.data.inserted) admissions.set(message.id, {
 			seq: event.seq,
 			time: event.time
@@ -4632,20 +4633,12 @@ function summarize(host, events, inherited, nextStep, nextTurn, coordinatorInput
 	pending.sort((a, b) => a.seq - b.seq);
 	const users = [...committed.filter((m) => m.actor === "user"), ...pending].sort((a, b) => a.seq - b.seq);
 	return {
-		...tools.length ? { tools: tools.slice(-20) } : {},
 		observedThroughSeq: events.at(-1)?.seq ?? -1,
 		...committed.length ? { latestInput: committed.at(-1) } : {},
 		...users.length ? { lastUserInput: users.at(-1) } : {},
 		pendingUserInputs: pending.slice(-3),
 		pendingUserInputCount: pending.length
 	};
-}
-function shellDescription(call) {
-	if (call.name !== "pwsh" && call.name !== "bash") return;
-	try {
-		const description = JSON.parse(call.arguments)?.description;
-		if (typeof description === "string") return { description: description.slice(0, 120) };
-	} catch {}
 }
 // src/host/index.ts
 var __runInitializers = function(thisArg, initializers, value) {

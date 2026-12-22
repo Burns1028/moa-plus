@@ -47,13 +47,6 @@ const dsh_plugin_project_mode_projectMode_catalog_result$schema = () => (dsh_plu
   'updatedAt': z.number(),
   'activity': z.union([z.undefined(), z.literal(null), z.object({
   'observedThroughSeq': z.number(),
-  'tools': z.union([z.undefined(), z.array(z.object({
-  'seq': z.number(),
-  'name': z.string(),
-  'path': z.union([z.undefined(), z.string()]).optional(),
-  'description': z.union([z.undefined(), z.string()]).optional(),
-  'isError': z.boolean(),
-}))]).optional().describe('Committed results in this Worker\'s latest turn. Text is read separately.'),
   'latestInput': z.union([z.undefined(), z.object({
   'messageId': z.string(),
   'actor': z.union([z.literal("user"), z.literal("coordinator"), z.literal("other")]),
@@ -251,13 +244,6 @@ const dsh_plugin_project_mode_projectMode_control_result$schema = () => (dsh_plu
   'updatedAt': z.number(),
   'activity': z.union([z.undefined(), z.literal(null), z.object({
   'observedThroughSeq': z.number(),
-  'tools': z.union([z.undefined(), z.array(z.object({
-  'seq': z.number(),
-  'name': z.string(),
-  'path': z.union([z.undefined(), z.string()]).optional(),
-  'description': z.union([z.undefined(), z.string()]).optional(),
-  'isError': z.boolean(),
-}))]).optional().describe('Committed results in this Worker\'s latest turn. Text is read separately.'),
   'latestInput': z.union([z.undefined(), z.object({
   'messageId': z.string(),
   'actor': z.union([z.literal("user"), z.literal("coordinator"), z.literal("other")]),
@@ -379,13 +365,6 @@ const dsh_plugin_project_mode_projectMode_control_result$schema = () => (dsh_plu
   'updatedAt': z.number(),
   'activity': z.union([z.undefined(), z.literal(null), z.object({
   'observedThroughSeq': z.number(),
-  'tools': z.union([z.undefined(), z.array(z.object({
-  'seq': z.number(),
-  'name': z.string(),
-  'path': z.union([z.undefined(), z.string()]).optional(),
-  'description': z.union([z.undefined(), z.string()]).optional(),
-  'isError': z.boolean(),
-}))]).optional().describe('Committed results in this Worker\'s latest turn. Text is read separately.'),
   'latestInput': z.union([z.undefined(), z.object({
   'messageId': z.string(),
   'actor': z.union([z.literal("user"), z.literal("coordinator"), z.literal("other")]),
@@ -586,13 +565,6 @@ const dsh_plugin_project_mode_projectMode_follow_result$schema = () => (dsh_plug
   'updatedAt': z.number(),
   'activity': z.union([z.undefined(), z.literal(null), z.object({
   'observedThroughSeq': z.number(),
-  'tools': z.union([z.undefined(), z.array(z.object({
-  'seq': z.number(),
-  'name': z.string(),
-  'path': z.union([z.undefined(), z.string()]).optional(),
-  'description': z.union([z.undefined(), z.string()]).optional(),
-  'isError': z.boolean(),
-}))]).optional().describe('Committed results in this Worker\'s latest turn. Text is read separately.'),
   'latestInput': z.union([z.undefined(), z.object({
   'messageId': z.string(),
   'actor': z.union([z.literal("user"), z.literal("coordinator"), z.literal("other")]),
@@ -895,13 +867,6 @@ const dsh_plugin_project_mode_projectMode_snapshot_result$schema = () => (dsh_pl
   'updatedAt': z.number(),
   'activity': z.union([z.undefined(), z.literal(null), z.object({
   'observedThroughSeq': z.number(),
-  'tools': z.union([z.undefined(), z.array(z.object({
-  'seq': z.number(),
-  'name': z.string(),
-  'path': z.union([z.undefined(), z.string()]).optional(),
-  'description': z.union([z.undefined(), z.string()]).optional(),
-  'isError': z.boolean(),
-}))]).optional().describe('Committed results in this Worker\'s latest turn. Text is read separately.'),
   'latestInput': z.union([z.undefined(), z.object({
   'messageId': z.string(),
   'actor': z.union([z.literal("user"), z.literal("coordinator"), z.literal("other")]),
@@ -2190,7 +2155,7 @@ export const TYPERT = {
           },
           {
             "name": "WorkerActivity",
-            "declaration": "export interface WorkerActivity {\n    observedThroughSeq: number;\n    tools?: { seq: number; name: string; path?: string; description?: string; isError: boolean; }[];\n    latestInput?: WorkerInputView;\n    lastUserInput?: WorkerInputView;\n    pendingUserInputs: WorkerInputView[];\n    pendingUserInputCount: number;\n}"
+            "declaration": "export interface WorkerActivity {\n    observedThroughSeq: number;\n    latestInput?: WorkerInputView;\n    lastUserInput?: WorkerInputView;\n    pendingUserInputs: WorkerInputView[];\n    pendingUserInputCount: number;\n}"
           },
           {
             "name": "WorkerArtifact",

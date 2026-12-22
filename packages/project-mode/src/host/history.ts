@@ -1,20 +1,57 @@
-import type { SessionId } from "@deepseek-ai/dsh-session";
+import type { SessionEvent, SessionId } from "@deepseek-ai/dsh-session";
 import type { WorkerHistoryPage } from "../shared/index.ts";
 import type { HostAccess } from "./host-access.ts";
 import { messageContent } from "./message-content.ts";
 import { observeForTurn } from "./native.ts";
 
-/** The caller has checked direct membership. Return only committed visible tool output. */
-export async function readToolResults(
+/** The caller has selected direct children. Only materialize evidence at the end of a wait. */
+export async function toolHistory(
   host: HostAccess,
   workerId: SessionId,
-  seqs: number[],
   signal: AbortSignal,
+  seqs?: number[],
 ) {
   using observed = await observeForTurn(host.ctx, workerId, signal);
+  const { events, inheritedEventCount: inherited } = observed;
+  if (seqs) return { results: recordedResults(events, inherited, seqs) };
+
+  const start = Math.max(inherited, events.findLastIndex(e => e.type === "turn/start"));
+  const calls = new Map<string, SessionEvent<"tool/call">["data"]>();
+  const tools = [];
+  for (let i = start; i < events.length; i++) {
+    const event = events[i]!;
+    if (event.type === "tool/call") calls.set(event.data.callId, event.data);
+    if (event.type !== "tool/result") continue;
+    const { message, meta } = event.data;
+    const call = calls.get(message.toolCallId);
+    if (!call) continue;
+    const path = meta && typeof meta === "object" && !Array.isArray(meta) && meta.path;
+    tools.push({
+      seq: event.seq,
+      name: call.name,
+      isError: !!message.isError,
+      ...(typeof path === "string" ? { path } : {}),
+      ...shellDescription(call),
+    });
+  }
+  return tools.length ? { tools: tools.slice(-20) } : {};
+}
+
+// Only the user-facing label is suitable for a receipt. Commands can contain credentials.
+function shellDescription(call: SessionEvent<"tool/call">["data"]) {
+  if (call.name !== "pwsh" && call.name !== "bash") return;
+  try {
+    const description = JSON.parse(call.arguments)?.description;
+    if (typeof description === "string") return { description: description.slice(0, 120) };
+  } catch {
+    // Invalid tool arguments may themselves have a recorded error result.
+  }
+}
+
+function recordedResults(events: readonly SessionEvent[], inherited: number, seqs: number[]) {
   return [...new Set(seqs)].map(seq => {
-    const event = observed.events[seq];
-    if (seq < observed.inheritedEventCount || event?.seq !== seq || event.type !== "tool/result")
+    const event = events[seq];
+    if (seq < inherited || event?.seq !== seq || event.type !== "tool/result")
       throw new Error("moa/tool-result-not-found");
     const { message } = event.data;
     const text = message.content.filter(block => block.type === "text").map(block => block.text).join("\n");

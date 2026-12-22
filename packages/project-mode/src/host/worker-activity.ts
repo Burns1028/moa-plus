@@ -132,29 +132,8 @@ function summarize(
       ...position,
     };
   };
-  const tools: NonNullable<WorkerActivity["tools"]> = [];
-  const calls = new Map<string, SessionEvent<"tool/call">["data"]>();
   for (const event of events) {
     if (event.seq < inherited) continue;
-    if (event.type === "turn/start") {
-      calls.clear();
-      tools.length = 0;
-    }
-    if (event.type === "tool/call") calls.set(event.data.callId, event.data);
-    if (event.type === "tool/result") {
-      const { message, meta } = event.data;
-      const call = calls.get(message.toolCallId);
-      if (call) {
-        const path = meta && typeof meta === "object" && !Array.isArray(meta) && meta.path;
-        tools.push({
-          seq: event.seq,
-          name: call.name,
-          isError: !!message.isError,
-          ...(typeof path === "string" ? { path } : {}),
-          ...shellDescription(call),
-        });
-      }
-    }
     if (event.type === "agent/inbox/spliced")
       for (const message of event.data.inserted)
         admissions.set(message.id, { seq: event.seq, time: event.time });
@@ -185,22 +164,10 @@ function summarize(
     ...pending,
   ].sort((a, b) => a.seq - b.seq);
   return {
-    ...(tools.length ? { tools: tools.slice(-20) } : {}),
     observedThroughSeq: events.at(-1)?.seq ?? -1,
     ...(committed.length ? { latestInput: committed.at(-1)! } : {}),
     ...(users.length ? { lastUserInput: users.at(-1)! } : {}),
     pendingUserInputs: pending.slice(-3),
     pendingUserInputCount: pending.length,
   };
-}
-
-// Only the user-facing label is suitable for a receipt. Commands can contain credentials.
-function shellDescription(call: SessionEvent<"tool/call">["data"]) {
-  if (call.name !== "pwsh" && call.name !== "bash") return;
-  try {
-    const description = JSON.parse(call.arguments)?.description;
-    if (typeof description === "string") return { description: description.slice(0, 120) };
-  } catch {
-    // Invalid tool arguments may themselves have a recorded error result.
-  }
 }

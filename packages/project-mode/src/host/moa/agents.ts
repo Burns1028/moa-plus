@@ -2,7 +2,7 @@ import type {} from "@deepseek-ai/dsh-user-approval";
 import { withManagedAgent } from "./residency.ts";
 import { randomUUID } from "node:crypto";
 import { observeForTurn } from "../native.ts";
-import { readToolResults } from "../history.ts";
+import { toolHistory } from "../history.ts";
 import { identityMessage } from "../prompts/identity.ts";
 import {
   inspectLingeringBackground,
@@ -778,7 +778,7 @@ export class MoAAgents {
             throw new Error("moa/not-direct-child");
           const children = await Promise.all(
             selected.map(async (worker) => {
-              const view = await this.host.inspect(worker, signal);
+              const view = await this.host.view(worker, signal);
               const lingering = inspectLingeringBackground(
                 this.host.ctx,
                 SessionId(worker.id),
@@ -791,10 +791,6 @@ export class MoAAgents {
                 workerId: view.workerId,
                 name: view.name,
                 role: view.role,
-                tools: view.activity?.tools,
-                ...(input.resultSeqs ? {
-                  results: await readToolResults(this.host, SessionId(worker.id), input.resultSeqs, signal),
-                } : {}),
                 status: view.status,
                 phase: view.phase,
                 workspaceBranch: view.workspaceBranch,
@@ -822,15 +818,17 @@ export class MoAAgents {
                 ),
               )
             : undefined;
-          const publicChildren = children.map(
-            ({ acknowledgedLingering: _ack, ...child }) => child,
-          );
-          const snapshot = {
+          const snapshot = async (reason?: "interrupted" | "done" | "timeout") => ({
             callerId: agent.id,
-            children: publicChildren,
+            children: await Promise.all(children.map(async ({ acknowledgedLingering: _ack, ...child }) => ({
+              ...child,
+              ...(history && !input.resultSeqs ? {} :
+                await toolHistory(this.host, SessionId(child.workerId), signal, input.resultSeqs)),
+            }))),
             ...(history ? { history } : {}),
-          };
-          if (!input.wait) return snapshot;
+            ...(reason ? { reason } : {}),
+          });
+          if (!input.wait) return await snapshot();
           signal.throwIfAborted();
           // Successful reports from the requested workers satisfy this wait.
           // Leave them in the native inbox for the same next model step.
@@ -840,7 +838,7 @@ export class MoAAgents {
             !children.some(child => child.workerId === source.workerId) ||
             completions.findLast(c => c.id === source.completionId)?.outcome !== "completed"
           ))
-            return { ...snapshot, reason: "interrupted" as const };
+            return await snapshot("interrupted");
           if (
             children.every(
               (child) =>
@@ -849,9 +847,9 @@ export class MoAAgents {
             ) &&
             !this.awaitingReport(rootId, agent.id, children)
           )
-            return { ...snapshot, reason: "done" as const };
+            return await snapshot("done");
           const remaining = deadline - Date.now();
-          if (remaining <= 0) return { ...snapshot, reason: "timeout" as const };
+          if (remaining <= 0) return await snapshot("timeout");
           let timer: ReturnType<typeof setTimeout> | undefined;
           const abort = new AbortController();
           try {

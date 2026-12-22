@@ -91,14 +91,6 @@ export interface WorkerInputView {
 }
 export interface WorkerActivity {
     observedThroughSeq: number;
-    /** Committed results in this Worker's latest turn. Text is read separately. */
-    tools?: {
-        seq: number;
-        name: string;
-        path?: string;
-        description?: string;
-        isError: boolean;
-    }[];
     /** Latest committed task/dialogue input, not a guessed task summary. */
     latestInput?: WorkerInputView;
     /** Most recent committed or still-pending human input; excludes withdrawn input. */
