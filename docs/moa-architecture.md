@@ -49,7 +49,7 @@ MoA+ v0.4.1 在 DeepSeek Harness 中提供六个协调工具。主助手理解�
 
 ## 子助手状态
 
-`moa_observe` 的 `children` 列出直接子助手的 `workerId`、`name`、活动状态 `status` 和显示阶段 `phase`，有角色或独立工作树分支时还会返回 `role`、`workspaceBranch`。`status` 为 `busy`、`idle` 或 `null`（未知）。只有 `busy` 且有进展文本时才返回 `progressText`。前台已空闲但仍有后台任务待处理时，结果还会包含 `hasPendingBackground` 和 `backgroundJobs`。
+`moa_observe` 始终返回调用者的会话 ID（`callerId`）。还未分派任务时，`children` 是空数组。分派后，`children` 列出直接子助手的 `workerId`、`name`、活动状态 `status` 和显示阶段 `phase`，有角色或独立工作树分支时还会返回 `role`、`workspaceBranch`。`status` 为 `busy`、`idle` 或 `null`（未知）。只有 `busy` 且有进展文本时才返回 `progressText`。前台已空闲但仍有后台任务待处理时，结果还会包含 `hasPendingBackground` 和 `backgroundJobs`。
 
 指定历史窗口时另有 `history`。等待时还会返回 `reason`，说明工作已完成、等待被打断或超时。下表是宿主内部使用的生命周期状态。查询进展时请读取上面的 `status` 和 `phase`。
 

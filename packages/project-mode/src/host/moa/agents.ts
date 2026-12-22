@@ -821,6 +821,7 @@ export class MoAAgents {
             ({ acknowledgedLingering: _ack, ...child }) => child,
           );
           const snapshot = {
+            callerId: agent.id,
             children: publicChildren,
             ...(history ? { history } : {}),
           };

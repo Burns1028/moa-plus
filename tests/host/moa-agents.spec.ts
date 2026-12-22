@@ -704,6 +704,8 @@ it("Fork carries selected source history into a fresh child identity", async () 
 
 it("branches from the caller by default and honors only explicit member IDs", async () => {
   const f = await fixture();
+  const release = Promise.withResolvers<void>();
+  const accepted = Promise.withResolvers<void>();
   try {
     const { agent } = await f.ctx.agents.create({
       sessionId: SessionId("parent"),
@@ -715,6 +717,13 @@ it("branches from the caller by default and honors only explicit member IDs", as
       agent.followup(createUserMessage({ source: { kind: "user" }, content: [{ type: "text", text }] }));
       await agent.whenIdle();
     };
+    const observation = await f.ctx.tools.execute({
+      agent, name: "moa_observe", arguments: {}, callId: ToolCallId("empty-team"),
+      signal: new AbortController().signal,
+    });
+    expect(observation.isError).toBe(false);
+    const text = observation.content.find(b => b.type === "text");
+    expect(JSON.parse(text!.text)).toEqual({ callerId: agent.id, children: [] });
     await send("Earlier source fact");
     const tool = f.adapter.requests[0]!.tools!.find(t => t.name === "moa_branch")!;
     expect(tool.parameters.required).not.toContain("source");
@@ -723,9 +732,15 @@ it("branches from the caller by default and honors only explicit member IDs", as
     const branch = async (name: string, source?: string) => {
       const id = ToolCallId(name);
       let called = false;
-      f.adapter.handler = options => {
-        if (options.sessionId !== agent.id) return response("worker done");
-        if (called) return response("done");
+      f.adapter.handler = async options => {
+        if (options.sessionId !== agent.id) {
+          await release.promise;
+          return response("worker done");
+        }
+        if (called) {
+          accepted.resolve();
+          return response("done");
+        }
         called = true;
         const args = JSON.stringify({ source, name, task: "inspect", role: "Reader", workspace: "shared" });
         const block = { type: "tool-call" as const, id, name: "moa_branch", arguments: args };
@@ -744,7 +759,11 @@ it("branches from the caller by default and honors only explicit member IDs", as
     const roster = () => f.ctx.projectMode.controlForAgent(
       agent, { action: "list" }, "list", new AbortController().signal,
     );
-    expect((await branch("from-caller")).isError).not.toBe(true);
+    const pending = branch("from-caller");
+    await accepted.promise;
+    expect(await roster()).toHaveLength(1);
+    release.resolve();
+    expect((await pending).isError).not.toBe(true);
     const first = f.adapter.requests.find(r => r.sessionId !== agent.id)!;
     expect(JSON.stringify(first.messages)).toContain("Earlier source fact");
     expect(await roster()).toHaveLength(1);
@@ -760,6 +779,7 @@ it("branches from the caller by default and honors only explicit member IDs", as
     expect((await branch("blank-source", "   ")).isError).toBe(true);
     expect(await roster()).toHaveLength(2);
   } finally {
+    release.resolve();
     await f.dispose();
   }
 });

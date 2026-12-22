@@ -48,7 +48,7 @@ For both `moa_dispatch` and `moa_branch`, write the goal, scope limits and requi
 
 ### Choose a role by the tools needed
 
-Give the assignment a descriptive `name`, such as “trace the request” or “check the fix”. For new `moa_dispatch` and `moa_branch` calls, choose one of the three `role` values below. DSH determines which tools and permissions are available in the current session.
+Give the assignment a descriptive `name`, such as “trace the request” or “check the fix”. For new `moa_dispatch` and `moa_branch` calls, choose a `role` from the table below. DSH determines which tools and permissions are available in the current session.
 
 | Role | Tool access |
 | --- | --- |
@@ -160,7 +160,7 @@ Inspect direct managed children without running a model:
 
 `ids` defaults to all visible direct children. `wait` is `all` or `selected`. Omit it for an immediate query. Successful reports from the selected children stay in the native inbox until the group finishes. A user interruption, peer message, failed report or report outside the selection wakes the caller early. Native cancellation and timeout still apply. The default timeout is 30,000 ms. The waiting caller derives `Waiting` and Request remains `Running`. Explicit next-turn queue input stays queued. Protocol waits own their exit conditions and stay in the foreground.
 
-Results always include `children`. Request a history window to include `history`. Only a wait returns `reason`, one of `done`, `interrupted` or `timeout`.
+Results include the calling session's `callerId` and its `children`, even when the team is empty. Request a history window to include `history`. Only a wait returns `reason`, one of `done`, `interrupted` or `timeout`.
 
 | Field on each child | Meaning |
 | --- | --- |
