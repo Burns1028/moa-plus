@@ -234,7 +234,7 @@ export default class ProjectMode extends TypertRemoteService {
     );
     this.messageTool = createPeerMessenger(this.messages);
     this.moaTools = [
-      createWorkDispatcher(this.moa, this.messages),
+      createWorkDispatcher(this.moa),
       createContextBrancher(this.moa),
       createTeamObserver(this.moa),
       createWorkStopper(this.moa),

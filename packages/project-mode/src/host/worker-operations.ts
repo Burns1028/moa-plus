@@ -444,7 +444,7 @@ export class WorkerOperations {
           prompt: [
             {
               type: "text",
-              text: [options?.identity, req.task].filter(Boolean).join("\n\n"),
+              text: options ? `${options.identity}\n\n${req.task}` : req.task,
             },
           ],
           cwd:

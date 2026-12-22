@@ -102,7 +102,7 @@ it("continues the existing owner's work with the original report and no extra se
     if (reports().length < (continued ? 2 : 1)) return call({ wait: "all" }, "moa_observe");
     if (continued) return response("Done.");
     continued = true;
-    return call({ workerId: owner, task: "Resolve the missing row using its invoice." });
+    return call({ target: owner, message: "Resolve the missing row using its invoice.", delivery: "steer" }, "moa_message");
   };
   agent.followup(user("Reconcile the invoice."));
   await agent.whenIdle();
@@ -131,7 +131,7 @@ it("rejects a deleted owner without starting a replacement", async () => {
   adapter.handler = request => {
     if (called || request.sessionId !== agent.id) return response("Done.");
     called = true;
-    return call({ workerId: id, task: "Continue the previous work." });
+    return call({ target: id, message: "Continue the previous work." }, "moa_message");
   };
   agent.followup(user("Reconcile the invoice."));
   await agent.whenIdle();
@@ -217,7 +217,8 @@ it("offers parallel assignments for one answer and consumes both specialists' re
 
   const parent = adapter.requests.filter(r => r.sessionId === agent.id);
   const dispatch = parent[0]!.tools!.find(t => t.name === "moa_dispatch")!;
-  expect(dispatch.parameters.properties).toHaveProperty("workerId");
+  expect(dispatch.parameters.properties).not.toHaveProperty("workerId");
+  expect(dispatch.parameters.properties).not.toHaveProperty("source");
   expect(dispatch.parameters.properties).toHaveProperty("task");
   expect(dispatch.parameters.properties).not.toHaveProperty("tasks");
   expect(dispatch.parameters).not.toHaveProperty("properties.owner");
@@ -308,23 +309,33 @@ it.each([
   expect(agent.session.snapshotEvents().filter(e => e.type === "turn/start")).toHaveLength(1);
 });
 
-it("keeps one handoff and its report in a single native turn", async () => {
+it("branches from the named worker's evidence without a second read or extra native turn", async () => {
   const { ctx, agent, adapter, root } = await start({ backgroundStrategy: "new-message", backgroundAfterSeconds: 0 });
   await ctx.plugin(await import("@deepseek-ai/dsh-tool-fs"));
   const input = join(root, "input.txt"), output = join(root, "output.txt");
   await writeFile(input, "reference=Q-427");
   const goal = "Save the reference in output.txt and verify it.";
-  let sent = false;
+  let sent = false, branched = false;
   adapter.handler = request => {
     if (request.sessionId === agent.id) {
       if (!sent) {
         sent = true;
-        return call({ access: "read_write_and_run" }, "moa_branch");
+        return call({ access: "read_only", name: "source", task: "Read the reference." });
+      }
+      const report = request.messages.find(m => m.source.kind === "project-mode-result")?.source;
+      if (report?.kind !== "project-mode-result") return call({ wait: "all" }, "moa_observe");
+      if (!branched) {
+        branched = true;
+        return call({
+          source: report.workerId, access: "read_write_and_run",
+          name: "writer", task: "Save the reference to output.txt.",
+        }, "moa_branch");
       }
       return response("Complete.");
     }
     const tools = request.messages.filter(m => m.role === "tool");
     if (!tools.some(m => m.toolCallId === "read")) return call({ file_path: input }, "read");
+    if (!request.tools?.some(t => t.name === "write")) return response("Reference found.");
     if (!tools.some(m => m.toolCallId === "write")) {
       const id = JSON.stringify(tools).match(/reference=(Q-\d+)/)?.[1];
       return call({ file_path: output, content: id }, "write");
@@ -333,12 +344,14 @@ it("keeps one handoff and its report in a single native turn", async () => {
   };
   agent.followup(user(goal));
   await agent.whenIdle();
-  const child = adapter.requests.filter(r => r.sessionId !== agent.id);
-  expect(new Set(child.map(r => r.sessionId)).size).toBe(1);
-  expect(child).toHaveLength(3);
+  const workers = adapter.requests.filter(r => r.sessionId !== agent.id);
+  expect(new Set(workers.map(r => r.sessionId)).size).toBe(2);
+  const child = workers.filter(r => r.tools?.some(t => t.name === "write"));
+  expect(child).toHaveLength(2);
   const first = child[0]!.messages;
-  expect(JSON.stringify(first).split(goal)).toHaveLength(2);
-  const identity = first.flatMap(m => m.content).find(b => b.type === "text" && b.text.startsWith("Agent ID:"));
+  expect(JSON.stringify(first)).toContain("reference=Q-427");
+  expect(JSON.stringify(first)).not.toContain(goal);
+  const identity = first.flatMap(m => m.content).findLast(b => b.type === "text" && b.text.startsWith("Agent ID:"));
   expect(identity).toMatchObject({ type: "text", text: expect.stringMatching(/Role: LocalExecutor\n[\s\S]+Report to: dispatch/) });
   expect(await readFile(output, "utf8")).toBe("Q-427");
   const controller = new AbortController();
@@ -346,29 +359,29 @@ it("keeps one handoff and its report in a single native turn", async () => {
   try {
     const { value } = await timeline.next();
     expect(value.turns[0].inputs).toMatchObject([{
-      actor: "coordinator", notice: "handoff",
+      actor: "coordinator", displayText: "Save the reference to output.txt.",
     }]);
   } finally {
     controller.abort();
     await timeline.return?.();
   }
   const parent = adapter.requests.filter(r => r.sessionId === agent.id);
-  expect(parent).toHaveLength(2);
   expect(agent.session.snapshotEvents().filter(e => e.type === "turn/start")).toHaveLength(1);
-  const messages = JSON.stringify(parent[1]!.messages);
+  const messages = JSON.stringify(parent.at(-1)!.messages);
   expect(messages.match(/Saved Q-427\./g)).toHaveLength(1);
-  const result = parent[1]!.messages.find(m => m.role === "tool" && m.toolCallId === "moa_branch");
+  const result = parent.at(-1)!.messages.find(m => m.role === "tool" && m.toolCallId === "moa_branch");
   const block = result?.content[0];
   expect(block?.type === "text" && JSON.parse(block.text)).toMatchObject({
-    reason: "done", workerId: child[0]!.sessionId, tools: [{ name: "read" }, { name: "write" }],
+    reason: "done", workerId: child[0]!.sessionId, tools: [{ name: "write" }],
   });
 });
 
 it.each([
+  {},
   { task: "Only inspect the files." },
   { name: "review", task: "Independently repeat the checks." },
-  { source: "dispatch" },
-])("keeps scoped instructions out of a whole handoff without dropping them or launching a worker (%j)", async scope => {
+  { name: "review", task: "Review it.", source: "dispatch" },
+])("requires an existing direct worker for a branch before launching any session (%j)", async scope => {
   const { ctx, agent, adapter } = await start();
   let sent = false;
   adapter.handler = request => {

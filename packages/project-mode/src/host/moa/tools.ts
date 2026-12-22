@@ -147,17 +147,15 @@ const saved = z.strictObject({ ...assignment, role: z.enum(acceptedRoleEnum) });
 function resolveRole<T extends { access: keyof typeof accessRoles }>({ access, ...task }: T) {
   return { ...task, role: accessRoles[access] };
 }
-const followUp = z.strictObject({ workerId: z.string().trim().min(1), task: assignment.task });
 const newWork = z.union([grant.transform(resolveRole), saved]);
 const savedBatch = z.strictObject({ tasks: z.array(newWork).min(1).max(20) });
-const assignmentSchema = z.union([followUp, newWork, savedBatch]);
-// A handoff inherits its assignment. The published role-based API carried a named task and source.
+const assignmentSchema = z.union([grant.omit({ source: true, model: true }).transform(resolveRole), saved, savedBatch]);
+const source = z.string().trim().min(1);
 const branchSchema = z.union([
-  grant.pick({ access: true, workspace: true, effort: true }).transform(resolveRole),
-  saved.extend({ source: z.string().trim().min(1) }),
+  grant.omit({ reportTo: true, nested: true, model: true }).extend({ source }),
+  saved.extend({ source }),
 ]);
 const assignmentParameters = {
-  workerId: { type: "string", description: "Existing direct owner. Keeps its conversation, tools and workspace." },
   task: { type: "string", description: "Work for this owner." },
   name: { type: "string", description: "Short name of a new deliverable." },
   access: {
@@ -165,7 +163,6 @@ const assignmentParameters = {
     enum: Object.keys(accessRoles),
     description: "Tools for the complete deliverable, including verification. native_tools includes skills and integrations.",
   },
-  source: { type: "string", description: "Previous worker ID to copy its history and tool results into a new owner." },
   workspace: {
     type: "string",
     enum: ["shared", "isolated"],
@@ -180,23 +177,16 @@ const assignmentParameters = {
   nested: { type: "boolean" },
 } as const;
 
-export function createWorkDispatcher(agents: MoAAgents, broker: MoAMessageBroker) {
+export function createWorkDispatcher(agents: MoAAgents) {
   return defineTool({
     name: moaToolNames.dispatch,
-    description: "Continue with {workerId, task} or assign one new deliverable with {name, access, task}. Independent assignments run in parallel.",
+    description: "Assign one new deliverable with {name, access, task}. Independent assignments run in parallel.",
     parameters: assignmentParameters,
     output,
     async execute(args, exec) {
       if (!exec.agent) throw new Error("moa/agent-required");
       const item = assignmentSchema.parse(args);
       const operation = toolOperationId(exec);
-      if ("workerId" in item) {
-        agents.requireActiveChild(exec.agent, SessionId(item.workerId));
-        await broker.send(exec.agent, {
-          target: item.workerId, message: item.task, delivery: "steer", mode: "notify",
-        }, operation, exec.signal);
-        return JSON.stringify({ workerId: item.workerId, continued: true });
-      }
       const tasks = "tasks" in item ? item.tasks : [item];
       const receipts = await agents.dispatch(exec.agent, tasks, operation, exec.signal);
       return JSON.stringify("tasks" in item ? receipts : receipts[0]);
@@ -208,8 +198,11 @@ export function createContextBrancher(agents: MoAAgents) {
   return defineTool({
     name: moaToolNames.branch,
     description:
-      "Hand off the entire request with its history and wait for the owner's report or an incoming message.",
+      "Fork a direct worker's committed conversation and tool results for a new task. Wait for its report or an incoming message.",
     parameters: {
+      source: { type: "string", required: true, description: "Source worker ID from the caller's direct children." },
+      name: { ...assignmentParameters.name, required: true },
+      task: { ...assignmentParameters.task, required: true },
       access: assignmentParameters.access,
       workspace: assignmentParameters.workspace,
       effort: assignmentParameters.effort,
@@ -217,16 +210,15 @@ export function createContextBrancher(agents: MoAAgents) {
     output,
     async execute(args, exec) {
       if (!exec.agent) throw new Error("moa/agent-required");
-      const item = branchSchema.parse(args);
+      const { source, ...item } = branchSchema.parse(args);
       const operation = toolOperationId(exec);
-      if ("source" in item) {
-        const { source, ...assignment } = item;
-        return JSON.stringify(await agents.branch(
-          exec.agent, SessionId(source), assignment, operation, exec.signal,
-        ));
-      }
+      const id = SessionId(source);
+      // Published role-based forks use explicit member IDs and return on admission.
+      if ("role" in item)
+        return JSON.stringify(await agents.branch(exec.agent, id, item, operation, exec.signal));
+      agents.requireActiveChild(exec.agent, id);
       const receipt = await agents.branch(
-        exec.agent, exec.agent.id, { ...item, name: item.role, task: "" }, operation, exec.signal,
+        exec.agent, id, resolveRole(item), operation, exec.signal,
       );
       const { reason, children } = await agents.observe(exec.agent, {
         ids: [receipt!.workerId], wait: "all", timeoutMs: null,

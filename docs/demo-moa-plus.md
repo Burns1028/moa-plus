@@ -30,7 +30,7 @@ The fixture starts with one failing feature test. These steps use the v0.4.1 too
 
 Send the Coordinator:
 
-> Finish TASK.md in the shared workspace. Use `moa_dispatch` to assign two Executors in one batch. Exporter owns note-bundle.mjs and the tests. Docs owns docs/usage.md. Have them agree on the `--sort title` interface through `moa_message`. Ask Exporter to run `npm test` and `npm run demo` and report the exit codes. Ask Docs to include the accepted interface and test command in the guide. Keep the work local with the existing dependencies and leave changes uncommitted.
+> Finish TASK.md in the shared workspace. Make two independent `moa_dispatch` calls. Exporter owns note-bundle.mjs and the tests. Docs owns docs/usage.md. Have them agree on the `--sort title` interface through `moa_message`. Ask Exporter to run `npm test` and `npm run demo` and report the exit codes. Ask Docs to include the accepted interface and test command in the guide. Keep the work local with the existing dependencies and leave changes uncommitted.
 
 Open Docs and send:
 

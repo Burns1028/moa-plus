@@ -93,7 +93,7 @@ export interface TeamObservation {
   ids?: string[];
   resultSeqs?: number[];
   wait?: "all" | "selected";
-  /** A whole-request handoff is bounded by the native tool signal. */
+  /** A branch waits until its native tool signal ends or the inbox changes. */
   timeoutMs?: number | null;
   history?: { offset: number; limit: number };
 }

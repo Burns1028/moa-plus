@@ -22,11 +22,11 @@ The Coordinator can answer directly from the conversation. For a debugging task,
 
 MoA+ adds six coordination tools to DSH.
 
-- **Delegate and branch.** `moa_dispatch` assigns one deliverable or continues with its owner using `workerId` and `task`. Independent calls can run in parallel. `moa_branch` hands off the entire request with the current conversation's committed history.
-- **Exchange messages.** `moa_message` connects participants. `moa_send_user_message` lets the Coordinator share an important update with you while work continues.
+- **Delegate and branch.** `moa_dispatch` starts one Worker per deliverable. Independent calls can run in parallel. `moa_branch` starts a new Worker for a specific follow-up using a direct Worker’s conversation and tool results.
+- **Exchange messages.** Use `moa_message` to continue with the same Worker or ask a question. `moa_send_user_message` lets the Coordinator share an important update with you while work continues.
 - **Follow and stop work.** `moa_observe` reads progress or waits for reports. `moa_stop` stops a Worker and can give it a revised task.
 
-Name each assignment for the work it covers. Use [`access`](docs/tool-api.md#choose-a-role-by-the-tools-needed) to select the DSH tools needed for the whole assignment. Saved calls can keep `role` in place of `access`. The following role names still appear in Worker records.
+Name each assignment for the work it covers. Use [`access`](docs/tool-api.md#choose-a-role-by-the-tools-needed) to select the DSH tools needed for the whole assignment. The Coordinator decides how to divide the work. The following role names appear in Worker records.
 
 - **Reader** searches local files and reads text and images.
 - **Editor** reads and writes local files using DSH file tools. It can turn existing material into a report without running commands.

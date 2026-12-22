@@ -803,11 +803,9 @@ it("replays published role-based branches from explicit member IDs", async () =>
     expect(JSON.parse(text!.text)).toEqual({ callerId: agent.id, children: [] });
     await send("Earlier source fact");
     const tool = f.adapter.requests[0]!.tools!.find(t => t.name === "moa_branch")!;
-    expect(tool.parameters.required ?? []).not.toContain("source");
-    expect(tool.parameters.properties).not.toHaveProperty("task");
-    expect(tool.parameters.properties).not.toHaveProperty("name");
+    expect(tool.parameters.required).toEqual(expect.arrayContaining(["source", "task", "name"]));
     expect(tool.parameters.properties).toHaveProperty("access");
-    expect(tool.parameters.properties).not.toHaveProperty("source");
+    expect(tool.parameters.properties).toHaveProperty("source");
 
     const branch = async (name: string, source: string, task: string) => {
       const id = ToolCallId(name);

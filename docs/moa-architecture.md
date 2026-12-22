@@ -16,14 +16,14 @@ MoA+ v0.4.1 在 DeepSeek Harness 中提供六个协调工具。主助手理解�
 | `read_write` | `Editor` | 用原生文件工具读写本地文件，不能运行命令。 |
 | `read_and_search_web` | `Researcher` | 只读检索网页和文件。 |
 
-核对截图和日志可用 `read_only`。如果同一人要复现故障、修改代码并运行测试，可以直接用 `moa_branch` 交接，参数只需 `{"access":"read_write_and_run"}`。
+核对截图和日志可用 `read_only`。如果同一人要复现故障、修改代码并运行测试，分派时可直接选择 `read_write_and_run`。
 
 默认开启 `thinCoordinator`。主助手分配任务并汇总结果。具备权限的子助手在自己的会话中处理文件、运行命令、调用技能和管理待办或目标。DSH 原生目标属于各自的会话。如果需要主助手直接管理原生目标或使用执行工具，请设置 `thinCoordinator: false`。
 
 ## 从分工到答复
 
-1. **整件交接。** `moa_branch` 把当前请求和已提交的会话记录交给一名新助手执行、验证，无需重述任务。用 `access` 选择权限，按需设置 `workspace` 和 `effort`。
-2. **分项与续做。** `moa_dispatch` 每次分派一个目标，返回一份回执。独立目标可并行调用。新建时用 `name` 命名交付物，用 `access` 选择权限，在 `task` 中写明范围和所需证据。换人接手时可用 `source` 复制原负责人的记录和工具结果。原负责人续做只传 `workerId` 和 `task`，沿用其会话、权限和工作区。
+1. **新建任务。** `moa_dispatch` 每次为一个交付目标新建一名助手，返回一份回执。用 `name` 命名交付物，在 `task` 中写明范围和所需证据，用 `access` 选择权限。独立任务可并行调用。主助手自主决定如何拆分，插件不按题型派工，也不拦截重复调用。
+2. **沿用证据。** 原助手继续工作时，用 `moa_message` 把后续要求发给它。需要新助手基于已有证据处理另一项明确任务时，用 `moa_branch`。从 `moa_observe` 返回的直属子助手中选取 `workerId` 作为 `source`，同时传入 `name`、`task` 和 `access`。新助手继承该子助手已提交的对话和工具结果，调用等待任务完成或被打断。
 3. **沟通。** 助手之间用 `moa_message` 发送通知或提问。`steer` 在下一个安全步骤插入，`queue` 留到后续轮次。接收方用 `reply_to` 回答时，请求返回 `answered`。如果接收方处理请求后随任务完成自动回报，请求返回 `reported`，正文由原生收件箱投递一次。你也可以直接进入子会话补充要求。
 4. **观察与调整。** `moa_observe` 可查看进度、读取指定历史片段，或等待完成、来信和超时。要中止一条工作线，用 `moa_stop` 等待旧执行退出。可以保留原助手、转交新任务，或明确销毁该分支。
 5. **交付。** 主助手可以通过 `moa_send_user_message` 同步会影响结果的重要进展。子助手完成后自动汇报。主助手核对证据，有缺口时向原负责人追问，需要独立判断时再把具体问题交给另一名子助手。最终结果通过 DSH 原生答复给出。
@@ -43,8 +43,8 @@ MoA+ v0.4.1 在 DeepSeek Harness 中提供六个协调工具。主助手理解�
 ## 从旧版升级
 
 - **保留旧环境和会话。** 使用[新版安装步骤](quickstart.md)在新目录中准备 Web 环境。Desktop Next 请先退出应用，完整备份后按[原生兼容说明](native-compatibility.md)检查运行时。仅替换插件可能遗漏配套的原生改动。
-- **更新自定义提示词。** 整件交接用 `moa_branch`，分项和续做用 `moa_dispatch`，每次传一个目标。旧配置中的 `completionVerification`、`maxVerificationReworks`、`verificationTimeoutMs` 可以移除。
-- **检查保存的任务模板。** 创建助手时，旧模板可沿用 `role` 代替 `access`。旧版 `moa_branch` 的 `name`、`task`、`source` 和 `model` 仍可解析。旧版 `moa_dispatch` 的 `tasks` 数组仅用于新建 1 至 20 个任务，返回回执数组。同批共享工作区的助手仍能看到彼此的名称和会话 ID，分工表不含任务正文或独立工作区的分工。
+- **更新自定义提示词。** 用 `moa_dispatch` 新建任务，用 `moa_message` 让原助手续做。`moa_branch` 需要明确指定直属子助手作为历史来源。旧配置中的 `completionVerification`、`maxVerificationReworks`、`verificationTimeoutMs` 可以移除。
+- **检查保存的任务模板。** v0.4.0 使用 `role` 的 `tasks` 批量调用仍可用。旧版具名分支保留 `name`、`task`、`role` 和 `source`，可指定任一有效成员作为历史来源，仍在任务受理后立即返回回执。
 - **确认写入位置。** 把原有的 `workspace: "auto"` 改成 `"shared"` 或 `"isolated"`。并行写入默认也使用同一目录。独立工作树中的修改需要先用 Git 检查、合入，再销毁子助手。
 - **保留需要的成果。** 新会话默认完整回传报告，不再创建笔记和共享上下文模板。若旧配置中已设置 `workerReportInlineMaxChars`，移除该项即可恢复完整投递。需要复用的结论可以交给 `Editor` 写入项目文件，也可以直接追问原助手。
 

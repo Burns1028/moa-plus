@@ -2273,7 +2273,7 @@ var WorkerOperations = class {
 					parent: agent,
 					prompt: [{
 						type: "text",
-						text: [options?.identity, req.task].filter(Boolean).join("\n\n")
+						text: options ? `${options.identity}\n\n${req.task}` : req.task
 					}],
 					cwd: options?.cwd ?? this.host.ctx.workingDirectory.get(agent.session)
 				}
@@ -3549,27 +3549,23 @@ function resolveRole({ access, ...task }) {
 		role: accessRoles[access]
 	};
 }
-const followUp = z.strictObject({
-	workerId: z.string().trim().min(1),
-	task: assignment.task
-});
 const newWork = z.union([grant.transform(resolveRole), saved]);
 const savedBatch = z.strictObject({ tasks: z.array(newWork).min(1).max(20) });
 const assignmentSchema = z.union([
-	followUp,
-	newWork,
+	grant.omit({
+		source: true,
+		model: true
+	}).transform(resolveRole),
+	saved,
 	savedBatch
 ]);
-const branchSchema = z.union([grant.pick({
-	access: true,
-	workspace: true,
-	effort: true
-}).transform(resolveRole), saved.extend({ source: z.string().trim().min(1) })]);
+const source = z.string().trim().min(1);
+const branchSchema = z.union([grant.omit({
+	reportTo: true,
+	nested: true,
+	model: true
+}).extend({ source }), saved.extend({ source })]);
 const assignmentParameters = {
-	workerId: {
-		type: "string",
-		description: "Existing direct owner. Keeps its conversation, tools and workspace."
-	},
 	task: {
 		type: "string",
 		description: "Work for this owner."
@@ -3582,10 +3578,6 @@ const assignmentParameters = {
 		type: "string",
 		enum: Object.keys(accessRoles),
 		description: "Tools for the complete deliverable, including verification. native_tools includes skills and integrations."
-	},
-	source: {
-		type: "string",
-		description: "Previous worker ID to copy its history and tool results into a new owner."
 	},
 	workspace: {
 		type: "string",
@@ -3607,29 +3599,16 @@ const assignmentParameters = {
 	},
 	nested: { type: "boolean" }
 };
-function createWorkDispatcher(agents, broker) {
+function createWorkDispatcher(agents) {
 	return defineTool({
 		name: moaToolNames.dispatch,
-		description: "Continue with {workerId, task} or assign one new deliverable with {name, access, task}. Independent assignments run in parallel.",
+		description: "Assign one new deliverable with {name, access, task}. Independent assignments run in parallel.",
 		parameters: assignmentParameters,
 		output,
 		async execute(args, exec) {
 			if (!exec.agent) throw new Error("moa/agent-required");
 			const item = assignmentSchema.parse(args);
 			const operation = toolOperationId(exec);
-			if ("workerId" in item) {
-				agents.requireActiveChild(exec.agent, SessionId(item.workerId));
-				await broker.send(exec.agent, {
-					target: item.workerId,
-					message: item.task,
-					delivery: "steer",
-					mode: "notify"
-				}, operation, exec.signal);
-				return JSON.stringify({
-					workerId: item.workerId,
-					continued: true
-				});
-			}
 			const tasks = "tasks" in item ? item.tasks : [item];
 			const receipts = await agents.dispatch(exec.agent, tasks, operation, exec.signal);
 			return JSON.stringify("tasks" in item ? receipts : receipts[0]);
@@ -3639,8 +3618,21 @@ function createWorkDispatcher(agents, broker) {
 function createContextBrancher(agents) {
 	return defineTool({
 		name: moaToolNames.branch,
-		description: "Hand off the entire request with its history and wait for the owner's report or an incoming message.",
+		description: "Fork a direct worker's committed conversation and tool results for a new task. Wait for its report or an incoming message.",
 		parameters: {
+			source: {
+				type: "string",
+				required: true,
+				description: "Source worker ID from the caller's direct children."
+			},
+			name: {
+				...assignmentParameters.name,
+				required: true
+			},
+			task: {
+				...assignmentParameters.task,
+				required: true
+			},
 			access: assignmentParameters.access,
 			workspace: assignmentParameters.workspace,
 			effort: assignmentParameters.effort
@@ -3648,17 +3640,12 @@ function createContextBrancher(agents) {
 		output,
 		async execute(args, exec) {
 			if (!exec.agent) throw new Error("moa/agent-required");
-			const item = branchSchema.parse(args);
+			const { source, ...item } = branchSchema.parse(args);
 			const operation = toolOperationId(exec);
-			if ("source" in item) {
-				const { source, ...assignment } = item;
-				return JSON.stringify(await agents.branch(exec.agent, SessionId(source), assignment, operation, exec.signal));
-			}
-			const receipt = await agents.branch(exec.agent, exec.agent.id, {
-				...item,
-				name: item.role,
-				task: ""
-			}, operation, exec.signal);
+			const id = SessionId(source);
+			if ("role" in item) return JSON.stringify(await agents.branch(exec.agent, id, item, operation, exec.signal));
+			agents.requireActiveChild(exec.agent, id);
+			const receipt = await agents.branch(exec.agent, id, resolveRole(item), operation, exec.signal);
 			const { reason, children } = await agents.observe(exec.agent, {
 				ids: [receipt.workerId],
 				wait: "all",
@@ -4367,11 +4354,7 @@ function birthIdentity(record, worker) {
 	}
 	return {
 		messageId: assignment.messageId,
-		prefixes,
-		handoff: descriptor.forkOperation && !worker.description && typeof descriptor.role === "string" ? identityMessage({
-			...identity,
-			role: descriptor.role
-		}) : void 0
+		prefixes
 	};
 }
 /** Project only exactly verified wrappers; durable dialogue text stays intact. */
@@ -4425,13 +4408,11 @@ async function readWorkerTimeline(host, parentId, workerId, limit, signal) {
 			});
 			if (event.type === "user/message" && (event.data.source.kind === "user" || event.data.source.kind === "project-mode-assignment" || event.data.source.kind === "moa-message")) {
 				const presentation = displayText(event.data, birth);
-				const handoff = birth?.messageId === event.data.id && event.data.content.length === 1 && event.data.content[0]?.type === "text" && event.data.content[0].text === birth.handoff;
 				current.inputs.push({
 					id: event.data.id,
 					seq: event.seq,
 					time: event.time,
 					...messageContent(host.ctx, event.data.content),
-					...handoff ? { notice: "handoff" } : {},
 					...presentation === void 0 ? {} : { displayText: presentation },
 					actor: event.data.source.kind === "moa-message" ? event.data.source.senderId === record.project.coordinatorSessionId ? "coordinator" : "agent" : assignments.has(event.data.id) || event.data.source.kind === "project-mode-assignment" ? "coordinator" : "user"
 				});
@@ -5070,7 +5051,7 @@ let ProjectMode = (() => {
 			}, signal));
 			this.messageTool = createPeerMessenger(this.messages);
 			this.moaTools = [
-				createWorkDispatcher(this.moa, this.messages),
+				createWorkDispatcher(this.moa),
 				createContextBrancher(this.moa),
 				createTeamObserver(this.moa),
 				createWorkStopper(this.moa)

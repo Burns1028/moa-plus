@@ -24,7 +24,9 @@ flowchart TB
 
 The Coordinator decides who handles each part of a task. By default, it delegates file discovery, inspection, editing and commands to Workers. Native DSH owns execution ordering, inbox admission, resource cleanup and permissions.
 
-The Coordinator hands the current request to one Worker through `moa_branch`. Each `moa_dispatch` call assigns one deliverable or continues a direct Worker by ID. Independent calls can run in parallel. A new assignment with `source` uses the same native fork as `moa_branch`. Each admission owns its history snapshot. An Editor can deliver files using native file tools alone. Executors can also run commands and inspect their own jobs. Each change has one writer. The Coordinator can answer from available context. With `thinCoordinator: false`, it can also inspect files and execute permitted tools itself. `moa_observe` supplies the native interruptible wait. The five optional [orchestration prompts](orchestration.md) add task-specific collaboration instructions as editable user text, while the native runtime continues to own execution.
+The Coordinator chooses how to divide the work. MoA+ does not classify tasks or intercept calls to prevent duplicate investigations. Each `moa_dispatch` call starts one Worker for a new deliverable. Independent calls can run in parallel. `moa_message` continues with the same Worker. `moa_branch` starts a new Worker from a direct child’s committed history for a distinct follow-up.
+
+An Editor can deliver files using native file tools alone. Executors can also run commands and inspect their own jobs. Each change has one writer. The Coordinator can answer from available context. With `thinCoordinator: false`, it can also inspect files and execute permitted tools itself. `moa_observe` supplies the native interruptible wait. The five optional [orchestration prompts](orchestration.md) add task-specific collaboration instructions as editable user text, while the native runtime continues to own execution.
 
 ## Reading order
 
@@ -88,15 +90,15 @@ The Host's internal five-state lifecycle is derived from native activity, approv
 
 `ProjectLifecycle.setEnabled → native maintenance → project record → prepareAgent → scoped tools and background bindings`.
 
-The first owned turn locks mode identity. Creation and mode enable await bindings before native tool-schema assembly. New Workers receive `access`, resolved to a role ID before admission. Saved calls can supply `role` instead. The descriptor, Worker identity and observation results retain the original role IDs. The Coordinator receives six coordination tools. A Worker can message peers and only gets child management controls if its creator enables `nested`. Draft disable/unload reverses scoped contributions and drains owned work without editing global preferences.
+The first owned turn locks mode identity. Creation and mode enable await bindings before native tool-schema assembly. The Host resolves `access` to a role ID before admission. The descriptor, Worker identity and observation results retain that ID. The Coordinator receives six coordination tools. A Worker can message peers and only gets child management controls if its creator enables `nested`. Draft disable/unload reverses scoped contributions and drains owned work without editing global preferences.
 
 The Client expands a collaboration template into editable text on click, Enter or Tab. This input is scoped to enabled MoA Coordinators. Ordinary file references, uploads, queue/steer and native Send are unchanged. The Coordinator assigns each member a scope through `moa_dispatch` with `name`, `access` and `task`. The Worker collecting reports is created first so later members can use its actual ID as `reportTo`. That reporting edge leaves direct-child management with the creator.
 
-`moa_dispatch` and `moa_branch` reserve stable identities for new Workers and persist workspace facts before native activation. `moa_branch` exposes `access` and optional `workspace` and `effort`. It appends the new identity after the caller’s history, leaving the original request intact. Use `moa_dispatch` with `source` to inherit another member’s history.
+`moa_dispatch` and `moa_branch` reserve stable identities and persist workspace facts before native activation. Dispatch returns one admission receipt. A branch requires a direct Worker’s `workerId` as `source`, plus `name`, `task` and `access`. The Host appends the new identity and assignment after the source history, then waits for completion or interruption.
 
-`moa_dispatch` returns one receipt. A call with only `workerId` and `task` continues an active direct Worker through the message broker with its workspace, history and access intact.
+`moa_message` delivers follow-ups through the existing broker. The original Worker retains its workspace, conversation and access.
 
-Saved `tasks` arrays still create up to twenty new Workers and return an array of receipts. In this legacy form, Workers sharing the batch and workspace see one another’s names and IDs. The list excludes assignment text and isolated Workers.
+For v0.4.0 compatibility, saved `tasks` arrays with `role` return an array of receipts. Named branches with `role` and an explicit `source` can still use any valid member’s history and return the original asynchronous receipt.
 
 `WorkerOperations` prepares an assignment before accepting input, records its native receipt, and establishes capsule participation. Per-Worker mutation ordering ends after admission. The branch recovery seed is removed only after confirmed native acceptance. Uncertain acceptance is reconciled against persisted native evidence before retrying.
 
