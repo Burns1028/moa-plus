@@ -169,7 +169,7 @@ Results include the calling session's `callerId` and its `children`, even when t
 
 Each observed Worker with recorded tool results includes `tools` for up to 20 recent results in its current or latest turn. Group waits and individual queries use the same committed history, independent of report delivery. Each entry includes the native sequence number, tool name and tool error flag. A file path or shell description may be available. The error flag alone does not establish whether tests passed.
 
-For a closer look, `{"ids":["<worker-id>"],"result_seqs":[21,33]}` retrieves the recorded output text in `results`. Select up to 20 results from one direct child. A result or dialogue query omits the tool index. These are historical observations. The query does not execute commands or open the files again. A branch's inherited events belong to the source session.
+For a closer look, `{"ids":["<worker-id>"],"result_seqs":[21,33]}` retrieves the recorded output text in `results`. Successful file changes include available DSH `diffs`. For a new file created by `write`, the successful creation receipt identifies the submitted file content. Select up to 20 results from one direct child. A result or dialogue query omits the tool index. These historical observations reflect the time of the operation. The query does not execute commands or open the files again. A branch's inherited events belong to the source session.
 
 | Field on each child | Meaning |
 | --- | --- |

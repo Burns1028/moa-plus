@@ -43,7 +43,7 @@ export function createTeamObserver(agents: MoAAgents) {
       result_seqs: {
         type: "array",
         items: { type: "integer" },
-        description: "Read recorded outputs by tools[].seq for one worker in ids. Up to 20 results.",
+        description: "Retrieve recorded outputs and file changes by tools[].seq for one worker in ids. Up to 20 results.",
       },
       wait: {
         type: "string",

@@ -427,6 +427,44 @@ it("hands a Reader's committed evidence only to the selected Executor in a mixed
   expect(inherited.isError).toBe(true);
 });
 
+it("returns created text and committed edit hunks on explicit inspection without rereading the file", async () => {
+  const { ctx, agent, adapter, root } = await start();
+  await ctx.plugin(await import("@deepseek-ai/dsh-tool-fs"));
+  const file = join(root, "receipt.txt");
+  let assigned = false;
+  adapter.handler = request => {
+    if (request.sessionId === agent.id) {
+      if (assigned) return response("Done.");
+      assigned = true;
+      return call({ name: "receipt", access: "read_write", task: "Create and revise the receipt." });
+    }
+    const count = request.messages.filter(m => m.role === "tool").length;
+    if (count === 0) return call({ file_path: file, content: "invoice-472" }, "write");
+    if (count === 1) return call({ file_path: file, old_string: "invoice-472", new_string: "invoice-963" }, "edit");
+    return response("Revised.");
+  };
+  agent.followup(user("Prepare the receipt."));
+  await agent.whenIdle();
+  expect(await readFile(file, "utf8")).toBe("invoice-963");
+  await writeFile(file, "unrelated-later-change");
+  const observe = async (args: object, id: string) => {
+    const result = await ctx.tools.execute({
+      agent, name: "moa_observe", callId: ToolCallId(id), arguments: args,
+      signal: new AbortController().signal,
+    });
+    return JSON.parse(result.content.find(b => b.type === "text")!.text).children[0];
+  };
+  const owner = await observe({}, "index");
+  expect(JSON.stringify(owner)).not.toContain("invoice-");
+  const seqs = owner.tools.map((tool: { seq: number }) => tool.seq);
+  const { results } = await observe({ ids: [owner.workerId], result_seqs: seqs }, "changes");
+  expect(results).toMatchObject([
+    { diffs: [{ oldText: null, newText: "invoice-472" }] },
+    { diffs: [{ oldText: "invoice-472", newText: "invoice-963" }] },
+  ]);
+  expect(JSON.stringify(results)).not.toContain("unrelated-later-change");
+});
+
 it("reveals a direct child's committed tool output only for an explicit result sequence", async () => {
   const { ctx, agent, adapter, root } = await start();
   await ctx.plugin(await import("@deepseek-ai/dsh-tool-fs"));

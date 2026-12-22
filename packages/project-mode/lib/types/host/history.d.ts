@@ -3,10 +3,23 @@ import type { WorkerHistoryPage } from "../shared/index.ts";
 import type { HostAccess } from "./host-access.ts";
 /** The caller has selected direct children. Only materialize evidence at the end of a wait. */
 export declare function toolHistory(host: HostAccess, workerId: SessionId, signal: AbortSignal, seqs?: number[]): Promise<{
-    results: {
+    results: ({
         seq: number;
         text: string;
-    }[];
+        diffs?: undefined;
+    } | {
+        seq: number;
+        text: string;
+        diffs: import("@deepseek-ai/dsh-util-values").JsonValue[];
+    } | {
+        seq: number;
+        text: string;
+        diffs: {
+            path: string;
+            oldText: null;
+            newText: string;
+        }[];
+    })[];
     tools?: undefined;
 } | {
     tools: {

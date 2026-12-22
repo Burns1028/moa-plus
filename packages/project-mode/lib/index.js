@@ -1130,10 +1130,43 @@ function recordedResults(events, inherited, seqs) {
 	return [...new Set(seqs)].map((seq) => {
 		const event = events[seq];
 		if (seq < inherited || event?.seq !== seq || event.type !== "tool/result") throw new Error("moa/tool-result-not-found");
-		const { message } = event.data;
+		const { message, meta } = event.data;
+		const text = message.content.filter((block) => block.type === "text").map((block) => block.text).join("\n");
+		if (message.isError || !meta || typeof meta !== "object" || Array.isArray(meta) || !Array.isArray(meta.diffs)) return {
+			seq,
+			text
+		};
+		if (meta.diffs.length) return {
+			seq,
+			text,
+			diffs: meta.diffs
+		};
+		if (meta.operation === "create" && typeof meta.path === "string") {
+			const call = events.findLast((e) => e.seq < seq && e.seq >= inherited && e.type === "tool/call" && e.data.callId === message.toolCallId);
+			if (call?.type === "tool/call" && call.data.name === "write") {
+				let content;
+				try {
+					content = JSON.parse(call.data.arguments)?.content;
+				} catch {
+					return {
+						seq,
+						text
+					};
+				}
+				if (typeof content === "string") return {
+					seq,
+					text,
+					diffs: [{
+						path: meta.path,
+						oldText: null,
+						newText: content
+					}]
+				};
+			}
+		}
 		return {
 			seq,
-			text: message.content.filter((block) => block.type === "text").map((block) => block.text).join("\n")
+			text
 		};
 	});
 }
@@ -3415,7 +3448,7 @@ function createTeamObserver(agents) {
 			result_seqs: {
 				type: "array",
 				items: { type: "integer" },
-				description: "Read recorded outputs by tools[].seq for one worker in ids. Up to 20 results."
+				description: "Retrieve recorded outputs and file changes by tools[].seq for one worker in ids. Up to 20 results."
 			},
 			wait: {
 				type: "string",

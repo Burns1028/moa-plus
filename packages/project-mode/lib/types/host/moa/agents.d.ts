@@ -87,10 +87,23 @@ export declare class MoAAgents {
         history?: import("../../shared/index.ts").WorkerHistoryPage[] | undefined;
         callerId: SessionId;
         children: ({
-            results: {
+            results: ({
                 seq: number;
                 text: string;
-            }[];
+                diffs?: undefined;
+            } | {
+                seq: number;
+                text: string;
+                diffs: import("@deepseek-ai/dsh-util-values").JsonValue[];
+            } | {
+                seq: number;
+                text: string;
+                diffs: {
+                    path: string;
+                    oldText: null;
+                    newText: string;
+                }[];
+            })[];
             tools?: undefined;
             hasPendingBackground?: boolean | undefined;
             backgroundJobs?: {
