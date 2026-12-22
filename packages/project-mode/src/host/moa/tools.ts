@@ -135,7 +135,7 @@ const assignment = z.object({
   model: optionalText,
 }).strict();
 const assignmentSchema = z.object({ tasks: z.array(assignment).min(1).max(20) });
-const branchSchema = assignment.extend({ source: z.string().trim().min(1) });
+const branchSchema = assignment.extend({ source: z.string().trim().min(1).optional() });
 const assignmentParameters = {
   name: { type: "string", required: true },
   task: { type: "string", required: true },
@@ -144,7 +144,7 @@ const assignmentParameters = {
     required: true,
     enum: publicRoleEnum,
     description:
-      "Executor runs commands, edits and tests. Reader reads local files and images. Researcher reads files and web sources.",
+      "Reader reads local files and images. Editor reads and writes files. Executor runs commands, edits code and tests changes. Researcher reads files and web sources.",
   },
   workspace: {
     type: "string",
@@ -164,7 +164,7 @@ const assignmentParameters = {
 export function createWorkDispatcher(agents: MoAAgents) {
   return defineTool({
     name: moaToolNames.dispatch,
-    description: "Assign complete tasks to specialists. Independent assignments run in parallel.",
+    description: "Start specialists with fresh conversations. Independent assignments run in parallel.",
     parameters: {
       tasks: {
         type: "array",
@@ -197,12 +197,11 @@ export function createContextBrancher(agents: MoAAgents) {
   return defineTool({
     name: moaToolNames.branch,
     description:
-      "Fork a specialist with a new identity from a project member's committed history.",
+      "Start a specialist with a copy of a member's committed conversation and tool results.",
     parameters: {
       source: {
         type: "string",
-        required: true,
-        description: "Source agent session ID",
+        description: "Source session ID. Defaults to the calling agent.",
       },
       ...assignmentParameters,
     },
@@ -213,7 +212,7 @@ export function createContextBrancher(agents: MoAAgents) {
       return JSON.stringify(
         await agents.branch(
           exec.agent,
-          SessionId(source),
+          source === undefined ? exec.agent.id : SessionId(source),
           item,
           toolOperationId(exec),
           exec.signal,

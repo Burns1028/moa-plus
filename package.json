@@ -128,7 +128,7 @@
   "engines": {
     "node": ">=24.9.0"
   },
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Coordinate parallel Workers in DeepSeek Harness, guide them in their own conversations, and get one answer in the main chat.",
   "keywords": [
     "deepseek",

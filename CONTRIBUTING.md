@@ -4,7 +4,7 @@ Start with [MOA responsibilities](docs/moa-architecture.md), the [code architect
 
 ## Local setup
 
-Use Node 24.9+, npm and Git. MoA+ v0.4.0 has separate compatibility profiles for DSH 0.2.1-rc.3 (22 packages, 50 paths) and DSH 0.2.2-rc.1 / Desktop Next (33 packages, 38 paths). Build the plugin and prepare its runtime from the same checkout, even when two builds share a version number. See [native compatibility](docs/native-compatibility.md) for platform requirements.
+Use Node 24.9+, npm and Git. MoA+ v0.4.1 has separate compatibility profiles for DSH 0.2.1-rc.3 (22 packages, 50 paths) and DSH 0.2.2-rc.1 / Desktop Next (33 packages, 38 paths). Build the plugin and prepare its runtime from the same checkout, even when two builds share a version number. See [native compatibility](docs/native-compatibility.md) for platform requirements.
 
 ```sh
 npm ci
@@ -20,7 +20,7 @@ Submit changes from a branch through a pull request. `main` requires the GitHub 
 
 Edit `packages/project-mode/src`; generated `lib` artifacts are committed for Git installation. Build to regenerate them. Keep plugin state schemas separate from public view types, and keep execution state owned by DSH.
 
-Role instructions live in `host/prompts/`. The six model-facing tools live in `host/moa/tools.ts`. Message routing and recovery belong in `messages.ts`, Agent controls in `agents.ts`, and durable result delivery in `host/completion-outbox.ts`. Let the Coordinator decide when another Worker should check a claim. Exercise the `tasks` array for both single and parallel assignments. When testing multiple writers, cover shared directories and explicit `workspace: "isolated"` separately. See the [v0.4.0 migration notes](docs/quickstart.md#upgrade-from-v03x).
+Role instructions live in `host/prompts/`. The six model-facing tools live in `host/moa/tools.ts`. Message routing and recovery belong in `messages.ts`, Agent controls in `agents.ts`, and durable result delivery in `host/completion-outbox.ts`. Let the Coordinator decide when another Worker should check a claim. Exercise the `tasks` array for both single and parallel assignments. When testing multiple writers, cover shared directories and explicit `workspace: "isolated"` separately. See the [v0.4.1 migration notes](docs/quickstart.md#upgrade-from-v03x).
 
 For behavior changes, add a regression covering a meaningful native or UI boundary, and run the relevant checks. Start with a focused test; before releasing, run the full integration and package checks:
 

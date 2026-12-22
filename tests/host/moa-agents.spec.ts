@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { SessionId } from "@deepseek-ai/dsh-session";
-import { createUserMessage, type StreamChunk } from "@deepseek-ai/dsh-llm";
+import { createUserMessage, ToolCallId, type StreamChunk } from "@deepseek-ai/dsh-llm";
 import { fixture, response } from "./fixture.ts";
 
 it("rejects an invalid reportTo batch before admission and guides a native retry to the creator", async () => {
@@ -702,15 +702,8 @@ it("Fork carries selected source history into a fresh child identity", async () 
   }
 });
 
-it("runs Fork as a native model tool", async () => {
-  const { MoAAgents } = await import(
-    "../../packages/project-mode/src/host/moa/agents.ts"
-  );
-  const { createContextBrancher } = await import(
-    "../../packages/project-mode/src/host/moa/tools.ts"
-  );
+it("branches from the caller by default and honors only explicit member IDs", async () => {
   const f = await fixture();
-  const release = Promise.withResolvers<void>();
   try {
     const { agent } = await f.ctx.agents.create({
       sessionId: SessionId("parent"),
@@ -718,68 +711,55 @@ it("runs Fork as a native model tool", async () => {
       agentOptions: { provider: "test", model: "test" },
     });
     await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
-    const controls = new MoAAgents(
-      (f.ctx.projectMode as any).access,
-      (f.ctx.projectMode as any).workers,
-    );
-    const called = Promise.withResolvers<void>();
-    let count = 0;
-    const args = JSON.stringify({
-      source: agent.id,
-      name: "fork",
-      task: "inspect",
-      role: "Reader",
-      workspace: "shared",
-    });
-    f.adapter.handler = async (options) => {
-      if (options.sessionId !== agent.id) {
-        await release.promise;
-        return response("worker done");
-      }
-      if (count > 0) called.resolve();
-      return ++count === 1
-        ? [
-            { type: "block-start", index: 0, blockType: "tool-call" },
-            {
-              type: "tool-call-delta",
-              index: 0,
-              id: "fork",
-              name: "moa_branch",
-              argumentsDelta: args,
-            },
-            {
-              type: "block-end",
-              index: 0,
-              block: {
-                type: "tool-call",
-                id: "fork",
-                name: "moa_branch",
-                arguments: args,
-              },
-            },
-            { type: "finish", reason: { kind: "tool-calls" } },
-          ]
-        : response("done");
+    const send = async (text: string) => {
+      agent.followup(createUserMessage({ source: { kind: "user" }, content: [{ type: "text", text }] }));
+      await agent.whenIdle();
     };
-    agent.followup(
-      createUserMessage({
-        source: { kind: "user" },
-        content: [{ type: "text", text: "branch this" }],
-      }),
+    await send("Earlier source fact");
+    const tool = f.adapter.requests[0]!.tools!.find(t => t.name === "moa_branch")!;
+    expect(tool.parameters.required).not.toContain("source");
+    expect(tool.parameters.properties).toHaveProperty("source");
+
+    const branch = async (name: string, source?: string) => {
+      const id = ToolCallId(name);
+      let called = false;
+      f.adapter.handler = options => {
+        if (options.sessionId !== agent.id) return response("worker done");
+        if (called) return response("done");
+        called = true;
+        const args = JSON.stringify({ source, name, task: "inspect", role: "Reader", workspace: "shared" });
+        const block = { type: "tool-call" as const, id, name: "moa_branch", arguments: args };
+        return [
+          { type: "block-start", index: 0, blockType: "tool-call" },
+          { type: "tool-call-delta", index: 0, id, name: block.name, argumentsDelta: args },
+          { type: "block-end", index: 0, block },
+          { type: "finish", reason: { kind: "tool-calls" } },
+        ];
+      };
+      await send("Create a branch");
+      return agent.session.snapshotEvents()
+        .filter(e => e.type === "tool/result")
+        .find(e => e.data.message.toolCallId === id)!.data.message;
+    };
+    const roster = () => f.ctx.projectMode.controlForAgent(
+      agent, { action: "list" }, "list", new AbortController().signal,
     );
-    await called.promise;
-    expect(
-      await f.ctx.projectMode.controlForAgent(
-        agent,
-        { action: "list" },
-        "list",
-        new AbortController().signal,
-      ),
-    ).toHaveLength(1);
-    release.resolve();
-    controls.dispose();
+    expect((await branch("from-caller")).isError).not.toBe(true);
+    const first = f.adapter.requests.find(r => r.sessionId !== agent.id)!;
+    expect(JSON.stringify(first.messages)).toContain("Earlier source fact");
+    expect(await roster()).toHaveLength(1);
+
+    expect((await branch("from-member", first.sessionId)).isError).not.toBe(true);
+    const second = f.adapter.requests.find(r => r.sessionId !== agent.id && r.sessionId !== first.sessionId)!;
+    expect(JSON.stringify(second.messages)).toContain(`Agent ID: ${first.sessionId}`);
+    expect(await roster()).toHaveLength(2);
+
+    const invalid = await branch("from-nonmember", "self");
+    expect(invalid.isError).toBe(true);
+    expect(JSON.stringify(invalid.content)).toContain("moa/not-member");
+    expect((await branch("blank-source", "   ")).isError).toBe(true);
+    expect(await roster()).toHaveLength(2);
   } finally {
-    release.resolve();
     await f.dispose();
   }
 });

@@ -1,6 +1,6 @@
 # MoA tool API
 
-This describes MoA+ v0.4.0. DSH owns execution, permissions, inboxes and session history. Historical records can still contain the v0.1.23 preview name `control_workers`.
+This describes MoA+ v0.4.1. DSH owns execution, permissions, inboxes and session history. Historical records can still contain the v0.1.23 preview name `control_workers`.
 
 MoA+ adds six tools for the Coordinator. Workers can communicate through `moa_message`. A Worker with `nested` enabled also gets `moa_dispatch`, `moa_branch`, `moa_observe` and `moa_stop` for its own team. Only the Coordinator can use `moa_send_user_message` to update the user. DSH continues to supply native tools within each role's permissions. Ordinary conversations are unaffected.
 
@@ -12,7 +12,7 @@ Use the six tools above in new requests. Remove references to the retired notes,
 
 ## moa_dispatch
 
-With the default `thinCoordinator: true`, Workers locate and inspect files and execute commands. `coordinatorHeavyTools` reserves `pwsh`, `bash`, `working_directory`, `apply_patch`, `edit`, `write`, `glob`, `read`, `grep`, `read_image`, `web_search` and `web_fetch` for Workers. Assigning more Workers or receiving reports leaves the Coordinator’s tool list unchanged. Full reports arrive automatically. Use `moa_observe` to inspect progress or reread a direct child's messages.
+With the default `thinCoordinator: true`, Workers locate and inspect files and execute commands. `coordinatorHeavyTools` reserves `pwsh`, `bash`, `job_list`, `job_output`, `job_kill`, `working_directory`, `apply_patch`, `edit`, `write`, `glob`, `read`, `grep`, `read_image`, `web_search` and `web_fetch` for Workers. Assigning more Workers or receiving reports leaves the Coordinator’s tool list unchanged. Full reports arrive automatically. Use `moa_observe` to inspect progress or reread a direct child's messages.
 
 The required `tasks` array starts one to twenty native Workers with independent histories. Each item specifies a role and assignment, including any relevant context, corrections or attachment references. The result contains admission receipts. Each Worker reports when it finishes.
 
@@ -54,6 +54,7 @@ Give the assignment a descriptive `name`, such as “trace the request” or “
 | --- | --- |
 | `Executor` | Native execution tools, including commands, edits, builds and tests when permitted. |
 | `Reader` | Read-only local files and images via `glob`, `grep`, `read` and `read_image`. No shell or web access. |
+| `Editor` | Local reads plus `write`, `edit` and `apply_patch` when supplied by DSH. File permissions still apply. No shell or web access. |
 | `Researcher` | Read-only web and file lookup via `web_search`, `web_fetch`, `glob`, `grep` and `read`. No shell access. |
 
 An investigation or independent check can use any of these roles. For example, use `Reader` to compare a local trace with a screenshot or `Executor` to reproduce the failure with a command. Use `moa_message` to follow up with an existing Worker.
@@ -80,7 +81,9 @@ Each assignment starts with the Worker's actual ID, role, working directory and 
 }
 ```
 
-`moa_branch` accepts the same item fields as `moa_dispatch`, plus required `source`. Its single result is an accepted receipt. Native fork-seed preparation repairs open history tails; the new identity follows the inherited history and precedes the new assignment. Pending native admission retains the seed for recovery; confirmed admission leaves the copied history in the child Session and removes that temporary duplicate.
+`moa_branch` accepts the same item fields as `moa_dispatch`. Omit `source` to inherit the caller's committed history. To reuse evidence already gathered by another member, pass that member's session ID. An explicit ID must belong to the current project.
+
+Its single result is an accepted receipt. Native fork-seed preparation repairs open history tails. The new identity follows the inherited history and precedes the new assignment. Pending native admission retains the seed for recovery. Confirmed admission leaves the copied history in the child Session and removes that temporary duplicate.
 
 ## moa_message
 

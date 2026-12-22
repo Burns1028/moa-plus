@@ -12,7 +12,7 @@
 
 [![MoA+ real multi-agent collaboration walkthrough](docs/media/moa-plus-workflow.gif)](docs/media/moa-plus-workflow.mp4)
 
-> This walkthrough replays a v0.2.0 task. Two Workers build a CLI and exchange messages. A user adds a requirement in a Worker conversation. [Watch full MP4](docs/media/moa-plus-workflow.mp4) · [Try the task on v0.4.0](docs/demo-moa-plus.md)
+> This walkthrough replays a v0.2.0 task. Two Workers build a CLI and exchange messages. A user adds a requirement in a Worker conversation. [Watch full MP4](docs/media/moa-plus-workflow.mp4) · [Try the task on v0.4.1](docs/demo-moa-plus.md)
 
 ---
 
@@ -29,6 +29,7 @@ MoA+ adds six coordination tools to DSH.
 Name each assignment for the work it covers, such as tracing a request or checking a fix. Put the goal, scope and evidence you need in `task`. The role determines which DSH tools the Worker can use.
 
 - **Reader** searches local files and reads text and images.
+- **Editor** reads and writes local files using DSH file tools. It can turn existing material into a report without running commands.
 - **Researcher** searches the web and reads files.
 - **Executor** can run commands, edit files and test changes within DSH permissions.
 
@@ -42,20 +43,20 @@ Type `@` in the main MoA+ conversation to choose one of five editable prompts (*
 
 ## Quick start
 
-Install **[MoA+ v0.4.0](https://github.com/Burns1028/moa-plus/releases/tag/v0.4.0)** with its matching native compatibility profile. If you already have this tag checked out, start at `npm ci` in its root directory.
+Install **[MoA+ v0.4.1](https://github.com/Burns1028/moa-plus/releases/tag/v0.4.1)** with its matching native compatibility profile. If you already have this tag checked out, start at `npm ci` in its root directory.
 
-You’ll need **Node 24.9+**, npm and Git. Use a new, empty directory outside the checkout for each build. This example prepares DSH `0.2.1-rc.3` in `$HOME/moa-plus-web-0.4.0`, separate from your Desktop app and `~/.dsh`.
+You’ll need **Node 24.9+**, npm and Git. Use a new, empty directory outside the checkout for each build. This example prepares DSH `0.2.1-rc.3` in `$HOME/moa-plus-web-0.4.1`, separate from your Desktop app and `~/.dsh`.
 
 ```sh
-git clone --branch v0.4.0 --single-branch https://github.com/Burns1028/moa-plus.git moa-plus-0.4.0
-cd moa-plus-0.4.0
+git clone --branch v0.4.1 --single-branch https://github.com/Burns1028/moa-plus.git moa-plus-0.4.1
+cd moa-plus-0.4.1
 npm ci
 node scripts/apply-native-compat.mjs --dry-run
 node scripts/apply-native-compat.mjs --backup "$PWD/.superpowers/native-backup"
 npm run build
-node scripts/moa.mjs setup --dir "$HOME/moa-plus-web-0.4.0"
-node scripts/moa.mjs doctor --dir "$HOME/moa-plus-web-0.4.0"
-node scripts/moa.mjs start --dir "$HOME/moa-plus-web-0.4.0"
+node scripts/moa.mjs setup --dir "$HOME/moa-plus-web-0.4.1"
+node scripts/moa.mjs doctor --dir "$HOME/moa-plus-web-0.4.1"
+node scripts/moa.mjs start --dir "$HOME/moa-plus-web-0.4.1"
 ```
 
 After `doctor` passes, start the Web UI. Configure a model in native settings, open a new conversation, and toggle **MoA+** on before your first message. The guide can fill in a sample task for you to edit and send.

@@ -1,6 +1,6 @@
 # Run MoA+ in an isolated DSH Web runtime
 
-Set up **[MoA+ v0.4.0](https://github.com/Burns1028/moa-plus/tree/v0.4.0)** in a separate local Web environment. The commands below use the plugin, launcher and native profile from the same tag. If you already checked out that tag, start at `npm ci` in the repository root.
+Set up **[MoA+ v0.4.1](https://github.com/Burns1028/moa-plus/tree/v0.4.1)** in a separate local Web environment. The commands below use the plugin, launcher and native profile from the same tag. If you already checked out that tag, start at `npm ci` in the repository root.
 
 Requires **Node 24.9+**, npm, and Git, plus the matching **DSH 0.2.1-rc.3 compatibility runtime**. Setup prepares the locked runtime. Its manifest covers **22 native packages across 50 file paths**.
 
@@ -8,18 +8,18 @@ This release also includes an audited **DSH 0.2.2-rc.1 / DSH Next 2.0.22-next** 
 
 ## Install and start
 
-Run from a parent directory where `moa-plus-0.4.0` is available for the clone. Choose a new empty runtime directory outside the checkout and your ordinary DSH home. Use the same `--dir` for setup, doctor, and start.
+Run from a parent directory where `moa-plus-0.4.1` is available for the clone. Choose a new empty runtime directory outside the checkout and your ordinary DSH home. Use the same `--dir` for setup, doctor, and start.
 
 ```sh
-git clone --branch v0.4.0 --single-branch https://github.com/Burns1028/moa-plus.git moa-plus-0.4.0
-cd moa-plus-0.4.0
+git clone --branch v0.4.1 --single-branch https://github.com/Burns1028/moa-plus.git moa-plus-0.4.1
+cd moa-plus-0.4.1
 npm ci
 node scripts/apply-native-compat.mjs --dry-run
 node scripts/apply-native-compat.mjs --backup "$PWD/.superpowers/native-backup"
 npm run build
-node scripts/moa.mjs setup --dir "$HOME/moa-plus-web-0.4.0"
-node scripts/moa.mjs doctor --dir "$HOME/moa-plus-web-0.4.0"
-node scripts/moa.mjs start --dir "$HOME/moa-plus-web-0.4.0"
+node scripts/moa.mjs setup --dir "$HOME/moa-plus-web-0.4.1"
+node scripts/moa.mjs doctor --dir "$HOME/moa-plus-web-0.4.1"
+node scripts/moa.mjs start --dir "$HOME/moa-plus-web-0.4.1"
 ```
 
 Check the read-only `doctor` result before starting. It compares the installed Host and Client files with this checkout, even when the version numbers match. Use a fresh `--dir` for a different build to preserve the existing runtime and its conversations.
@@ -32,12 +32,12 @@ Keep the plugin build, runtime lockfile, and compatibility manifest from the sam
 
 ## Upgrade from v0.3.x
 
-1. Keep the previous checkout and Web directory together for access to old conversations. Install v0.4.0 in a new directory using the steps above. This creates a separate profile. For Desktop Next, stop the application, back it up and follow the [native profile instructions](native-compatibility.md#preparation-and-verification).
-2. Update custom prompts to use the [six tools](tool-api.md). Pass a `tasks` array to `moa_dispatch`, even for one Worker. For both `moa_dispatch` and `moa_branch`, combine the goal, scope limits and expected evidence in `task`. When migrating a template, remove separate fields for scope and evidence after moving their contents into `task` once. Use `moa_message` for follow-ups and `moa_observe` for a report or status. Update saved assignments to choose `Reader`, `Researcher` or `Executor` by [the tools needed](tool-api.md#choose-a-role-by-the-tools-needed). Restored Workers retain their original role restrictions.
+1. Keep the previous checkout and Web directory together for access to old conversations. Install v0.4.1 in a new directory using the steps above. This creates a separate profile. For Desktop Next, stop the application, back it up and follow the [native profile instructions](native-compatibility.md#preparation-and-verification).
+2. Update custom prompts to use the [six tools](tool-api.md). Pass a `tasks` array to `moa_dispatch`, even for one Worker. For both `moa_dispatch` and `moa_branch`, combine the goal, scope limits and expected evidence in `task`. When migrating a template, remove separate fields for scope and evidence after moving their contents into `task` once. Use `moa_message` for follow-ups and `moa_observe` for a report or status. Update saved assignments to choose `Reader`, `Editor`, `Researcher` or `Executor` by [the tools needed](tool-api.md#choose-a-role-by-the-tools-needed). Restored Workers retain their original role restrictions.
 3. Assign one writer per change. Workers share the workspace by default, including parallel writers. Replace `workspace: "auto"` with `"shared"` or `"isolated"`. Review and bring back changes from an isolated worktree with Git before destroying its Worker.
 4. Remove obsolete review settings (`completionVerification`, `maxVerificationReworks`, `verificationTimeoutMs`). The default `thinCoordinator: true` delegates file reads, searches and commands to Workers. Check any custom `coordinatorHeavyTools` list against the [current defaults](tool-api.md#moa_dispatch).
 
-Existing conversations keep their original tool names and records. Workers deliver full reports by default. Remove any saved `workerReportInlineMaxChars` setting to use this default, or keep an explicit threshold for [optional report archiving](tool-api.md#configuration). For work you want to reuse, continue the original Worker conversation or ask an Executor to save the result in a project file.
+Existing conversations keep their original tool names and records. Workers deliver full reports by default. Remove any saved `workerReportInlineMaxChars` setting to use this default, or keep an explicit threshold for [optional report archiving](tool-api.md#configuration). For work you want to reuse, continue the original Worker conversation or ask an Editor to save the result in a project file.
 
 ## Configure a conversation
 
@@ -56,8 +56,8 @@ The Web server listens on `127.0.0.1` by default and selects an available port. 
 Existing scripts can keep using `node scripts/project-mode.mjs`. Both commands use the same runtime directory and profile.
 
 ```sh
-node scripts/moa.mjs doctor --dir "$HOME/moa-plus-web-0.4.0"
-node scripts/moa.mjs start --dir "$HOME/moa-plus-web-0.4.0" -- --no-open --port 8080
+node scripts/moa.mjs doctor --dir "$HOME/moa-plus-web-0.4.1"
+node scripts/moa.mjs start --dir "$HOME/moa-plus-web-0.4.1" -- --no-open --port 8080
 ```
 
 `doctor` is read-only. It checks ownership, runtime lock/package versions, the plugin artifact, and applied native hashes. Symlinked paths are refused; on macOS, the canonical temporary root is `/private/tmp` rather than `/tmp`.

@@ -1,6 +1,6 @@
 import { expect, it, onTestFinished, vi } from "vitest";
 import { dirname, join } from "node:path";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { AttachmentId } from "@deepseek-ai/dsh-attachment";
 import { createUserMessage, type StreamChunk } from "@deepseek-ai/dsh-llm";
 import { SessionId } from "@deepseek-ai/dsh-session";
@@ -127,7 +127,9 @@ it("offers parallel assignments for one answer and consumes both specialists' re
     for (const tool of ["pwsh", "working_directory", "apply_patch"])
       expect(request.tools?.map(t => t.name)).not.toContain(tool);
     expect(JSON.stringify(request.messages)).not.toMatch(/GUIDE\((pwsh|working_directory|apply_patch|glob|read|web_search)\)/);
-    expect(JSON.stringify(request.messages)).toContain("GUIDE(jobs)");
+    expect(request.tools?.map(t => t.name)).not.toContain("job_output");
+    expect(JSON.stringify(request.messages)).not.toContain("GUIDE(jobs)");
+    expect(JSON.stringify(request.messages)).toContain("GUIDE(goal)");
     expect(request.tools).toEqual(parent[0]!.tools);
   }
   const roster = await ctx.projectMode.controlForAgent(agent, { action: "list" }, "list", new AbortController().signal);
@@ -149,6 +151,49 @@ it("offers parallel assignments for one answer and consumes both specialists' re
   const received = JSON.stringify(parent.slice(1).map(r => r.messages));
   expect(received).toContain("settled once");
   expect(received).toContain("same transaction ID");
+});
+
+it.each(["Editor", "Executor"])("%s writes a new nested file and reports in the same turn", async role => {
+  const { ctx, agent, adapter, root } = await start();
+  await ctx.plugin(await import("@deepseek-ai/dsh-tool-fs"));
+  const execution = ["pwsh", "job_list", "job_output", "job_kill"];
+  for (const name of execution) ctx.tools.register(defineTool({
+    name, description: name, parameters: {},
+    output: { schema: { type: "string" }, render: (_, text: string) => [{ type: "text", text }] },
+    execute: async () => "ok",
+  }));
+  ctx.systemPrompt.section({ name: "tool:jobs", order: 1200, text: "GUIDE(jobs)" });
+  const file = join(root, "reports", "result.txt");
+  let assigned = false, wrote = false;
+  adapter.handler = request => {
+    if (request.sessionId === agent.id) {
+      if (assigned) return response("Delivered.");
+      assigned = true;
+      return call({ tasks: [{ name: "author", role, task: "Save the report." }] });
+    }
+    if (wrote) return response("Saved reports/result.txt");
+    wrote = true;
+    return call({ file_path: file, content: "complete" }, "write");
+  };
+  agent.followup(user("Save a report."));
+  await agent.whenIdle();
+  const parent = adapter.requests.filter(r => r.sessionId === agent.id);
+  const worker = adapter.requests.filter(r => r.sessionId !== agent.id);
+  const results = agent.session.snapshotEvents().filter(e => e.type === "tool/result");
+  expect(results.map(e => e.data.message).filter(m => m.isError)).toEqual([]);
+  expect(worker).toHaveLength(2);
+  expect(worker[1]!.messages.findLast(m => m.role === "tool")).toMatchObject({ isError: false });
+  expect(await readFile(file, "utf8")).toBe("complete");
+  for (const request of [...parent, ...worker]) {
+    const names = request.tools!.map(t => t.name);
+    const isWorker = request.sessionId !== agent.id;
+    const runsCommands = isWorker && role === "Executor";
+    expect(names.filter(n => execution.includes(n)).sort()).toEqual(runsCommands ? [...execution].sort() : []);
+    expect(JSON.stringify(request.messages).includes("GUIDE(jobs)")).toBe(runsCommands);
+    if (isWorker) expect(names).toEqual(expect.arrayContaining(["read", "edit", "write", "moa_message"]));
+  }
+  expect(JSON.stringify(parent.at(-1)!.messages)).toContain("Saved reports/result.txt");
+  expect(agent.session.snapshotEvents().filter(e => e.type === "turn/start")).toHaveLength(1);
 });
 
 it("sends only the assigned text to a single specialist and returns one native result", async () => {

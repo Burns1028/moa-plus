@@ -6,8 +6,8 @@ export declare const peerMessageSchema: z.ZodObject<{
     target: z.ZodString;
     message: z.ZodString;
     mode: z.ZodDefault<z.ZodEnum<{
-        notify: "notify";
         request: "request";
+        notify: "notify";
     }>>;
     delivery: z.ZodDefault<z.ZodEnum<{
         steer: "steer";

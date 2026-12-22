@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1 — 2026-12-22
+
+- Let the Coordinator select an Editor for work that only needs local file reads and writes. Executors retain native commands and tests. The six coordination tools stay the same.
+- Let `moa_branch` inherit the caller's committed history when `source` is omitted. An explicit source must still be a member of the same project.
+- Keep shell job controls and their instructions with the executing session. The default thin Coordinator observes its Workers through `moa_observe`.
+
 ## 0.4.0 — 2026-12-21
 
 - Keep six coordination tools for dispatch, branching, messaging, user updates, observation and stopping. The Coordinator can answer from available evidence and assign independent work to specialists. File and shell work defaults to Workers. Set `thinCoordinator: false` to allow direct execution under native permissions.

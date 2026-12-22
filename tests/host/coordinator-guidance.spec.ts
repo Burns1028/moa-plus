@@ -114,7 +114,8 @@ it("explains role execution capabilities and explicit reply syntax in native too
     const request = f.adapter.requests.find((entry) => entry.sessionId === agent.id)!;
     for (const name of ["moa_dispatch", "moa_branch"]) {
       const schema = JSON.stringify(request.tools!.find((tool) => tool.name === name));
-      expect(schema).toContain(JSON.stringify(["Executor", "Reader", "Researcher"]));
+      expect(schema).toContain(JSON.stringify(["Reader", "Editor", "Executor", "Researcher"]));
+      expect(schema).toContain("Editor reads and writes files");
       expect(schema).not.toMatch(/Investigator|Critic/);
       expect(schema).toContain("Executor runs commands");
       expect(schema).not.toContain("evidence_required");
@@ -202,7 +203,8 @@ it("puts coordinator policy in the actual system message and removes it on plugi
     expect(runtimeText(first)).not.toContain(JSON.stringify(join(f.root, "context", "index.md")));
     expect(runtimeText(first)).not.toContain("Worker state sampled for this user input");
     expect(system).not.toContain("Start independent questions or checks");
-    expect(system).toContain("one Executor from diagnosis through implementation and verification");
+    expect(system).toContain("Give each outcome one owner");
+    expect(system).not.toContain("one Executor");
     expect(system).toContain("Answer directly");
     expect(runtimeText(first)).not.toContain("moa_dispatch");
 

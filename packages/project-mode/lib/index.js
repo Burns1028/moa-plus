@@ -2213,9 +2213,16 @@ var MoAAgents = class {
 };
 // src/host/moa/roles.ts
 const publicRoleEnum = [
-	"Executor",
 	"Reader",
+	"Editor",
+	"Executor",
 	"Researcher"
+];
+const localReads = [
+	"glob",
+	"grep",
+	"read",
+	"read_image"
 ];
 const acceptedRoleEnum = [
 	...publicRoleEnum,
@@ -2233,21 +2240,21 @@ function applyRoleRestrictions(ctx, agent, role) {
 	switch (role) {
 		case "Investigator":
 			names = [
-				"glob",
-				"grep",
-				"read",
-				"read_image",
+				...localReads,
 				"web_search",
 				"web_fetch"
 			];
 			break;
 		case "Reader":
 		case "Critic":
+			names = localReads;
+			break;
+		case "Editor":
 			names = [
-				"glob",
-				"grep",
-				"read",
-				"read_image"
+				...localReads,
+				"write",
+				"edit",
+				"apply_patch"
 			];
 			break;
 		case "Researcher":
@@ -2987,7 +2994,7 @@ const assignment = z.object({
 	model: optionalText
 }).strict();
 const assignmentSchema = z.object({ tasks: z.array(assignment).min(1).max(20) });
-const branchSchema = assignment.extend({ source: z.string().trim().min(1) });
+const branchSchema = assignment.extend({ source: z.string().trim().min(1).optional() });
 const assignmentParameters = {
 	name: {
 		type: "string",
@@ -3001,7 +3008,7 @@ const assignmentParameters = {
 		type: "string",
 		required: true,
 		enum: publicRoleEnum,
-		description: "Executor runs commands, edits and tests. Reader reads local files and images. Researcher reads files and web sources."
+		description: "Reader reads local files and images. Editor reads and writes files. Executor runs commands, edits code and tests changes. Researcher reads files and web sources."
 	},
 	workspace: {
 		type: "string",
@@ -3030,7 +3037,7 @@ const assignmentParameters = {
 function createWorkDispatcher(agents) {
 	return defineTool({
 		name: moaToolNames.dispatch,
-		description: "Assign complete tasks to specialists. Independent assignments run in parallel.",
+		description: "Start specialists with fresh conversations. Independent assignments run in parallel.",
 		parameters: { tasks: {
 			type: "array",
 			required: true,
@@ -3052,12 +3059,11 @@ function createWorkDispatcher(agents) {
 function createContextBrancher(agents) {
 	return defineTool({
 		name: moaToolNames.branch,
-		description: "Fork a specialist with a new identity from a project member's committed history.",
+		description: "Start a specialist with a copy of a member's committed conversation and tool results.",
 		parameters: {
 			source: {
 				type: "string",
-				required: true,
-				description: "Source agent session ID"
+				description: "Source session ID. Defaults to the calling agent."
 			},
 			...assignmentParameters
 		},
@@ -3065,7 +3071,7 @@ function createContextBrancher(agents) {
 		async execute(args, exec) {
 			if (!exec.agent) throw new Error("moa/agent-required");
 			const { source, ...item } = branchSchema.parse(args);
-			return JSON.stringify(await agents.branch(exec.agent, SessionId(source), item, toolOperationId(exec), exec.signal));
+			return JSON.stringify(await agents.branch(exec.agent, source === void 0 ? exec.agent.id : SessionId(source), item, toolOperationId(exec), exec.signal));
 		}
 	});
 }
@@ -4400,6 +4406,9 @@ const Config = z$1.object({
 	coordinatorHeavyTools: z$1.array(z$1.string()).default([
 		"pwsh",
 		"bash",
+		"job_list",
+		"job_output",
+		"job_kill",
 		"working_directory",
 		"apply_patch",
 		"edit",
@@ -4432,7 +4441,7 @@ const Config = z$1.object({
 /** The roster contributes live facts. The coordinator's role stays the same. */
 const coordinatorPrompt = `You are the MoA+ coordinator. You own the user's goal, the division of work and the final answer. Answer directly when the conversation already gives you what you need.
 
-Give each outcome one owner with ${moaToolNames.dispatch}. Assign a change to one Executor from diagnosis through implementation and verification. Share the relevant sources.
+Give each outcome one owner with ${moaToolNames.dispatch}. Share the relevant sources.
 
 Reports arrive automatically. Use ${moaToolNames.observe} to wait or read a longer report. Synthesize the findings. Follow up on a specific gap with the existing worker through ${moaToolNames.message}, taking account of any direct user guidance. Messages steer at a safe step or queue for later. Reply to requests with reply_to.
 
@@ -5136,7 +5145,10 @@ let ProjectMode = (() => {
 						if (role) tools.push(role.dispose);
 						this.mounted.set(agent, {
 							key,
-							allowsGuidance: (name) => !deny.includes(name) && (!role || role.allow.includes(name)),
+							allowsGuidance: (section) => {
+								const name = section === "jobs" ? "job_output" : section;
+								return !deny.includes(name) && (!role || role.allow.includes(name));
+							},
 							dispose: () => {
 								for (const off of tools.reverse()) off();
 								restrictions();

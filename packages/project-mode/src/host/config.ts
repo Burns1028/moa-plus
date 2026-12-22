@@ -32,6 +32,9 @@ export const Config: z<Config> = z.object({
     .default([
       "pwsh",
       "bash",
+      "job_list",
+      "job_output",
+      "job_kill",
       "working_directory",
       "apply_patch",
       "edit",

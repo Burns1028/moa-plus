@@ -10,7 +10,7 @@
 
 [![MoA+ 真实多智能体协作演示](docs/media/moa-plus-workflow.gif)](docs/media/moa-plus-workflow.mp4)
 
-> 这段视频回放了 v0.2.0 的真实任务。两名子助手协作实现命令行工具，用户在子会话里追加了要求。[观看完整 MP4](docs/media/moa-plus-workflow.mp4) · [用 v0.4.0 试做同一任务](docs/demo-moa-plus.md)
+> 这段视频回放了 v0.2.0 的真实任务。两名子助手协作实现命令行工具，用户在子会话里追加了要求。[观看完整 MP4](docs/media/moa-plus-workflow.mp4) · [用 v0.4.1 试做同一任务](docs/demo-moa-plus.md)
 
 ---
 
@@ -20,13 +20,14 @@
 
 MoA+ 在 DSH 上增加六个协调工具。
 
-- **分派和分支。** `moa_dispatch` 一次最多分派 20 名子助手。`moa_branch` 让新助手继承指定会话已提交的历史。
+- **分派和分支。** `moa_dispatch` 一次最多分派 20 名子助手。`moa_branch` 让新助手继承已提交的历史。省略 `source` 时继承调用者的历史，也可以传入团队内已有助手的会话 ID。
 - **消息沟通。** 助手之间用 `moa_message` 沟通。主助手可以通过 `moa_send_user_message` 在工作中途告诉你重要进展。
 - **观察和停止。** `moa_observe` 查看进度或等待汇报。`moa_stop` 停止子助手，也可以让它接手调整后的任务。
 
 任务名写明职责，例如「追踪请求」或「核对日志」。目标、工作范围和需要返回的证据都写在 `task` 里。角色决定子助手能使用哪些 DSH 工具。
 
 - **Reader** 在本地检索文件、查看文本和图片。
+- **Editor** 用 DSH 的文件工具读写本地文件。例如，读几份日志并写成报告，整个过程无需启动命令行。
 - **Researcher** 检索网页和文件。
 - **Executor** 在 DSH 授权范围内运行命令、修改文件和测试改动。
 
@@ -40,20 +41,20 @@ Reader 和 Researcher 都是只读角色，不能运行命令。核对已有日�
 
 ## 快速开始
 
-下面的命令安装稳定版 **[MoA+ v0.4.0](https://github.com/Burns1028/moa-plus/releases/tag/v0.4.0)** 和配套的原生兼容配置。已检出该标签的用户可在仓库根目录从 `npm ci` 开始执行。
+下面的命令安装稳定版 **[MoA+ v0.4.1](https://github.com/Burns1028/moa-plus/releases/tag/v0.4.1)** 和配套的原生兼容配置。已检出该标签的用户可在仓库根目录从 `npm ci` 开始执行。
 
-需要 **Node 24.9+**、npm 和 Git。每次测试不同构建时，请在仓库外另选一个空目录。以下示例在 `$HOME/moa-plus-web-0.4.0` 中准备独立的 DSH `0.2.1-rc.3` Web 环境，不影响本机 Desktop 应用或 `~/.dsh`。
+需要 **Node 24.9+**、npm 和 Git。每次测试不同构建时，请在仓库外另选一个空目录。以下示例在 `$HOME/moa-plus-web-0.4.1` 中准备独立的 DSH `0.2.1-rc.3` Web 环境，不影响本机 Desktop 应用或 `~/.dsh`。
 
 ```sh
-git clone --branch v0.4.0 --single-branch https://github.com/Burns1028/moa-plus.git moa-plus-0.4.0
-cd moa-plus-0.4.0
+git clone --branch v0.4.1 --single-branch https://github.com/Burns1028/moa-plus.git moa-plus-0.4.1
+cd moa-plus-0.4.1
 npm ci
 node scripts/apply-native-compat.mjs --dry-run
 node scripts/apply-native-compat.mjs --backup "$PWD/.superpowers/native-backup"
 npm run build
-node scripts/moa.mjs setup --dir "$HOME/moa-plus-web-0.4.0"
-node scripts/moa.mjs doctor --dir "$HOME/moa-plus-web-0.4.0"
-node scripts/moa.mjs start --dir "$HOME/moa-plus-web-0.4.0"
+node scripts/moa.mjs setup --dir "$HOME/moa-plus-web-0.4.1"
+node scripts/moa.mjs doctor --dir "$HOME/moa-plus-web-0.4.1"
+node scripts/moa.mjs start --dir "$HOME/moa-plus-web-0.4.1"
 ```
 
 确认 `doctor` 自检通过后再启动。进入原生设置配置模型，新建会话，在首条消息前点亮 **MoA+**。首次引导可以填入示例任务，你可以编辑后再发送。

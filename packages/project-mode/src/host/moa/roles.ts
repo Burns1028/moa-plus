@@ -1,6 +1,7 @@
 import type { Context } from "@deepseek-ai/cordis";
 import type { Agent } from "@deepseek-ai/dsh-agent";
-export const publicRoleEnum = ["Executor", "Reader", "Researcher"] as const;
+export const publicRoleEnum = ["Reader", "Editor", "Executor", "Researcher"] as const;
+const localReads = ["glob", "grep", "read", "read_image"];
 // Earlier assignments and saved sessions retain their original tool permissions.
 export const acceptedRoleEnum = [
   ...publicRoleEnum,
@@ -23,11 +24,14 @@ export function applyRoleRestrictions(
   let names: readonly string[];
   switch (role) {
     case "Investigator":
-      names = ["glob", "grep", "read", "read_image", "web_search", "web_fetch"];
+      names = [...localReads, "web_search", "web_fetch"];
       break;
     case "Reader":
     case "Critic":
-      names = ["glob", "grep", "read", "read_image"];
+      names = localReads;
+      break;
+    case "Editor":
+      names = [...localReads, "write", "edit", "apply_patch"];
       break;
     case "Researcher":
       names = ["web_search", "web_fetch", "read", "glob", "grep"];

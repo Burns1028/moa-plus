@@ -1923,7 +1923,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1011,
+						"line": 1015,
 						"column": 9
 					}
 				},
@@ -2201,7 +2201,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1027,
+						"line": 1031,
 						"column": 9
 					}
 				},
@@ -2234,7 +2234,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 974,
+						"line": 978,
 						"column": 10
 					}
 				},
@@ -2290,7 +2290,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1001,
+						"line": 1005,
 						"column": 10
 					}
 				},
@@ -2535,7 +2535,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1039,
+						"line": 1043,
 						"column": 9
 					}
 				},
@@ -2566,7 +2566,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1093,
+						"line": 1097,
 						"column": 3
 					}
 				},
@@ -2647,7 +2647,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1098,
+						"line": 1102,
 						"column": 9
 					}
 				},
@@ -2678,7 +2678,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 949,
+						"line": 953,
 						"column": 9
 					}
 				},
@@ -3105,7 +3105,7 @@ window.__ModuleLoader__.load({
 					},
 					sourceLocation: {
 						"file": "packages/project-mode/src/host/index.ts",
-						"line": 1062,
+						"line": 1066,
 						"column": 10
 					}
 				}
@@ -4058,6 +4058,7 @@ body[data-ds-dark-theme] .pm-mode-button[aria-describedby]:enabled{outline-color
 		// src/client/components.tsx
 		const ROLE_KEYS = {
 			Reader: "role.Reader",
+			Editor: "role.Editor",
 			Investigator: "role.Investigator",
 			Executor: "role.Executor",
 			Critic: "role.Critic",
@@ -4937,6 +4938,7 @@ body[data-ds-dark-theme] .pm-mode-button[aria-describedby]:enabled{outline-color
 			collapse: "Collapse {name}",
 			retry: "Retry",
 			"role.Reader": "Reader",
+			"role.Editor": "Editor",
 			"role.Investigator": "Investigator",
 			"role.Executor": "Executor",
 			"role.Critic": "Critic",
@@ -5041,6 +5043,7 @@ body[data-ds-dark-theme] .pm-mode-button[aria-describedby]:enabled{outline-color
 			collapse: "折叠 {name}",
 			retry: "重试",
 			"role.Reader": "本地只读",
+			"role.Editor": "文件编辑",
 			"role.Investigator": "调查",
 			"role.Executor": "执行",
 			"role.Critic": "审阅",

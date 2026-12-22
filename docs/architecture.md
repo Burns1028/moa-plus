@@ -4,7 +4,7 @@ MoA+ lets a Coordinator split a task across Workers in DeepSeek Harness. Each Wo
 
 The implementation is a Cordis Host/Client plugin over DSH's native Agent Loop, Sessions, inboxes, subagent manager, filesystem, jobs, and workspace registry. Coordinator and Worker use the same runtime. The plugin supplies role selection, six coordination tools and durable delivery records.
 
-This guide describes MoA+ v0.4.0, including Worker attachments, Chinese collaboration prompts and the audited Desktop Next profile. The v0.2.0 tag has the earlier runtime; v0.1.23 and its media document the Project Mode preview. Read [compatibility](compatibility.md) for the matching native runtime and [verification](verification.md) for evidence status.
+This guide describes MoA+ v0.4.1, including Worker attachments, Chinese collaboration prompts and the audited Desktop Next profile. The v0.2.0 tag has the earlier runtime; v0.1.23 and its media document the Project Mode preview. Read [compatibility](compatibility.md) for the matching native runtime and [verification](verification.md) for evidence status.
 
 ## Three layers
 
@@ -24,7 +24,7 @@ flowchart TB
 
 The Coordinator decides who handles each part of a task. By default, it delegates file discovery, inspection, editing and commands to Workers. Native DSH owns execution ordering, inbox admission, resource cleanup and permissions.
 
-The Coordinator reuses suitable context through moa_message, forks useful committed history through moa_branch, and starts fresh specialists through moa_dispatch. Its default instructions group ready, independent questions into one parallel batch, even when they share inputs or contribute to a single answer. Each change has one writer. The Coordinator can answer from available context. With `thinCoordinator: false`, it can also inspect files and execute permitted tools itself. moa_observe supplies the native interruptible wait. The five optional [orchestration prompts](orchestration.md) add task-specific collaboration instructions as editable user text, while the native runtime continues to own execution.
+The Coordinator reuses suitable context through moa_message, forks useful committed history through moa_branch, and starts fresh specialists through moa_dispatch. Independent assignments can run in parallel. One Worker owns each outcome. An Editor can deliver files using native file tools alone. Executors can also run commands and inspect their own jobs. Each change has one writer. The Coordinator can answer from available context. With `thinCoordinator: false`, it can also inspect files and execute permitted tools itself. moa_observe supplies the native interruptible wait. The five optional [orchestration prompts](orchestration.md) add task-specific collaboration instructions as editable user text, while the native runtime continues to own execution.
 
 ## Reading order
 
@@ -35,7 +35,7 @@ The Coordinator reuses suitable context through moa_message, forks useful commit
 | [shared/orchestration.ts](../packages/project-mode/src/shared/orchestration.ts) | Bundled titles, descriptions, and prompt text for 并行攻坚, 多方会审, 协同探索, 迭代精修, and 统筹推进. This catalog owns text, with no persisted workflow state, remote service, or Skill loader. |
 | [host/moa/tools.ts](../packages/project-mode/src/host/moa/tools.ts) | Defines and validates `moa_dispatch`, `moa_branch`, `moa_message`, `moa_send_user_message`, `moa_observe` and `moa_stop`. |
 | [host/moa/agents.ts](../packages/project-mode/src/host/moa/agents.ts) | `MoAAgents.dispatch`, `branch`, `observe`, `stopWork`, `recover`, and `lifecycle` implement controls through existing native capabilities. |
-| [host/moa/roles.ts](../packages/project-mode/src/host/moa/roles.ts) | `applyRoleRestrictions` limits inherited tools for `Reader` and `Researcher` and preserves the tool scope of restored roles. `Executor` uses DSH's permitted execution tools. |
+| [host/moa/roles.ts](../packages/project-mode/src/host/moa/roles.ts) | `applyRoleRestrictions` limits inherited tools for `Reader`, `Editor` and `Researcher` and preserves the tool scope of restored roles. `Executor` uses DSH's permitted execution tools. |
 | [host/moa/workspaces.ts](../packages/project-mode/src/host/moa/workspaces.ts) | `MoAWorkspaceManager.prepare`, `discoverOwned`, and `destroy` own dirty-state snapshots and cleanup of owned worktrees. |
 | [host/moa/messages.ts](../packages/project-mode/src/host/moa/messages.ts) | `MoAMessageBroker` matches explicit replies, waits interruptibly, detects wait cycles, and persists routing/receipts through `createNativeMessageBroker`. |
 | [host/moa/residency.ts](../packages/project-mode/src/host/moa/residency.ts) | `withManagedAgent` borrows the actual native parent chain for cold message/result delivery without invented input. |

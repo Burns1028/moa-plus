@@ -1,6 +1,6 @@
 # Verification
 
-The entries below describe earlier releases and development runs. For v0.4.0, see the [release notes](https://github.com/Burns1028/moa-plus/releases/tag/v0.4.0), [six-tool API](tool-api.md) and [manual checks](manual-verification.md). Historical model results and test counts apply only to their recorded builds.
+The entries below describe earlier releases and development runs. For v0.4.1, see the [release notes](https://github.com/Burns1028/moa-plus/releases/tag/v0.4.1), [six-tool API](tool-api.md) and [manual checks](manual-verification.md). Historical model results and test counts apply only to their recorded builds.
 
 ## MoA+ 0.2.8: prompt cleanup and release checks — 2026-11-15
 
