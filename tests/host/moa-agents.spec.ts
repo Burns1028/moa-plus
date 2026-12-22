@@ -873,6 +873,27 @@ it("deduplicates concurrent moa_dispatch retries before workspace and activation
     ]);
     expect(a).toEqual(b);
     expect(await f.ctx.subagents.listChildren(agent.id)).toHaveLength(1);
+    const batch = [
+      { ...input[0]!, source: agent.id, name: "first" },
+      { ...input[0]!, source: agent.id, name: "second" },
+    ];
+    const signal = new AbortController().signal;
+    const receipts = await controls.dispatch(agent, batch, "pair", signal);
+    expect(await controls.dispatch(agent, batch, "pair", signal)).toEqual(receipts);
+    expect(await f.ctx.subagents.listChildren(agent.id)).toHaveLength(3);
+    const { operations } = (f.ctx.projectMode as any).access.record(agent.id);
+    const forks = receipts.map(({ workerId }) => operations[`moa:agent:${workerId}`].forkOperation);
+    expect(new Set(forks).size).toBe(2);
+    for (const fork of forks) {
+      expect(operations[fork].sourceId).toBe(agent.id);
+      expect(operations[fork]).not.toHaveProperty("seed");
+    }
+    for (const source of [undefined, a[0]!.workerId]) {
+      await expect(controls.dispatch(
+        agent, [{ ...batch[0]!, source }, batch[1]!], "pair", signal,
+      )).rejects.toThrow("moa/fork-replay-mismatch");
+    }
+    expect(await f.ctx.subagents.listChildren(agent.id)).toHaveLength(3);
   } finally {
     release.resolve();
     await f.dispose();

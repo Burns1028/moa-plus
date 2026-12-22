@@ -65,6 +65,7 @@ export interface WorkAssignment {
   name: string;
   task: string;
   role: WorkerRole;
+  source?: string;
   workspace?: "auto" | "shared" | "isolated";
   reportTo?: string;
   nested?: boolean;
@@ -182,18 +183,11 @@ export class MoAAgents {
     tasks: WorkAssignment[],
     operationId: string,
     signal: AbortSignal,
-    seed?: readonly SessionEvent[],
   ) {
     const key = JSON.stringify([agent.id, operationId]);
     const pending = this.dispatches.get(key);
     if (pending) return pending;
-    const work = this.startAssignments(
-      agent,
-      tasks,
-      operationId,
-      signal,
-      seed,
-    ).finally(() => {
+    const work = this.startAssignments(agent, tasks, operationId, signal).finally(() => {
       if (this.dispatches.get(key) === work) this.dispatches.delete(key);
     });
     this.dispatches.set(key, work);
@@ -219,14 +213,13 @@ export class MoAAgents {
       )?.nested
     )
       throw new Error("moa/nested-disabled");
+    const member = (id: string) => id === rootId ||
+      record.workers.some(w => w.id === id && w.lifecycle === "active");
     for (const [index, item] of tasks.entries()) {
+      if (item.source !== undefined && !member(item.source))
+        throw new Error("moa/not-member");
       const reportTo = item.reportTo ?? agent.id;
-      if (
-        reportTo !== rootId &&
-        !record.workers.some(
-          (w) => w.id === reportTo && w.lifecycle === "active",
-        )
-      )
+      if (!member(reportTo))
         throw new Error(
           `moa/invalid-report-to: tasks[${index}].reportTo ${JSON.stringify(reportTo)} is not an active MoA session ID. Omit reportTo to report to the creating Agent (${agent.id}), or use the actual session ID of the project Coordinator or an active Worker. Role labels are not session IDs.`,
         );
@@ -238,7 +231,6 @@ export class MoAAgents {
     tasks: WorkAssignment[],
     operationId: string,
     signal: AbortSignal,
-    seed?: readonly SessionEvent[],
   ) {
     const record = this.validateAssignments(agent, tasks);
     const rootId = SessionId(record.project.coordinatorSessionId);
@@ -261,9 +253,19 @@ export class MoAAgents {
       const item = tasks[i],
         childId = SessionId(ids[i]);
       const key = `moa:agent:${childId}`;
+      const admissionId = `${operationId}:${i}`;
+      // Each native admission consumes its own seed. Keep the existing key for single branches.
+      const forkKey = `moa:fork:${tasks.length === 1 ? operationId : admissionId}`;
       let descriptor = this.host.record(rootId)?.operations[key] as unknown as
         | AgentDescriptor
         | undefined;
+      const forkOperation = item.source === undefined ? undefined : forkKey;
+      if (descriptor && descriptor.forkOperation !== forkOperation)
+        throw new Error("moa/fork-replay-mismatch");
+      if (item.source !== undefined)
+        await this.prepareFork(rootId, SessionId(item.source), forkKey, admissionId, signal);
+      else if (this.host.record(rootId)?.operations[forkKey])
+        throw new Error("moa/fork-replay-mismatch");
       if (!descriptor) {
         descriptor = {
           id: childId,
@@ -276,7 +278,7 @@ export class MoAAgents {
           ...(item.effort ? { effort: item.effort } : {}),
           ...(item.model ? { model: item.model } : {}),
           workspaceIncomplete: true,
-          ...(seed ? { forkOperation: `moa:fork:${operationId}` } : {}),
+          ...(forkOperation ? { forkOperation } : {}),
         };
         await this.host.update(rootId, (r) => ({
           ...r,
@@ -369,9 +371,9 @@ export class MoAAgents {
             childId,
             cwd: descriptor.workspace!.directory,
             identity,
-            provider: seed ? "moa-fork" : "spawn",
+            provider: descriptor.forkOperation ? "moa-fork" : "spawn",
           },
-          `${operationId}:${i}`,
+          admissionId,
           signal,
         );
         if (!("workerId" in result))
@@ -411,14 +413,16 @@ export class MoAAgents {
     operationId: string,
     signal: AbortSignal,
   ) {
-    const record = this.validateAssignments(agent, [item]);
-    if (
-      sourceId !== record.project.coordinatorSessionId &&
-      !record.workers.some((w) => w.id === sourceId && w.lifecycle === "active")
-    )
-      throw new Error("moa/not-member");
-    const rootId = SessionId(record.project.coordinatorSessionId);
-    const key = `moa:fork:${operationId}`;
+    const [result] = await this.dispatch(agent, [{ ...item, source: sourceId }], operationId, signal);
+    return result;
+  }
+  private async prepareFork(
+    rootId: SessionId,
+    sourceId: SessionId,
+    key: string,
+    admissionId: string,
+    signal: AbortSignal,
+  ) {
     let stored = this.host.record(rootId)?.operations[key] as unknown as
       | { sourceId: string; watermark: number | null; seed?: SessionEvent[] }
       | undefined;
@@ -440,14 +444,8 @@ export class MoAAgents {
     }
     if (stored.sourceId !== sourceId)
       throw new Error("moa/fork-replay-mismatch");
-    const seed = stored.seed;
-    if (!seed) {
-      const receipt = this.host.record(rootId)?.operations[`${operationId}:0`];
-      if (receipt) return receipt;
+    if (!stored.seed && !this.host.record(rootId)?.operations[admissionId])
       throw new Error("moa/fork-seed-unavailable");
-    }
-    const [result] = await this.dispatch(agent, [item], operationId, signal, seed);
-    return result;
   }
   private recoveryState(record: import("../state.ts").RecordState) {
     const descriptors = Object.entries(record.operations)

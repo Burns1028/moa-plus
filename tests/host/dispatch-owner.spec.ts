@@ -196,6 +196,56 @@ it.each(["Editor", "Executor"])("%s writes a new nested file and reports in the 
   expect(agent.session.snapshotEvents().filter(e => e.type === "turn/start")).toHaveLength(1);
 });
 
+it("hands a Reader's committed evidence only to the selected Executor in a mixed batch", async () => {
+  const { ctx, agent, adapter, root } = await start();
+  await ctx.plugin(await import("@deepseek-ai/dsh-tool-fs"));
+  const input = join(root, "ledger.txt"), output = join(root, "receipt.txt");
+  await writeFile(input, "transaction=T-492");
+  const reads: string[] = [];
+  ctx.on("tools/result", exec => {
+    if (exec.name === "read") reads.push(exec.agent!.id);
+  });
+  let surveyed = false, handedOff = false;
+  adapter.handler = request => {
+    if (request.sessionId === agent.id) {
+      if (!surveyed) {
+        surveyed = true;
+        return call({ tasks: [{ name: "survey", role: "Reader", task: "Inspect the ledger." }] });
+      }
+      const report = request.messages.find(m => m.source.kind === "project-mode-result")?.source;
+      if (!handedOff && report?.kind === "project-mode-result") {
+        handedOff = true;
+        return call({ tasks: [
+          { name: "author", role: "Executor", source: report.workerId, task: "Save the transaction ID." },
+          { name: "independent", role: "Reader", task: "Independent question." },
+        ] });
+      }
+      return response("Done.");
+    }
+    if (JSON.stringify(request.messages).includes("Independent question.")) return response("Separate answer.");
+    const evidence = request.messages.find(m => m.role === "tool" && m.toolCallId === "read");
+    if (!evidence) return call({ file_path: input }, "read");
+    if (!request.tools?.some(t => t.name === "write")) return response("Located one transaction.");
+    if (request.messages.some(m => m.role === "tool" && m.toolCallId === "write")) return response("Receipt saved.");
+    const id = JSON.stringify(evidence.content).match(/transaction=(T-\d+)/)?.[1];
+    return call({ file_path: output, content: id ?? "" }, "write");
+  };
+  agent.followup(user("Research and write a receipt."));
+  await agent.whenIdle();
+
+  const reports = agent.session.snapshotEvents().flatMap(e =>
+    e.type === "user/message" && e.data.source.kind === "project-mode-result" ? [e.data.source] : []);
+  expect(reports.map(r => r.senderName).sort()).toEqual(["author", "independent", "survey"]);
+  const first = (name: string) => adapter.requests.find(r => r.sessionId === reports.find(s => s.senderName === name)!.workerId)!;
+  expect(reads).toEqual([first("survey").sessionId]);
+  expect(first("survey").tools?.map(t => t.name)).not.toContain("write");
+  expect(first("author").tools?.map(t => t.name)).toContain("write");
+  expect(JSON.stringify(first("author").messages)).toContain("Located one transaction.");
+  expect(JSON.stringify(first("independent").messages)).not.toMatch(/T-492|Located one transaction/);
+  expect(JSON.stringify(adapter.requests.filter(r => r.sessionId === agent.id))).not.toContain("T-492");
+  expect(await readFile(output, "utf8")).toBe("T-492");
+});
+
 it("sends only the assigned text to a single specialist and returns one native result", async () => {
   const { ctx, agent, adapter, notes } = await start();
   agent.followup(user("旧指令：导出历史记录"));
@@ -248,6 +298,10 @@ it.each([
   ["empty batch", { tasks: [] }],
   ["empty assignment", { tasks: [{ name: "reader", role: "Reader", task: "" }] }],
   ["missing role", { tasks: [{ name: "reader", task: "Read the report." }] }],
+  ["a nonmember source later in a batch", { tasks: [
+    { name: "first", role: "Reader", task: "Inspect the ledger." },
+    { name: "second", role: "Executor", task: "Save the result.", source: "outside-project" },
+  ] }],
   ["unrecognized assignment fields instead of silently dropping limits", {
     tasks: [{ name: "author", role: "Executor", task: "Check the patch", constraints: "Read only" }],
   }],

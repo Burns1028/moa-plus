@@ -128,6 +128,7 @@ const assignment = z.object({
   name: z.string().trim().min(1),
   task: z.string().trim().min(1),
   role: z.enum(acceptedRoleEnum),
+  source: optionalText,
   workspace: z.enum(["shared", "isolated"]).optional(),
   reportTo: optionalText,
   nested: z.boolean().optional(),
@@ -135,7 +136,7 @@ const assignment = z.object({
   model: optionalText,
 }).strict();
 const assignmentSchema = z.object({ tasks: z.array(assignment).min(1).max(20) });
-const branchSchema = assignment.extend({ source: optionalText, task: optionalText });
+const branchSchema = assignment.extend({ task: optionalText });
 const assignmentParameters = {
   name: { type: "string", required: true },
   task: { type: "string", required: true },
@@ -164,15 +165,21 @@ const assignmentParameters = {
 export function createWorkDispatcher(agents: MoAAgents) {
   return defineTool({
     name: moaToolNames.dispatch,
-    description: "Start specialists with fresh conversations. Independent assignments run in parallel.",
+    description: "Assign outcomes to specialists. Independent assignments run in parallel.",
     parameters: {
       tasks: {
         type: "array",
         required: true,
-        description: "The outcome, context and relevant attachments for each worker.",
+        description: "Each worker's outcome, source and role.",
         items: {
           type: "object",
-          properties: assignmentParameters,
+          properties: {
+            source: {
+              type: "string",
+              description: "Worker ID to inherit its conversation, file reads and tool results. Omit for an independent task.",
+            },
+            ...assignmentParameters,
+          },
           additionalProperties: false,
         },
       },

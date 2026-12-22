@@ -2,6 +2,7 @@
 
 ## 0.4.1 — 2026-12-22
 
+- Support per-assignment history in `moa_dispatch`. A Worker can pick up another member’s committed file reads and tool results. Independent tasks in the same batch retain separate histories.
 - Let the Coordinator select an Editor for work that only needs local file reads and writes. Executors retain native commands and tests. The six coordination tools stay the same.
 - Let `moa_branch` hand off a request and its committed evidence with just a name and role. An omitted or blank `source` selects the caller. Explicit IDs must still belong to the project. `moa_observe` reports the caller’s session ID even when the team has no Workers.
 - Keep shell job controls and their instructions with the executing session. The default thin Coordinator observes its Workers through `moa_observe`.

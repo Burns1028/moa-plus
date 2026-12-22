@@ -14,7 +14,7 @@ Use the six tools above in new requests. Remove references to the retired notes,
 
 With the default `thinCoordinator: true`, Workers locate and inspect files and execute commands. `coordinatorHeavyTools` reserves `pwsh`, `bash`, `job_list`, `job_output`, `job_kill`, `working_directory`, `apply_patch`, `edit`, `write`, `glob`, `read`, `grep`, `read_image`, `web_search` and `web_fetch` for Workers. Assigning more Workers or receiving reports leaves the Coordinator’s tool list unchanged. Full reports arrive automatically. Use `moa_observe` to inspect progress or reread a direct child's messages.
 
-The required `tasks` array starts one to twenty native Workers with independent histories. Each item specifies a role and assignment, including any relevant context, corrections or attachment references. The result contains admission receipts. Each Worker reports when it finishes.
+The required `tasks` array starts one to twenty native Workers. Each starts fresh unless its own `source` selects a conversation to inherit. Each item specifies a role and assignment, including any relevant context, corrections or attachment references. The result contains admission receipts. Each Worker reports when it finishes.
 
 ```json
 {
@@ -38,13 +38,14 @@ The required `tasks` array starts one to twenty native Workers with independent 
 | moa_dispatch item | Meaning |
 | --- | --- |
 | `name`, `task`, `role` | Required task name, complete assignment and tool access role. |
+| `source` | Optional session ID of an active team member. The new Worker inherits that member's committed conversation, including file reads and other tool results. Omit or leave blank for an independent assignment. |
 | `workspace` | `shared` by default. Request `isolated` explicitly for a separate Git worktree. |
 | `effort` | Optional per-worker reasoning effort routing (`low`, `medium`, `high`), applied via native `agent.model.select()`. |
 | `model` | Optional model ID override when heterogeneous models are configured. |
 | `reportTo` | Optional actual Coordinator or active Worker session ID; omit it to report to the creator. Role labels such as `creator` are not IDs. |
 | `nested` | Defaults to `false`; explicitly permits this child to create/manage a further team. |
 
-For fresh assignments, write the goal, scope limits and required evidence in a single `task` string. DSH enforces tool permissions.
+A follow-up for the same Worker can use `moa_message`. To change roles, pass the reporting Worker’s ID in the receiving item, for example `{"name":"implement","role":"Executor","source":"<worker-id>","task":"Implement and test the reported fix."}`. This copies the selected history into the new conversation. DSH checks file versions and permissions in the receiving session.
 
 ### Choose a role by the tools needed
 
