@@ -158,10 +158,10 @@ export declare const outcomeSchema: z.ZodObject<{
     segmentStartSeq: z.ZodOptional<z.ZodNumber>;
     workerId: z.ZodString;
     status: z.ZodEnum<{
-        failed: "failed";
-        stopped: "stopped";
         deleted: "deleted";
         completed: "completed";
+        failed: "failed";
+        stopped: "stopped";
         continued: "continued";
     }>;
     completionIds: z.ZodArray<z.ZodString>;
@@ -303,10 +303,10 @@ export declare const recordSchema: z.ZodObject<{
         segmentStartSeq: z.ZodOptional<z.ZodNumber>;
         workerId: z.ZodString;
         status: z.ZodEnum<{
-            failed: "failed";
-            stopped: "stopped";
             deleted: "deleted";
             completed: "completed";
+            failed: "failed";
+            stopped: "stopped";
             continued: "continued";
         }>;
         completionIds: z.ZodArray<z.ZodString>;
@@ -425,7 +425,7 @@ export declare const domainSpec: {
                 coordinatorSessionId: string;
                 coordinatorTurn: number;
                 workerId: string;
-                status: "failed" | "stopped" | "deleted" | "completed" | "continued";
+                status: "deleted" | "completed" | "failed" | "stopped" | "continued";
                 completionIds: string[];
                 segmentStartSeq?: number | undefined;
                 lastResultMessageId?: string | undefined;

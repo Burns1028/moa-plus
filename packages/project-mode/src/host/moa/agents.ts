@@ -1,7 +1,7 @@
 import type {} from "@deepseek-ai/dsh-user-approval";
 import { withManagedAgent } from "./residency.ts";
 import { randomUUID } from "node:crypto";
-import { observeForTurn } from "../native.ts";
+import { observeForTurn, waitForTurn } from "../native.ts";
 import { toolHistory } from "../history.ts";
 import { identityMessage } from "../prompts/identity.ts";
 import {
@@ -93,7 +93,8 @@ export interface TeamObservation {
   ids?: string[];
   resultSeqs?: number[];
   wait?: "all" | "selected";
-  timeoutMs?: number;
+  /** A whole-request handoff is bounded by the native tool signal. */
+  timeoutMs?: number | null;
   history?: { offset: number; limit: number };
 }
 
@@ -760,7 +761,7 @@ export class MoAAgents {
       throw new Error("moa/select-one-worker");
     if (input.wait) this.waiting.add(agent.id);
     const rootId = SessionId(record.project.coordinatorSessionId);
-    const deadline = Date.now() + (input.timeoutMs ?? 30000);
+    const deadline = input.timeoutMs === null ? null : Date.now() + (input.timeoutMs ?? 30000);
     try {
       for (;;) {
         signal.throwIfAborted();
@@ -860,25 +861,21 @@ export class MoAAgents {
             !this.awaitingReport(rootId, agent.id, children)
           )
             return await snapshot("done");
+          if (deadline === null) {
+            await waitForTurn(changed, signal);
+            continue;
+          }
           const remaining = deadline - Date.now();
           if (remaining <= 0) return await snapshot("timeout");
           let timer: ReturnType<typeof setTimeout> | undefined;
-          const abort = new AbortController();
           try {
-            await Promise.race([
+            await waitForTurn(Promise.race([
               changed,
               new Promise<void>((resolve) => {
                 timer = setTimeout(resolve, remaining);
               }),
-              new Promise<never>((_, reject) =>
-                signal.addEventListener("abort", () => reject(signal.reason), {
-                  once: true,
-                  signal: abort.signal,
-                }),
-              ),
-            ]);
+            ]), signal);
           } finally {
-            abort.abort();
             if (timer) clearTimeout(timer);
           }
         } finally {

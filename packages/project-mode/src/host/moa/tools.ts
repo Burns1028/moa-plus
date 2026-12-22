@@ -209,7 +209,7 @@ export function createContextBrancher(agents: MoAAgents) {
   return defineTool({
     name: moaToolNames.branch,
     description:
-      "Transfer the user's entire request and its history to one worker for execution and verification.",
+      "Hand off the entire request with its history and wait for the owner's report or an incoming message.",
     parameters: {
       access: assignmentParameters.access,
       workspace: assignmentParameters.workspace,
@@ -219,15 +219,20 @@ export function createContextBrancher(agents: MoAAgents) {
     async execute(args, exec) {
       if (!exec.agent) throw new Error("moa/agent-required");
       const { source, ...item } = branchSchema.parse(args);
-      return JSON.stringify(
-        await agents.branch(
-          exec.agent,
-          source === undefined ? exec.agent.id : SessionId(source),
-          { ...item, name: item.name ?? item.role, task: item.task ?? item.name ?? "" },
-          toolOperationId(exec),
-          exec.signal,
-        ),
+      const receipt = await agents.branch(
+        exec.agent,
+        source === undefined ? exec.agent.id : SessionId(source),
+        { ...item, name: item.name ?? item.role, task: item.task ?? item.name ?? "" },
+        toolOperationId(exec),
+        exec.signal,
       );
+      // Keep saved scoped branches asynchronous. New whole-request handoffs
+      // use the same interruptible wait and the same native inbox as observe.
+      if (item.name || item.task || item.reportTo) return JSON.stringify(receipt);
+      const { reason, children } = await agents.observe(exec.agent, {
+        ids: [receipt!.workerId], wait: "all", timeoutMs: null,
+      }, exec.signal);
+      return JSON.stringify({ ...children[0], reason });
     },
   });
 }

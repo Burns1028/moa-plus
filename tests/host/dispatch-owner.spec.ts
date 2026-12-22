@@ -350,7 +350,15 @@ it("hands the original goal to a single owner without a second scope or a duplic
     controller.abort();
     await timeline.return?.();
   }
-  expect(JSON.stringify(adapter.requests.filter(r => r.sessionId === agent.id).at(-1)!.messages)).toContain("Saved Q-427.");
+  const parent = adapter.requests.filter(r => r.sessionId === agent.id);
+  expect(parent).toHaveLength(2);
+  const messages = JSON.stringify(parent[1]!.messages);
+  expect(messages.match(/Saved Q-427\./g)).toHaveLength(1);
+  const result = parent[1]!.messages.find(m => m.role === "tool" && m.toolCallId === "moa_branch");
+  const block = result?.content[0];
+  expect(block?.type === "text" && JSON.parse(block.text)).toMatchObject({
+    reason: "done", workerId: child[0]!.sessionId, tools: [{ name: "read" }, { name: "write" }],
+  });
 });
 
 it("hands a Reader's committed evidence only to the selected Executor in a mixed batch", async () => {

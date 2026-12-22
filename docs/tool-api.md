@@ -75,7 +75,7 @@ Each new Worker receives its actual ID, role, working directory and reporting ta
 
 ## moa_branch
 
-`moa_branch` hands the entire request to one new Worker for execution and verification. The Worker inherits the committed conversation and tool results. A direct handoff requires only `access`.
+`moa_branch` hands the entire request to one new Worker for execution and verification. The Worker inherits the committed conversation and tool results. A direct handoff requires only `access`. The tool waits for completion or a new message and returns the Worker ID, status and recorded tool references. The report arrives once through the native inbox. A native Stop cancels the wait. Use `moa_dispatch` to start independent work without waiting.
 
 ```json
 {

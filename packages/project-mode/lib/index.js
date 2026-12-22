@@ -2784,7 +2784,7 @@ var MoAAgents = class {
 		if (input.resultSeqs && input.ids?.length !== 1) throw new Error("moa/select-one-worker");
 		if (input.wait) this.waiting.add(agent.id);
 		const rootId = SessionId(record.project.coordinatorSessionId);
-		const deadline = Date.now() + (input.timeoutMs ?? 3e4);
+		const deadline = input.timeoutMs === null ? null : Date.now() + (input.timeoutMs ?? 3e4);
 		try {
 			for (;;) {
 				signal.throwIfAborted();
@@ -2833,23 +2833,18 @@ var MoAAgents = class {
 					const completions = (this.host.record(rootId) ?? current).completions;
 					if (agent.inbox.nextStep.some(({ source }) => source.kind !== "project-mode-result" || !children.some((child) => child.workerId === source.workerId) || completions.findLast((c) => c.id === source.completionId)?.outcome !== "completed")) return await snapshot("interrupted");
 					if (children.every((child) => child.status === "idle" || (!input.ids || input.wait === "all") && child.acknowledgedLingering) && !this.awaitingReport(rootId, agent.id, children)) return await snapshot("done");
+					if (deadline === null) {
+						await waitForTurn(changed, signal);
+						continue;
+					}
 					const remaining = deadline - Date.now();
 					if (remaining <= 0) return await snapshot("timeout");
 					let timer;
-					const abort = new AbortController();
 					try {
-						await Promise.race([
-							changed,
-							new Promise((resolve) => {
-								timer = setTimeout(resolve, remaining);
-							}),
-							new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), {
-								once: true,
-								signal: abort.signal
-							}))
-						]);
+						await waitForTurn(Promise.race([changed, new Promise((resolve) => {
+							timer = setTimeout(resolve, remaining);
+						})]), signal);
 					} finally {
-						abort.abort();
 						if (timer) clearTimeout(timer);
 					}
 				} finally {
@@ -3611,7 +3606,7 @@ function createWorkDispatcher(agents, broker) {
 function createContextBrancher(agents) {
 	return defineTool({
 		name: moaToolNames.branch,
-		description: "Transfer the user's entire request and its history to one worker for execution and verification.",
+		description: "Hand off the entire request with its history and wait for the owner's report or an incoming message.",
 		parameters: {
 			access: assignmentParameters.access,
 			workspace: assignmentParameters.workspace,
@@ -3621,11 +3616,21 @@ function createContextBrancher(agents) {
 		async execute(args, exec) {
 			if (!exec.agent) throw new Error("moa/agent-required");
 			const { source, ...item } = branchSchema.parse(args);
-			return JSON.stringify(await agents.branch(exec.agent, source === void 0 ? exec.agent.id : SessionId(source), {
+			const receipt = await agents.branch(exec.agent, source === void 0 ? exec.agent.id : SessionId(source), {
 				...item,
 				name: item.name ?? item.role,
 				task: item.task ?? item.name ?? ""
-			}, toolOperationId(exec), exec.signal));
+			}, toolOperationId(exec), exec.signal);
+			if (item.name || item.task || item.reportTo) return JSON.stringify(receipt);
+			const { reason, children } = await agents.observe(exec.agent, {
+				ids: [receipt.workerId],
+				wait: "all",
+				timeoutMs: null
+			}, exec.signal);
+			return JSON.stringify({
+				...children[0],
+				reason
+			});
 		}
 	});
 }

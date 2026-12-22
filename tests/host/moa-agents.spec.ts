@@ -297,6 +297,14 @@ it("queries actual direct children and waits for native completion", async () =>
       new AbortController().signal,
     );
     expect(initial.children[0].workerId).toBe(child);
+    const stopping = new AbortController();
+    const handoff = controls.observe(
+      agent, { ids: [child], wait: "all", timeoutMs: null }, stopping.signal,
+    );
+    expect(controls.lifecycle(agent)).toBe("Waiting");
+    stopping.abort(new Error("stop handoff"));
+    await expect(handoff).rejects.toThrow("stop handoff");
+    expect(controls.lifecycle(agent)).not.toBe("Waiting");
     const pending = controls.observe(
       agent,
       { wait: "all", timeoutMs: 5000 },
