@@ -797,7 +797,8 @@ it("branches from the caller by default and honors only explicit member IDs", as
     const tool = f.adapter.requests[0]!.tools!.find(t => t.name === "moa_branch")!;
     expect(tool.parameters.required).not.toContain("source");
     expect(tool.parameters.required).not.toContain("task");
-    expect(tool.parameters.required).toEqual(expect.arrayContaining(["name", "role"]));
+    expect(tool.parameters.required).toEqual(["name"]);
+    expect(tool.parameters.properties).toHaveProperty("access");
     expect(tool.parameters.properties).toHaveProperty("source");
 
     const branch = async (name: string, source?: string, task?: string) => {
@@ -813,7 +814,7 @@ it("branches from the caller by default and honors only explicit member IDs", as
           return response("done");
         }
         called = true;
-        const args = JSON.stringify({ source, name, task, role: "Reader", workspace: "shared" });
+        const args = JSON.stringify({ source, name, task, access: "read_only", workspace: "shared" });
         const block = { type: "tool-call" as const, id, name: "moa_branch", arguments: args };
         return [
           { type: "block-start", index: 0, blockType: "tool-call" },

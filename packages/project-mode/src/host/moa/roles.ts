@@ -1,10 +1,16 @@
 import type { Context } from "@deepseek-ai/cordis";
 import type { Agent } from "@deepseek-ai/dsh-agent";
-export const publicRoleEnum = ["Reader", "Editor", "Executor", "Researcher"] as const;
+// Access describes the entire assignment. Persisted role IDs still own the native restrictions.
+export const accessRoles = {
+  read_write_and_run: "Executor",
+  read_only: "Reader",
+  read_write: "Editor",
+  read_and_search_web: "Researcher",
+} as const;
 const localReads = ["glob", "grep", "read", "read_image"];
 // Earlier assignments and saved sessions retain their original tool permissions.
 export const acceptedRoleEnum = [
-  ...publicRoleEnum,
+  ...Object.values(accessRoles),
   "Investigator",
   "Critic",
   "Explorer",

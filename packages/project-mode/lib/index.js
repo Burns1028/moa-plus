@@ -2855,12 +2855,12 @@ var MoAAgents = class {
 	}
 };
 // src/host/moa/roles.ts
-const publicRoleEnum = [
-	"Reader",
-	"Editor",
-	"Executor",
-	"Researcher"
-];
+const accessRoles = {
+	read_write_and_run: "Executor",
+	read_only: "Reader",
+	read_write: "Editor",
+	read_and_search_web: "Researcher"
+};
 const localReads = [
 	"glob",
 	"grep",
@@ -2868,7 +2868,7 @@ const localReads = [
 	"read_image"
 ];
 const acceptedRoleEnum = [
-	...publicRoleEnum,
+	...Object.values(accessRoles),
 	"Investigator",
 	"Critic",
 	"Explorer",
@@ -3468,10 +3468,9 @@ function createWorkStopper(agents) {
 	});
 }
 const optionalText = z.string().trim().optional().transform((value) => value || void 0);
-const assignment = z.object({
+const assignment = {
 	name: z.string().trim().min(1),
 	task: z.string().trim().min(1),
-	role: z.enum(acceptedRoleEnum),
 	source: optionalText,
 	workspace: z.enum(["shared", "isolated"]).optional(),
 	reportTo: optionalText,
@@ -3482,9 +3481,23 @@ const assignment = z.object({
 		"high"
 	]).optional(),
 	model: optionalText
-}).strict();
-const assignmentSchema = z.object({ tasks: z.array(assignment).min(1).max(20) });
-const branchSchema = assignment.extend({ task: optionalText });
+};
+const grant = z.strictObject({
+	...assignment,
+	access: z.enum(Object.keys(accessRoles))
+});
+const saved = z.strictObject({
+	...assignment,
+	role: z.enum(acceptedRoleEnum)
+});
+function resolveRole({ access, ...task }) {
+	return {
+		...task,
+		role: accessRoles[access]
+	};
+}
+const assignmentSchema = z.object({ tasks: z.array(z.union([grant.transform(resolveRole), saved])).min(1).max(20) });
+const branchSchema = z.union([grant.extend({ task: optionalText }).transform(resolveRole), saved.extend({ task: optionalText })]);
 const assignmentParameters = {
 	name: {
 		type: "string",
@@ -3494,11 +3507,13 @@ const assignmentParameters = {
 		type: "string",
 		required: true
 	},
+	access: {
+		type: "string",
+		enum: Object.keys(accessRoles)
+	},
 	role: {
 		type: "string",
-		required: true,
-		enum: publicRoleEnum,
-		description: "Reader reads local files and images. Editor reads and writes files. Executor runs commands, edits code and tests changes. Researcher reads files and web sources."
+		description: "Legacy alternative to access."
 	},
 	workspace: {
 		type: "string",
@@ -3531,7 +3546,7 @@ function createWorkDispatcher(agents) {
 		parameters: { tasks: {
 			type: "array",
 			required: true,
-			description: "Each worker's outcome, source and role.",
+			description: "Each worker's outcome, source and access.",
 			items: {
 				type: "object",
 				properties: {

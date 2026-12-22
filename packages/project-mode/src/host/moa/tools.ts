@@ -3,7 +3,7 @@ import { defineTool } from "@deepseek-ai/dsh-tools";
 import { SessionId } from "@deepseek-ai/dsh-session";
 import { z } from "zod";
 import type { MoAAgents } from "./agents.ts";
-import { acceptedRoleEnum, publicRoleEnum } from "./roles.ts";
+import { acceptedRoleEnum, accessRoles } from "./roles.ts";
 import type { HostAccess } from "../host-access.ts";
 import { toolOperationId } from "../native.ts";
 import { peerMessageSchema, type MoAMessageBroker } from "./messages.ts";
@@ -131,29 +131,35 @@ export function createWorkStopper(agents: MoAAgents) {
 }
 
 const optionalText = z.string().trim().optional().transform(value => value || undefined);
-const assignment = z.object({
+const assignment = {
   name: z.string().trim().min(1),
   task: z.string().trim().min(1),
-  role: z.enum(acceptedRoleEnum),
   source: optionalText,
   workspace: z.enum(["shared", "isolated"]).optional(),
   reportTo: optionalText,
   nested: z.boolean().optional(),
   effort: z.enum(["low", "medium", "high"]).optional(),
   model: optionalText,
-}).strict();
-const assignmentSchema = z.object({ tasks: z.array(assignment).min(1).max(20) });
-const branchSchema = assignment.extend({ task: optionalText });
+};
+const grant = z.strictObject({ ...assignment, access: z.enum(Object.keys(accessRoles) as (keyof typeof accessRoles)[]) });
+const saved = z.strictObject({ ...assignment, role: z.enum(acceptedRoleEnum) });
+// The two strict shapes keep old calls replayable and reject conflicting grants.
+function resolveRole<T extends { access: keyof typeof accessRoles }>({ access, ...task }: T) {
+  return { ...task, role: accessRoles[access] };
+}
+const assignmentSchema = z.object({ tasks: z.array(z.union([grant.transform(resolveRole), saved])).min(1).max(20) });
+const branchSchema = z.union([
+  grant.extend({ task: optionalText }).transform(resolveRole),
+  saved.extend({ task: optionalText }),
+]);
 const assignmentParameters = {
   name: { type: "string", required: true },
   task: { type: "string", required: true },
-  role: {
+  access: {
     type: "string",
-    required: true,
-    enum: publicRoleEnum,
-    description:
-      "Reader reads local files and images. Editor reads and writes files. Executor runs commands, edits code and tests changes. Researcher reads files and web sources.",
+    enum: Object.keys(accessRoles),
   },
+  role: { type: "string", description: "Legacy alternative to access." },
   workspace: {
     type: "string",
     enum: ["shared", "isolated"],
@@ -177,7 +183,7 @@ export function createWorkDispatcher(agents: MoAAgents) {
       tasks: {
         type: "array",
         required: true,
-        description: "Each worker's outcome, source and role.",
+        description: "Each worker's outcome, source and access.",
         items: {
           type: "object",
           properties: {

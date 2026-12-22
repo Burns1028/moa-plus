@@ -109,7 +109,9 @@ it("offers parallel assignments for one answer and consumes both specialists' re
     }
     if (dispatched) return response("One payment was settled.");
     dispatched = true;
-    return call({ tasks });
+    return call({ tasks: tasks.map(({ role, ...task }) => ({
+      ...task, access: role === "Researcher" ? "read_and_search_web" : "read_only",
+    })) });
   };
   agent.followup(user("Explain the disputed payment in one answer."));
   await agent.whenIdle();
@@ -153,7 +155,12 @@ it("offers parallel assignments for one answer and consumes both specialists' re
   expect(received).toContain("same transaction ID");
 });
 
-it.each(["Editor", "Executor"])("%s writes a new nested file and reports in the same turn", async role => {
+it.each([
+  ["Editor", { access: "read_write" }],
+  ["Executor", { access: "read_write_and_run" }],
+  ["Editor", { role: "Editor" }],
+  ["Executor", { role: "Executor" }],
+] as const)("%s writes a new nested file and reports in the same turn (%j)", async (role, permissions) => {
   const { ctx, agent, adapter, root } = await start();
   await ctx.plugin(await import("@deepseek-ai/dsh-tool-fs"));
   const execution = ["pwsh", "job_list", "job_output", "job_kill"];
@@ -169,7 +176,7 @@ it.each(["Editor", "Executor"])("%s writes a new nested file and reports in the 
     if (request.sessionId === agent.id) {
       if (assigned) return response("Delivered.");
       assigned = true;
-      return call({ tasks: [{ name: "author", role, task: "Save the report." }] });
+      return call({ tasks: [{ name: "author", ...permissions, task: "Save the report." }] });
     }
     if (wrote) return response("Saved reports/result.txt");
     wrote = true;
@@ -370,6 +377,8 @@ it.each([
   ["empty batch", { tasks: [] }],
   ["empty assignment", { tasks: [{ name: "reader", role: "Reader", task: "" }] }],
   ["missing role", { tasks: [{ name: "reader", task: "Read the report." }] }],
+  ["conflicting access", { tasks: [{ name: "check", task: "Check the report.", access: "read_only", role: "Executor" }] }],
+  ["unknown access", { tasks: [{ name: "check", task: "Check the report.", access: "all" }] }],
   ["a nonmember source later in a batch", { tasks: [
     { name: "first", role: "Reader", task: "Inspect the ledger." },
     { name: "second", role: "Executor", task: "Save the result.", source: "outside-project" },
