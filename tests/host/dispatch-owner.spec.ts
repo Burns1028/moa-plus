@@ -38,6 +38,7 @@ it.each([
   const { ctx, agent, adapter } = await start();
   const first = Promise.withResolvers<void>();
   const last = Promise.withResolvers<void>();
+  const dispatched = Promise.withResolvers<void>();
   let steps = 0;
   adapter.handler = async request => {
     if (request.sessionId !== agent.id) {
@@ -52,11 +53,16 @@ it.each([
       { name: "trace", role: "Reader", task: "Trace the payment" },
       { name: "check", role: "Reader", task: "Check for duplicates" },
     ] });
-    if (steps === 2) return call({ wait, timeout_ms: 5000 }, "moa_observe");
+    if (steps === 2) {
+      dispatched.resolve();
+      return call({ wait, timeout_ms: 5000 }, "moa_observe");
+    }
     return response("One payment.");
   };
   agent.followup(user("Check the payment."));
   try {
+    // The observation starts after both admissions, which can involve native filesystem setup.
+    await Promise.race([dispatched.promise, agent.whenIdle()]);
     await vi.waitFor(() => expect((ctx.projectMode as any).moa.lifecycle(agent)).toBe("Waiting"));
     first.resolve();
     await vi.waitFor(() => {
