@@ -3501,8 +3501,7 @@ function resolveRole({ access, ...task }) {
 		role: accessRoles[access]
 	};
 }
-const dispatchTask = grant.extend({ source: z.string().trim().min(1).nullable().transform((id) => id ?? void 0) }).transform(resolveRole);
-const assignmentSchema = z.object({ tasks: z.array(z.union([dispatchTask, saved])).min(1).max(20) });
+const assignmentSchema = z.object({ tasks: z.array(z.union([grant.transform(resolveRole), saved])).min(1).max(20) });
 const branchSchema = z.union([grant.extend({ task: optionalText }).transform(resolveRole), saved.extend({ task: optionalText })]);
 const assignmentParameters = {
 	name: {
@@ -3512,6 +3511,14 @@ const assignmentParameters = {
 	task: {
 		type: "string",
 		required: true
+	},
+	access: {
+		type: "string",
+		enum: Object.keys(accessRoles)
+	},
+	role: {
+		type: "string",
+		description: "Legacy alternative to access."
 	},
 	workspace: {
 		type: "string",
@@ -3537,14 +3544,6 @@ const assignmentParameters = {
 	},
 	nested: { type: "boolean" }
 };
-const access = {
-	type: "string",
-	enum: Object.keys(accessRoles)
-};
-const role = {
-	type: "string",
-	description: "Legacy alternative to access."
-};
 function createWorkDispatcher(agents) {
 	return defineTool({
 		name: moaToolNames.dispatch,
@@ -3553,34 +3552,17 @@ function createWorkDispatcher(agents) {
 			type: "array",
 			required: true,
 			description: "Each worker's outcome, source and access.",
-			items: { oneOf: [{
+			items: {
 				type: "object",
 				properties: {
 					source: {
-						required: true,
-						oneOf: [{ type: "string" }, { type: "null" }],
-						description: "Session ID whose conversation and tool results this assignment continues, or null for a fresh context."
-					},
-					access: {
-						...access,
-						required: true
+						type: "string",
+						description: "Worker ID to inherit its conversation, file reads and tool results. Omit for an independent task."
 					},
 					...assignmentParameters
 				},
 				additionalProperties: false
-			}, {
-				type: "object",
-				description: "Saved role-based assignments.",
-				properties: {
-					role: {
-						...role,
-						required: true
-					},
-					source: { type: "string" },
-					...assignmentParameters
-				},
-				additionalProperties: false
-			}] }
+			}
 		} },
 		output,
 		async execute(args, exec) {
@@ -3600,8 +3582,6 @@ function createContextBrancher(agents) {
 				description: "Omit for the caller's history. An explicit member ID copies only that member's history."
 			},
 			...assignmentParameters,
-			access,
-			role,
 			name: {
 				type: "string",
 				required: true,

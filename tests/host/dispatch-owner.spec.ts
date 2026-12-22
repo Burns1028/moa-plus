@@ -110,7 +110,7 @@ it("offers parallel assignments for one answer and consumes both specialists' re
     if (dispatched) return response("One payment was settled.");
     dispatched = true;
     return call({ tasks: tasks.map(({ role, ...task }) => ({
-      ...task, source: null, access: role === "Researcher" ? "read_and_search_web" : "read_only",
+      ...task, access: role === "Researcher" ? "read_and_search_web" : "read_only",
     })) });
   };
   agent.followup(user("Explain the disputed payment in one answer."));
@@ -156,8 +156,8 @@ it("offers parallel assignments for one answer and consumes both specialists' re
 });
 
 it.each([
-  ["Editor", { source: null, access: "read_write" }],
-  ["Executor", { source: null, access: "read_write_and_run" }],
+  ["Editor", { access: "read_write" }],
+  ["Executor", { access: "read_write_and_run" }],
   ["Editor", { role: "Editor" }],
   ["Executor", { role: "Executor" }],
 ] as const)("%s writes a new nested file and reports in the same turn (%j)", async (role, permissions) => {
@@ -223,7 +223,7 @@ it("hands a Reader's committed evidence only to the selected Executor in a mixed
       if (!handedOff && report?.kind === "project-mode-result") {
         handedOff = true;
         return call({ tasks: [
-          { name: "author", access: "read_write_and_run", source: report.workerId, task: "Save the transaction ID." },
+          { name: "author", role: "Executor", source: report.workerId, task: "Save the transaction ID." },
           { name: "independent", role: "Reader", task: "Independent question." },
         ] });
       }
@@ -378,9 +378,7 @@ it.each([
   ["empty assignment", { tasks: [{ name: "reader", role: "Reader", task: "" }] }],
   ["missing role", { tasks: [{ name: "reader", task: "Read the report." }] }],
   ["conflicting access", { tasks: [{ name: "check", task: "Check the report.", access: "read_only", role: "Executor" }] }],
-  ["unknown access", { tasks: [{ name: "check", task: "Check the report.", source: null, access: "all" }] }],
-  ["missing context choice", { tasks: [{ name: "check", task: "Check the report.", access: "read_only" }] }],
-  ["blank context choice", { tasks: [{ name: "check", task: "Check the report.", source: " ", access: "read_only" }] }],
+  ["unknown access", { tasks: [{ name: "check", task: "Check the report.", access: "all" }] }],
   ["a nonmember source later in a batch", { tasks: [
     { name: "first", role: "Reader", task: "Inspect the ledger." },
     { name: "second", role: "Executor", task: "Save the result.", source: "outside-project" },
