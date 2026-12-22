@@ -60,7 +60,8 @@ For each `moa_dispatch` item and each `moa_branch` call, choose `access` for the
 
 | `access` | Recorded `role` | Tool access within DSH permissions |
 | --- | --- | --- |
-| `read_write_and_run` | `Executor` | Native tools, including commands, edits, builds and tests. |
+| `read_write_and_run` | `LocalExecutor` | Local file tools, working directory, shell commands, builds, tests and native job controls. |
+| `native_tools` | `Executor` | DSH tools including enabled skills, goals and integrations. |
 | `read_only` | `Reader` | Local files and images via `glob`, `grep`, `read` and `read_image`. |
 | `read_write` | `Editor` | Local reads plus `write`, `edit` and `apply_patch`. No shell. |
 | `read_and_search_web` | `Researcher` | Read-only web and file lookup via `web_search`, `web_fetch`, `glob`, `grep` and `read`. |

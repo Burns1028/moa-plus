@@ -5,6 +5,7 @@
 - Inspect a direct Worker's recent tool receipts and retrieve selected output text through `moa_observe`. No extra command or new Worker is needed to review an existing result.
 - Match a Worker's final report to the request it processed. The sender gets a `reported` receipt and one copy of the report through the native inbox.
 - Reserve DSH todo, goal and skill tools for execution sessions by default. Set `thinCoordinator: false` to manage a native goal in the main session.
+- Scope `read_write_and_run` to file tools, commands and native job controls. Use `native_tools` for work that requires enabled integrations. Existing Executor sessions retain their original tools.
 - Support per-assignment history in `moa_dispatch`. A Worker can pick up another member’s committed file reads and tool results. Independent tasks in the same batch retain separate histories.
 - Let the Coordinator select an Editor for work that only needs local file reads and writes. Executors retain native commands and tests. The six coordination tools stay the same.
 - Let `moa_branch` hand off a request and its committed evidence with just a name and role. An omitted or blank `source` selects the caller. Explicit IDs must still belong to the project. `moa_observe` reports the caller’s session ID even when the team has no Workers.

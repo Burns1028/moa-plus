@@ -91,6 +91,7 @@ export declare const en: {
     readonly "role.Editor": "Editor";
     readonly "role.Investigator": "Investigator";
     readonly "role.Executor": "Executor";
+    readonly "role.LocalExecutor": "Local execution";
     readonly "role.Critic": "Critic";
     readonly "role.Researcher": "Researcher";
     readonly "role.Explorer": "Investigator";

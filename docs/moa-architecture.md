@@ -10,7 +10,8 @@ MoA+ v0.4.1 在 DeepSeek Harness 中提供六个协调工具。主助手理解�
 
 | `access` | 记录中的角色 | 工具范围 |
 | --- | --- | --- |
-| `read_write_and_run` | `Executor` | 运行命令、修改文件、构建和测试。 |
+| `read_write_and_run` | `LocalExecutor` | 读写本地文件、查看工作目录、运行命令、管理后台命令、构建和测试。 |
+| `native_tools` | `Executor` | 使用 DSH 授权的原生工具，包括已启用的技能、目标和外部集成。 |
 | `read_only` | `Reader` | 只读检索本地文件、查看文本和图片。 |
 | `read_write` | `Editor` | 用原生文件工具读写本地文件，不能运行命令。 |
 | `read_and_search_web` | `Researcher` | 只读检索网页和文件。 |

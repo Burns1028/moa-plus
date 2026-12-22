@@ -158,14 +158,16 @@ it("offers parallel assignments for one answer and consumes both specialists' re
 
 it.each([
   ["Editor", { access: "read_write" }],
-  ["Executor", { access: "read_write_and_run" }],
+  ["LocalExecutor", { access: "read_write_and_run" }],
+  ["Executor", { access: "native_tools" }],
   ["Editor", { role: "Editor" }],
   ["Executor", { role: "Executor" }],
 ] as const)("%s writes a new nested file and reports in the same turn (%j)", async (role, permissions) => {
   const { ctx, agent, adapter, root } = await start();
   await ctx.plugin(await import("@deepseek-ai/dsh-tool-fs"));
   const execution = ["pwsh", "job_list", "job_output", "job_kill"];
-  for (const name of execution) ctx.tools.register(defineTool({
+  const extra = ["skill", "get_goal", "web_search", "todo_write"];
+  for (const name of [...execution, ...extra]) ctx.tools.register(defineTool({
     name, description: name, parameters: {},
     output: { schema: { type: "string" }, render: (_, text: string) => [{ type: "text", text }] },
     execute: async () => "ok",
@@ -195,7 +197,8 @@ it.each([
   for (const request of [...parent, ...worker]) {
     const names = request.tools!.map(t => t.name);
     const isWorker = request.sessionId !== agent.id;
-    const runsCommands = isWorker && role === "Executor";
+    const runsCommands = isWorker && role !== "Editor";
+    expect(names.filter(n => extra.includes(n)).sort()).toEqual(isWorker && role === "Executor" ? [...extra].sort() : []);
     expect(names.filter(n => execution.includes(n)).sort()).toEqual(runsCommands ? [...execution].sort() : []);
     expect(JSON.stringify(request.messages).includes("GUIDE(jobs)")).toBe(runsCommands);
     if (isWorker) expect(names).toEqual(expect.arrayContaining(["read", "edit", "write", "moa_message"]));

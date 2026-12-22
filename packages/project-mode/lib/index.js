@@ -2856,16 +2856,23 @@ var MoAAgents = class {
 };
 // src/host/moa/roles.ts
 const accessRoles = {
-	read_write_and_run: "Executor",
+	read_write_and_run: "LocalExecutor",
 	read_only: "Reader",
 	read_write: "Editor",
-	read_and_search_web: "Researcher"
+	read_and_search_web: "Researcher",
+	native_tools: "Executor"
 };
 const localReads = [
 	"glob",
 	"grep",
 	"read",
 	"read_image"
+];
+const localEdits = [
+	...localReads,
+	"write",
+	"edit",
+	"apply_patch"
 ];
 const acceptedRoleEnum = [
 	...Object.values(accessRoles),
@@ -2893,11 +2900,17 @@ function applyRoleRestrictions(ctx, agent, role) {
 			names = localReads;
 			break;
 		case "Editor":
+			names = localEdits;
+			break;
+		case "LocalExecutor":
 			names = [
-				...localReads,
-				"write",
-				"edit",
-				"apply_patch"
+				...localEdits,
+				"working_directory",
+				"pwsh",
+				"bash",
+				"job_list",
+				"job_output",
+				"job_kill"
 			];
 			break;
 		case "Researcher":
@@ -3514,7 +3527,8 @@ const assignmentParameters = {
 	},
 	access: {
 		type: "string",
-		enum: Object.keys(accessRoles)
+		enum: Object.keys(accessRoles),
+		description: "Required tool set for this assignment. native_tools includes skills and other enabled integrations."
 	},
 	role: {
 		type: "string",

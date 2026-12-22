@@ -158,6 +158,7 @@ const assignmentParameters = {
   access: {
     type: "string",
     enum: Object.keys(accessRoles),
+    description: "Required tool set for this assignment. native_tools includes skills and other enabled integrations.",
   },
   role: { type: "string", description: "Legacy alternative to access." },
   workspace: {

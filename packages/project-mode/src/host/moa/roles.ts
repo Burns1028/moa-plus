@@ -2,12 +2,14 @@ import type { Context } from "@deepseek-ai/cordis";
 import type { Agent } from "@deepseek-ai/dsh-agent";
 // Access describes the entire assignment. Persisted role IDs still own the native restrictions.
 export const accessRoles = {
-  read_write_and_run: "Executor",
+  read_write_and_run: "LocalExecutor",
   read_only: "Reader",
   read_write: "Editor",
   read_and_search_web: "Researcher",
+  native_tools: "Executor",
 } as const;
 const localReads = ["glob", "grep", "read", "read_image"];
+const localEdits = [...localReads, "write", "edit", "apply_patch"];
 // Earlier assignments and saved sessions retain their original tool permissions.
 export const acceptedRoleEnum = [
   ...Object.values(accessRoles),
@@ -37,7 +39,10 @@ export function applyRoleRestrictions(
       names = localReads;
       break;
     case "Editor":
-      names = [...localReads, "write", "edit", "apply_patch"];
+      names = localEdits;
+      break;
+    case "LocalExecutor":
+      names = [...localEdits, "working_directory", "pwsh", "bash", "job_list", "job_output", "job_kill"];
       break;
     case "Researcher":
       names = ["web_search", "web_fetch", "read", "glob", "grep"];

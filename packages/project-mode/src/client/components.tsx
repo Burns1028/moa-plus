@@ -28,6 +28,7 @@ const ROLE_KEYS: Record<string, ProjectKey> = {
   Editor: "role.Editor",
   Investigator: "role.Investigator",
   Executor: "role.Executor",
+  LocalExecutor: "role.LocalExecutor",
   Critic: "role.Critic",
   Researcher: "role.Researcher",
   Explorer: "role.Explorer",
