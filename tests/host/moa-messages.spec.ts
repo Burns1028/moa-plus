@@ -106,7 +106,7 @@ it("wakes a cold sender for a saved but uncommitted answer once without inventin
     const { agent: root } = await f.ctx.agents.create({ sessionId: SessionId("answer-recovery-root"), meta: { cwd: f.root }, agentOptions: { provider: "test", model: "test" } });
     await f.ctx.projectMode.setEnabled(root.id, true, 0, "enable");
     const host = f.ctx.projectMode as any;
-    const [worker] = await host.moa.dispatch(root, [{ name: "sender", task: "initial work", role: "General-purpose", workspace: "shared" }], "initial", signal);
+    const worker = await host.moa.spawn(root, { name: "sender", task: "initial work", role: "General-purpose", workspace: "shared" }, "initial", signal);
     const workerId = SessionId(worker.workerId);
     await expect.poll(() => f.ctx.agents.get(workerId)).toBeUndefined();
     await root.whenIdle();
@@ -145,7 +145,7 @@ it("reclaims an answer lost after inbox claim into the next explicit wake before
     const { agent: root } = await f.ctx.agents.create({ sessionId: SessionId("claim-answer-root"), meta: { cwd: f.root }, agentOptions: { provider: "test", model: "test" } });
     await f.ctx.projectMode.setEnabled(root.id, true, 0, "enable");
     const host = f.ctx.projectMode as any;
-    const [worker] = await host.moa.dispatch(root, [{ name: "sender", task: "initial work", role: "General-purpose", workspace: "shared" }], "initial", signal);
+    const worker = await host.moa.spawn(root, { name: "sender", task: "initial work", role: "General-purpose", workspace: "shared" }, "initial", signal);
     const workerId = SessionId(worker.workerId);
     await expect.poll(() => f.ctx.agents.get(workerId)).toBeUndefined();
     await root.whenIdle();
@@ -197,7 +197,7 @@ it("restores a saved answer through the actual Host restart path without repeati
     const { agent: root } = await f.ctx.agents.create({ sessionId: SessionId("restart-answer-root"), meta: { cwd: f.root }, agentOptions: { provider: "test", model: "test" } });
     await f.ctx.projectMode.setEnabled(root.id, true, 0, "enable");
     const host = f.ctx.projectMode as any;
-    const [worker] = await host.moa.dispatch(root, [{ name: "sender", task: "initial work", role: "General-purpose", workspace: "shared" }], "initial", signal);
+    const worker = await host.moa.spawn(root, { name: "sender", task: "initial work", role: "General-purpose", workspace: "shared" }, "initial", signal);
     const workerId = SessionId(worker.workerId);
     await expect.poll(() => f.ctx.agents.get(workerId)).toBeUndefined();
     await root.whenIdle();
@@ -261,9 +261,7 @@ it("returns a receipt for the requested turn and leaves its one report in the sa
         return response(messages.some(m => m.source.kind === "moa-message") ? "Verified total 164" : "Found the entries");
       if (!dispatched) {
         dispatched = true;
-        return call("dispatch", { tasks: [
-          { name: "ledger", task: "Find the entries", access: "read_only" },
-        ] }, "moa_dispatch");
+        return call("spawn", { name: "ledger", task: "Find the entries" }, "moa_spawn");
       }
       const report = messages.find(m => m.source.kind === "project-mode-result")?.source;
       if (!requested && report?.kind === "project-mode-result") {

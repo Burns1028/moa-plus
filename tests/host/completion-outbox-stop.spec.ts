@@ -107,9 +107,9 @@ it.each(["completed", "aborted"] as const)(
       const host = f.ctx.projectMode as any;
       root.followup(input("Work on this task; keep the existing assignment."));
       await rootStarted.promise;
-      const [receipt] = await host.moa.dispatch(root, [{
+      const receipt = await host.moa.spawn(root, {
         name: "Worker", task: "produce the result", role: "General-purpose", workspace: "shared",
-      }], "worker", new AbortController().signal);
+      }, "worker", new AbortController().signal);
       const worker = f.ctx.agents.get(SessionId(receipt.workerId))!;
       await workerStarted.promise;
 
@@ -215,16 +215,16 @@ it.each(["visible", "closed"])("parks a sibling report until its stopped recipie
     root.followup(input("Have the sender report to the recipient."));
     await rootStarted.promise;
     const task = { role: "General-purpose", workspace: "shared" };
-    const [recipient] = await host.moa.dispatch(root, [
-      { ...task, name: "Recipient", task: "Receive the report." },
-    ], "recipient", signal);
+    const recipient = await host.moa.spawn(root, {
+      ...task, name: "Recipient", task: "Receive the report.",
+    }, "recipient", signal);
     await targetStarted.promise;
     const id = SessionId(recipient.workerId);
     stream = host.followWorkerParent(root.id, id, signal);
     await stream!.next();
-    await host.moa.dispatch(root, [
-      { ...task, name: "Sender", task: "Report.", reportTo: id },
-    ], "sender", signal);
+    await host.moa.spawn(root, {
+      ...task, name: "Sender", task: "Report.", reportTo: id,
+    }, "sender", signal);
     await host.moa.stopWork(root, id, signal);
     if (view === "closed") {
       await stream!.return(undefined);
@@ -278,10 +278,10 @@ it("rechecks joined Stop after awaited native receipt adoption before admitting 
     // Hold automatic admission at its existing native normalization boundary.
     // Both real Worker endings must be durable before the storage race starts.
     host.outbox.normalizing.add(root.id);
-    const receipts = await host.moa.dispatch(root, [
-      { name: "first", task: "first task", role: "General-purpose", workspace: "shared" },
-      { name: "second", task: "second task", role: "General-purpose", workspace: "shared" },
-    ], "workers", new AbortController().signal);
+    const receipts = await Promise.all(["first", "second"].map(name =>
+      host.moa.spawn(root, { name, task: `${name} task`, role: "General-purpose", workspace: "shared" },
+        name, new AbortController().signal),
+    ));
     for (const receipt of receipts) {
       await f.ctx.agents.get(SessionId(receipt.workerId))?.whenIdle();
       await host.outbox.ingest(SessionId(receipt.workerId));

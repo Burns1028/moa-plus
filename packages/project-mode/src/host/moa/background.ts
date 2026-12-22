@@ -235,10 +235,9 @@ function watchActivity(
     Partial<Pick<Config, "slowToolBackgroundAfterSeconds">>,
 ): () => void {
   // Protocol waits own their timeout, inbox interruption and final Tool Result.
-  const args = activity.execution.arguments as { mode?: unknown; wait?: unknown } | undefined;
-  if (activity.execution.name === moaToolNames.branch ||
-      (activity.execution.name === moaToolNames.message && args?.mode === "request") ||
-      (activity.execution.name === moaToolNames.observe && args?.wait)) return () => {};
+  const args = activity.execution.arguments as { mode?: unknown } | undefined;
+  if (activity.execution.name === moaToolNames.wait ||
+      (activity.execution.name === moaToolNames.message && args?.mode === "request")) return () => {};
   const started = Date.now();
   const abort = new AbortController();
   const signal = AbortSignal.any([activity.execution.signal, abort.signal]);

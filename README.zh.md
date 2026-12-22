@@ -10,30 +10,21 @@
 
 [![MoA+ 真实多智能体协作演示](docs/media/moa-plus-workflow.gif)](docs/media/moa-plus-workflow.mp4)
 
-> 这段视频回放了 v0.2.0 的真实任务。两名子助手协作实现命令行工具，用户在子会话里追加了要求。[观看完整 MP4](docs/media/moa-plus-workflow.mp4) · [用 v0.4.1 试做同一任务](docs/demo-moa-plus.md)
+> 这段视频回放了 v0.2.0 的真实任务。两名子助手协作实现命令行工具，用户在子会话里追加了要求。[观看完整 MP4](docs/media/moa-plus-workflow.mp4) · [试做同一任务](docs/demo-moa-plus.md)
 
 ---
 
 ## 架构设计
 
-已有信息够用时，主助手可以直接回答。遇到复杂排障，它可以让一名子助手追踪失败的请求，同时让另一名子助手核对服务是否宕机。两边各自汇报，主助手对照证据后给你一个结论。
+对话里的信息足够时，主助手可以直接回答。比如要修一个命令行工具的缺陷，一名子助手可以负责复现、修复和测试，另一名同时核对文档里约定的行为。两人完成后自动汇报，主助手给出结论。你再要求补一个测试时，原助手可以沿用已有对话和测试结果接着做。
 
-MoA+ 在 DSH 上增加六个协调工具。
+MoA+ 在 DSH 中提供[五个协调工具](docs/tool-api.md)。
 
-- **分派和分支。** `moa_dispatch` 每次为一个交付目标新建一名助手，独立任务可并行。`moa_branch` 让新助手继承指定直属子助手的对话和工具结果，处理明确的后续任务。
-- **消息沟通。** 用 `moa_message` 让原助手接着做，或向它提问。主助手可以通过 `moa_send_user_message` 在工作中途告诉你重要进展。
-- **观察和停止。** `moa_observe` 查看进度或等待汇报。`moa_stop` 停止子助手，也可以让它接手调整后的任务。
+- **分工。** 每次调用 `moa_spawn` 新建一名子助手，指定名字和任务。独立任务可以并行。新任务需要已有证据时，指定 `source` 即可继承一名直属子助手已提交的对话和工具结果。
+- **沟通。** `moa_message` 让原助手接着做或回答问题。主助手可以用 `moa_send_user_message` 告知你影响结果的重要进展。
+- **等待与停止。** `moa_wait` 等待全部或指定的直属子助手。`moa_stop` 停止执行，默认保留会话。
 
-主助手自主决定如何分工，用任务名写明职责，用 [`access`](docs/moa-architecture.md#选择角色) 选择完成整项工作所需的 DSH 工具。子助手记录使用以下角色名。
-
-- **Reader** 在本地检索文件、查看文本和图片。
-- **Editor** 用 DSH 的文件工具读写本地文件。例如，读几份日志并写成报告，整个过程无需启动命令行。
-- **Researcher** 检索网页和文件。
-- **Executor** 在 DSH 授权范围内运行命令、修改文件和测试改动。
-
-Reader 和 Researcher 都是只读角色，不能运行命令。核对已有日志可以交给 Reader。如果要运行命令复现故障，就交给 Executor。需要独立判断时，主助手可以另请一名子助手复核。
-
-子助手默认共用工作区，每项改动指定一位写入者。需要独立 Git 工作树时，可以指定 `workspace: "isolated"`。设置 `thinCoordinator: false` 后，主助手也能使用 DSH 授权的执行工具。
+新助手使用 DSH 原生 Executor，实际权限由 DSH 控制。子助手默认共享工作区，建议每项改动由一人写入。需要独立 Git 工作树时指定 `workspace: "isolated"`。设置 `thinCoordinator: false` 后，主助手也能使用 DSH 授权的执行工具。
 
 在已启用 MoA+ 的主会话中输入 `@`，还可使用五个内置中文编排模板（**并行攻坚**、**多方会审**、**协同探索**、**迭代精修**、**统筹推进**），展开后可直接编辑发送。详见[编排指南](docs/orchestration.md)。
 
@@ -41,13 +32,11 @@ Reader 和 Researcher 都是只读角色，不能运行命令。核对已有日�
 
 ## 快速开始
 
-下面的命令安装稳定版 **[MoA+ v0.4.1](https://github.com/Burns1028/moa-plus/releases/tag/v0.4.1)** 和配套的原生兼容配置。已检出该标签的用户可在仓库根目录从 `npm ci` 开始执行。
+从源码安装 **MoA+ v0.4.1** 时，请在这份源码的仓库根目录运行以下命令。安装稳定版请按[最近一次正式发布](https://github.com/Burns1028/moa-plus/releases/latest)的说明操作。
 
 需要 **Node 24.9+**、npm 和 Git。每次测试不同构建时，请在仓库外另选一个空目录。以下示例在 `$HOME/moa-plus-web-0.4.1` 中准备独立的 DSH `0.2.1-rc.3` Web 环境，不影响本机 Desktop 应用或 `~/.dsh`。
 
 ```sh
-git clone --branch v0.4.1 --single-branch https://github.com/Burns1028/moa-plus.git moa-plus-0.4.1
-cd moa-plus-0.4.1
 npm ci
 node scripts/apply-native-compat.mjs --dry-run
 node scripts/apply-native-compat.mjs --backup "$PWD/.superpowers/native-backup"
@@ -59,7 +48,7 @@ node scripts/moa.mjs start --dir "$HOME/moa-plus-web-0.4.1"
 
 确认 `doctor` 自检通过后再启动。进入原生设置配置模型，新建会话，在首条消息前点亮 **MoA+**。首次引导可以填入示例任务，你可以编辑后再发送。
 
-**从 v0.3.x 升级时**，请保留旧环境及其中的会话，在新目录安装 Web 版。新版只提供上述六个协调工具，多个写入者也默认共享工作区。需要分开修改时请显式指定 `workspace: "isolated"`。自定义提示词和配置的迁移方式见[升级说明](docs/moa-architecture.md#从旧版升级)。
+**从旧版升级**时，请保留旧环境和会话，在新目录安装 Web 版。自定义提示词和配置的迁移方式见[升级说明](docs/moa-architecture.md#从旧版升级)。
 
 - Desktop Next（DSH `0.2.2-rc.1`）安装与各平台支持矩阵见[原生兼容配置](docs/native-compatibility.md)。
 - 模型配置、`doctor` 自检与回滚步骤见[首次运行指南](docs/quickstart.md)和[兼容说明](docs/compatibility.md)。
@@ -78,7 +67,7 @@ node scripts/moa.mjs start --dir "$HOME/moa-plus-web-0.4.1"
 
 ## 文档与参与
 
-- [角色、生命周期与常见流程](docs/moa-architecture.md)
+- [子会话与协作流程](docs/moa-architecture.md)
 - [用 `@` 选择协作方案](docs/orchestration.md)
 - [代码架构](docs/architecture.md) · [工具 API](docs/tool-api.md)
 - [首次运行指南](docs/quickstart.md) · [原生兼容配置](docs/native-compatibility.md) · [兼容与回滚](docs/compatibility.md)

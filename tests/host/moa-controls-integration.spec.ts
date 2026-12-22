@@ -25,17 +25,15 @@ it("delivers the full result only to reportTo, waking its cold native conversati
     const host = (f.ctx.projectMode as any).access;
     const controls: MoAAgents = (f.ctx.projectMode as any).moa;
     f.adapter.handler = () => response("leader output");
-    const [leader] = await controls.dispatch(
+    const leader = await controls.spawn(
       root,
-      [
-        {
-          name: "leader",
-          task: "prepare",
-          role: "General-purpose",
-          workspace: "shared",
-          nested: true,
-        },
-      ],
+      {
+        name: "leader",
+        task: "prepare",
+        role: "General-purpose",
+        workspace: "shared",
+        nested: true,
+      },
       "leader",
       signal(),
     );
@@ -50,17 +48,15 @@ it("delivers the full result only to reportTo, waking its cold native conversati
             ? "leader reviewed"
             : "FULL SPECIALIST RESULT",
       );
-    const [child] = await controls.dispatch(
+    const child = await controls.spawn(
       root,
-      [
-        {
-          name: "specialist",
-          task: "investigate",
-          role: "General-purpose",
-          workspace: "shared",
-          reportTo: leader.workerId,
-        },
-      ],
+      {
+        name: "specialist",
+        task: "investigate",
+        role: "General-purpose",
+        workspace: "shared",
+        reportTo: leader.workerId,
+      },
       "specialist",
       signal(),
     );
@@ -104,7 +100,7 @@ it("delivers the full result only to reportTo, waking its cold native conversati
   }
 });
 
-it("keeps explicit next-turn messages queued while moa_observe waits, and interrupts for steer", async () => {
+it("keeps explicit next-turn messages queued during moa_wait, and interrupts for steer", async () => {
   const f = await fixture();
   const release = Promise.withResolvers<void>();
   try {
@@ -114,16 +110,14 @@ it("keeps explicit next-turn messages queued while moa_observe waits, and interr
       return response("done");
     };
     const controls: MoAAgents = (f.ctx.projectMode as any).moa;
-    await controls.dispatch(
+    await controls.spawn(
       root,
-      [
-        {
-          name: "worker",
-          task: "work",
-          role: "General-purpose",
-          workspace: "shared",
-        },
-      ],
+      {
+        name: "worker",
+        task: "work",
+        role: "General-purpose",
+        workspace: "shared",
+      },
       "worker",
       signal(),
     );
@@ -137,7 +131,7 @@ it("keeps explicit next-turn messages queued while moa_observe waits, and interr
     );
     let settled = false;
     const wait = controls
-      .observe(root, { wait: "all", timeoutMs: 1000 }, signal())
+      .wait(root, { timeoutMs: 1000 }, signal())
       .then((result) => {
         settled = true;
         return result;
@@ -171,16 +165,14 @@ it("derives Idle and Zombie from native turn history and preserves Worker contro
       if (options.sessionId !== root.id) await release.promise;
       return response("done");
     };
-    const [receipt] = await controls.dispatch(
+    const receipt = await controls.spawn(
       root,
-      [
-        {
-          name: "reader",
-          task: "inspect",
-          role: "Explorer",
-          workspace: "shared",
-        },
-      ],
+      {
+        name: "reader",
+        task: "inspect",
+        role: "Explorer",
+        workspace: "shared",
+      },
       "reader",
       signal(),
     );
@@ -188,8 +180,9 @@ it("derives Idle and Zombie from native turn history and preserves Worker contro
     expect(controls.lifecycle(worker)).toBe("Running");
     expect(f.ctx.tools.get("moa_message", worker)).toBeDefined();
     expect(f.ctx.tools.get("moa_context", worker)).toBeUndefined();
-    expect(f.ctx.tools.get("moa_dispatch", worker)).toBeUndefined();
-    expect(f.ctx.tools.get("moa_branch", worker)).toBeUndefined();
+    expect(f.ctx.tools.get("moa_spawn", worker)).toBeUndefined();
+    expect(f.ctx.tools.get("moa_wait", worker)).toBeUndefined();
+    expect(f.ctx.tools.get("moa_stop", worker)).toBeUndefined();
     expect(f.ctx.tools.get("subagent", worker)).toBeUndefined();
     release.resolve();
     await worker.whenIdle();
@@ -200,7 +193,7 @@ it("derives Idle and Zombie from native turn history and preserves Worker contro
   }
 });
 
-it("destroys only the deleted Worker's owned isolated worktree and removes it from moa_observe", async () => {
+it("destroys only the deleted Worker's owned isolated worktree and removes it from moa_wait", async () => {
   const f = await fixture();
   const release = Promise.withResolvers<void>();
   try {
@@ -218,16 +211,14 @@ it("destroys only the deleted Worker's owned isolated worktree and removes it fr
       return response("done");
     };
     const controls: MoAAgents = (f.ctx.projectMode as any).moa;
-    const [receipt] = await controls.dispatch(
+    const receipt = await controls.spawn(
       root,
-      [
-        {
-          name: "isolated",
-          task: "work",
-          role: "Executor",
-          workspace: "isolated",
-        },
-      ],
+      {
+        name: "isolated",
+        task: "work",
+        role: "Executor",
+        workspace: "isolated",
+      },
       "isolated",
       signal(),
     );
@@ -258,7 +249,7 @@ it("destroys only the deleted Worker's owned isolated worktree and removes it fr
     await expect(stat(workspace.directory)).rejects.toMatchObject({
       code: "ENOENT",
     });
-    expect((await controls.observe(root, {}, signal())).children).toHaveLength(0);
+    expect((await controls.wait(root, { timeoutMs: 0 }, signal())).children).toHaveLength(0);
     expect((await stat(join(f.root, "keep.txt"))).isFile()).toBe(true);
   } finally {
     release.resolve();
@@ -337,16 +328,14 @@ it("does not report a message-driven handoff as completion and settles its origi
             : response("FULL FINAL RESULT");
     const controls: MoAAgents = (f.ctx.projectMode as any).moa;
     const host = (f.ctx.projectMode as any).access;
-    const [receipt] = await controls.dispatch(
+    const receipt = await controls.spawn(
       root,
-      [
-        {
-          name: "transfer-worker",
-          task: "initial assignment",
-          role: "General-purpose",
-          workspace: "shared",
-        },
-      ],
+      {
+        name: "transfer-worker",
+        task: "initial assignment",
+        role: "General-purpose",
+        workspace: "shared",
+      },
       "handoff",
       signal(),
     );
@@ -411,16 +400,14 @@ it("shows native approval wait as Waiting, while ordinary model work remains Run
       return response("done");
     };
     const controls: MoAAgents = (f.ctx.projectMode as any).moa;
-    const [receipt] = await controls.dispatch(
+    const receipt = await controls.spawn(
       root,
-      [
-        {
-          name: "approval-worker",
-          task: "work",
-          role: "General-purpose",
-          workspace: "shared",
-        },
-      ],
+      {
+        name: "approval-worker",
+        task: "work",
+        role: "General-purpose",
+        workspace: "shared",
+      },
       "approval",
       signal(),
     );
@@ -446,7 +433,7 @@ it("shows native approval wait as Waiting, while ordinary model work remains Run
   }
 });
 
-it("runs moa_stop hard continuation through the model tool, waits for cleanup, and records the new turn's update capsule", async () => {
+it("waits for moa_stop cleanup before moa_message resumes the same worker and records an update capsule", async () => {
   const f = await fixture();
   const cleanup = Promise.withResolvers<void>();
   try {
@@ -503,31 +490,24 @@ it("runs moa_stop hard continuation through the model tool, waits for cleanup, a
       { type: "finish" as const, reason: { kind: "tool-calls" as const } },
     ];
     let childId = "";
-    f.adapter.handler = (options) =>
-      options.sessionId === root.id
-        ? ++rootSteps === 1
-          ? call(
-              "moa_stop",
-              JSON.stringify({
-                id: childId,
-                continue_with: "replacement direction",
-              }),
-            )
-          : response("root delivery")
-        : ++workerSteps === 1
-          ? call("held_for_kill", "{}")
-          : response("replacement finished");
+    f.adapter.handler = (options) => {
+      if (options.sessionId !== root.id)
+        return ++workerSteps === 1 ? call("held_for_kill", "{}") : response("replacement finished");
+      if (++rootSteps === 1) return call("moa_stop", JSON.stringify({ id: childId }));
+      if (rootSteps === 2) return call("moa_message", JSON.stringify({
+        target: childId, message: "replacement direction",
+      }));
+      return response("root delivery");
+    };
     const controls: MoAAgents = (f.ctx.projectMode as any).moa;
-    const [receipt] = await controls.dispatch(
+    const receipt = await controls.spawn(
       root,
-      [
-        {
-          name: "worker",
-          task: "old direction",
-          role: "General-purpose",
-          workspace: "shared",
-        },
-      ],
+      {
+        name: "worker",
+        task: "old direction",
+        role: "General-purpose",
+        workspace: "shared",
+      },
       "before-kill",
       signal(),
     );
@@ -540,23 +520,31 @@ it("runs moa_stop hard continuation through the model tool, waits for cleanup, a
       }),
     );
     await vi.waitFor(() => expect(aborted).toBe(true));
+    expect(rootSteps).toBe(1);
     expect(workerSteps).toBe(1);
     cleanup.resolve();
     await root.whenIdle();
+    const results = root.session.snapshotEvents().filter(e => e.type === "tool/result");
+    expect(results.map(e => e.data.message.toolCallId)).toEqual(["moa_stop", "moa_message"]);
+    expect(results.every(e => !e.data.message.isError)).toBe(true);
     const record = (f.ctx.projectMode as any).access.record(root.id);
-    expect(
-      record.assignments.find(
-        (a: any) => a.workerId === childId && a.coordinatorTurn === 1,
-      ),
-    ).toMatchObject({ admission: "accepted", delivery: "steer" });
-    expect(
-      record.memberships.some(
-        (m: any) =>
-          m.workerId === childId &&
-          m.coordinatorTurn === 1 &&
-          m.participationKind === "send",
-      ),
-    ).toBe(true);
+    expect(record.workers.map((w: { id: string }) => w.id)).toEqual([childId]);
+    const update = record.assignments.find(
+      (a: any) => a.workerId === childId && a.coordinatorTurn === 1,
+    );
+    expect(update).toMatchObject({
+      admission: "accepted",
+      delivery: "steer",
+      participationKind: "send",
+    });
+    // The stop receipt can open the same capsule before the follow-up is sent.
+    const memberships = record.memberships.filter(
+      (m: any) => m.workerId === childId && m.coordinatorTurn === 1,
+    );
+    expect(memberships).toMatchObject([{
+      segmentStartSeq: update.segmentStartSeq,
+      completionIds: record.completions.map((c: { id: string }) => c.id),
+    }]);
     using observed = await f.ctx.sessionQuery.observeSession(
       SessionId(childId),
     );
@@ -569,11 +557,11 @@ it("runs moa_stop hard continuation through the model tool, waits for cleanup, a
         .map((e) => JSON.stringify(e.data)),
     ).toEqual([expect.stringContaining("replacement direction")]);
     expect(workerSteps).toBeGreaterThan(1);
-    expect(
-      record.completions.some((c: any) =>
-        JSON.stringify(c.lastAssistant).includes("replacement finished"),
-      ),
-    ).toBe(true);
+    expect(record.completions).toMatchObject([
+      { outcome: "aborted" },
+      { outcome: "completed", assignmentIds: [update.id] },
+    ]);
+    expect(JSON.stringify(record.completions[1].lastAssistant)).toContain("replacement finished");
   } finally {
     cleanup.resolve();
     await f.dispose();

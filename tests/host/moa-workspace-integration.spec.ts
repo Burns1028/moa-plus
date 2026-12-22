@@ -75,16 +75,14 @@ it.skipIf(process.platform !== "darwin")(
         return response("done");
       };
       const controls: MoAAgents = (f.ctx.projectMode as any).moa;
-      const [leader] = await controls.dispatch(
+      const leader = await controls.spawn(
         root,
-        [
-          {
-            name: "leader",
-            task: "work",
-            role: "General-purpose",
-            nested: true,
-          },
-        ],
+        {
+          name: "leader",
+          task: "work",
+          role: "General-purpose",
+          nested: true,
+        },
         "leader",
         new AbortController().signal,
       );
@@ -93,9 +91,9 @@ it.skipIf(process.platform !== "darwin")(
         session: leaderAgent.session,
       });
       expect(nativePolicy.workspaceRoot).toBe(leaderAgent.session.header.cwd);
-      const [child] = await controls.dispatch(
+      const child = await controls.spawn(
         leaderAgent,
-        [{ name: "nested", task: "work", role: "General-purpose" }],
+        { name: "nested", task: "work", role: "General-purpose" },
         "nested",
         new AbortController().signal,
       );

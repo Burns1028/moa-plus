@@ -28,7 +28,7 @@ it("保留五个内部标识，原生输入只展示中文方案名", () => {
 
 it("手选方案不重复实现工具协议或强制验收流程", () => {
   for (const { prompt } of Object.values(orchestrationPacks)) {
-    expect(prompt).not.toMatch(/APPROVED|NEEDS_REVISION|timeout_ms|wait_timeout|完整的最后一条 AI 消息/);
+    expect(prompt).not.toMatch(/APPROVED|NEEDS_REVISION|reportTo|timeout_ms|wait_timeout|完整的最后一条 AI 消息/);
     for (const name of prompt.match(/\bmoa_\w+/g) ?? [])
       expect(Object.values(moaToolNames)).toContain(name);
   }
@@ -41,13 +41,13 @@ it("并行攻坚明确写入归属并由原负责人补齐缺口", () => {
   expect(prompt).toMatch(/原负责人补齐/);
 });
 
-it("多方会审和协同探索都先确定汇报对象，再分派不同的职责", () => {
+it("多方会审要求独立评议，协同探索要求共享影响其他路线的发现", () => {
   const panel = orchestrationPacks["panel-team"].prompt;
-  expect(panel).toMatch(/先.*主持.*再.*主持人的会话 ID 作为 reportTo/);
+  expect(panel).toMatch(/同一问题.*不同视角/);
   expect(panel).toMatch(/独立.*判断.*反例/);
   expect(panel).toContain("共识与分歧");
   const exploration = orchestrationPacks["blackboard-team"].prompt;
-  expect(exploration).toMatch(/先.*记录员.*再.*记录员的会话 ID 作为 reportTo/);
+  expect(exploration).toMatch(/不同线索.*发给相关助手/);
   expect(exploration).toMatch(/已验证的事实.*排除的方向.*待查问题/);
   expect(exploration).toContain("调整路线");
 });

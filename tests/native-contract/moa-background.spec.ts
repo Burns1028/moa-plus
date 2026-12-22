@@ -139,6 +139,8 @@ it.each([
  ["moa_message", {mode:"notify",reply_to:"an-explicit-request"}],
  ["SendMessage", {mode:"request"}],
  ["QueryAgent", {wait:"all"}],
+ ["moa_observe", {wait:"all"}],
+ ["moa_branch", {}],
 ] as const)("uses ordinary backgrounding for a notification or unrelated tool named %s",async(name,params)=>{
  const f=await setup();const gate=Promise.withResolvers<string>();
  try{
@@ -155,11 +157,11 @@ it.each([
   expect(JSON.stringify(backgroundResults(f)[0].data.result)).toContain("notification accepted");
  }finally{gate.resolve("cleanup");await f.dispose();}
 });
-it.each(["moa_message", "moa_observe", "moa_branch"])("keeps %s protocol waits in their original foreground call", async name => {
+it.each(["moa_message", "moa_wait"])("keeps %s protocol waits in their original foreground call", async name => {
  const f=await setup("after-seconds",0);const gate=Promise.withResolvers<string>(),started=Promise.withResolvers<void>();
  try{
-  f.ctx.tools.register({name,description:"protocol wait",parameters:{type:"object",properties:{mode:{type:"string"},wait:{type:"string"}}},output:{schema:{type:"string"},render:(_args,value)=>[{type:"text",text:String(value)}]},execute:()=>{started.resolve();return gate.promise;}});
-  const args=JSON.stringify(name==="moa_message"?{mode:"request"}:name==="moa_observe"?{wait:"all"}:{});
+  f.ctx.tools.register({name,description:"protocol wait",parameters:{type:"object",properties:{mode:{type:"string"}}},output:{schema:{type:"string"},render:(_args,value)=>[{type:"text",text:String(value)}]},execute:()=>{started.resolve();return gate.promise;}});
+  const args=JSON.stringify(name==="moa_message"?{mode:"request"}:{});
   f.adapter.handler=()=>f.adapter.requests.length===1?[
    {type:"block-start",index:0,blockType:"tool-call"},
    {type:"block-end",index:0,block:{type:"tool-call",id:"protocol",name,arguments:args}},

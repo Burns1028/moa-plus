@@ -27,10 +27,10 @@ it("does not readmit a nested result after native inbox claim but before prompt 
     };
     const host = f.ctx.projectMode as any;
     const signal = new AbortController().signal;
-    const [leader] = await host.moa.dispatch(root, [{
-      name: "leader", task: "coordinate Scout", role: "General-purpose",
-      workspace: "shared", nested: true,
-    }], "leader", signal);
+    const leader = await host.moa.spawn(root, {
+    name: "leader", task: "coordinate Scout", role: "General-purpose",
+    workspace: "shared", nested: true,
+  }, "leader", signal);
     await initial.promise;
     const target = f.ctx.agents.get(SessionId(leader.workerId))!;
     f.ctx.on("agent/inbox/claimed", ({ agent, message }) => {
@@ -45,9 +45,9 @@ it("does not readmit a nested result after native inbox claim but before prompt 
       }
       return next();
     });
-    const [scout] = await host.moa.dispatch(target, [{
-      name: "Scout", task: "inspect", role: "General-purpose", workspace: "shared",
-    }], "Scout", signal);
+    const scout = await host.moa.spawn(target, {
+    name: "Scout", task: "inspect", role: "General-purpose", workspace: "shared",
+  }, "Scout", signal);
     await vi.waitFor(() => expect(host.record(root.id).deliveries.some((d: any) =>
       d.targetId === target.id && d.state === "admitted",
     )).toBe(true));

@@ -6,20 +6,20 @@
     <meta name="theme-color" content="#131613" />
     <meta
       name="description"
-      content="MoA+ v0.4.1 brings six coordination tools to DeepSeek Harness. Run tasks in parallel, guide individual Workers and get one answer in the main chat."
+      content="MoA+ brings five coordination tools to DeepSeek Harness. Run tasks in parallel, guide individual Workers and get one answer in the main chat."
     />
     <meta property="og:type" content="website" />
     <meta
       property="og:url"
       content="https://moa-plus-burns.flutteringpersimmon.chatgpt.site/"
     />
-    <meta property="og:title" content="MoA+ v0.4.1 — Multi-agent collaboration for DeepSeek Harness" />
+    <meta property="og:title" content="MoA+ — Multi-agent collaboration for DeepSeek Harness" />
     <meta
       property="og:description"
-      content="MoA+ v0.4.1 brings six coordination tools to DeepSeek Harness. Run tasks in parallel, guide individual Workers and get one answer in the main chat."
+      content="MoA+ brings five coordination tools to DeepSeek Harness. Run tasks in parallel, guide individual Workers and get one answer in the main chat."
     />
     <meta name="twitter:card" content="summary" />
-    <title>MoA+ v0.4.1 — Multi-agent collaboration for DeepSeek Harness</title>
+    <title>MoA+ — Multi-agent collaboration for DeepSeek Harness</title>
     <link
       rel="canonical"
       href="https://moa-plus-burns.flutteringpersimmon.chatgpt.site/"
@@ -79,7 +79,7 @@
               >
             </h1>
             <p class="hero-description" data-i18n="heroDescription">
-              With MoA+ for DeepSeek Harness, specialists work in parallel.
+              With MoA+ for DeepSeek Harness, Workers can run independent tasks in parallel.
               Guide a Worker directly and get one answer in your main chat.
             </p>
             <div class="hero-actions">
@@ -87,7 +87,7 @@
                 ><span data-i18n="tryRuntime">Try the runtime</span
                 ><span aria-hidden="true">↗</span></a
               >
-              <a class="text-link" href="https://github.com/Burns1028/moa-plus/tree/v0.4.1"
+              <a class="text-link" href="https://github.com/Burns1028/moa-plus/tree/main"
                 ><span data-i18n="viewSource">Explore the source</span
                 ><span aria-hidden="true">↗</span></a
               >
@@ -95,7 +95,7 @@
             <p class="hero-release">
               <span class="status-dot" aria-hidden="true"></span
               ><span data-i18n="heroRelease"
-                >Stable v0.4.1 · Built on the native DSH runtime</span
+                >v0.4.1 · Built on the native DSH runtime</span
               >
             </p>
             <div class="composer-choice">
@@ -123,7 +123,7 @@
             <div
               class="network"
               role="img"
-              aria-label="The Coordinator assigns three parallel tasks. The Reader traces the sort in local code, the Executor reproduces the bug and the Researcher checks the online API docs."
+              aria-label="Three Workers trace the sort in local code, reproduce the export bug and check the API docs in parallel."
               data-i18n-aria="networkDescription"
             >
               <svg
@@ -170,7 +170,7 @@
                       d="M12 3v18M3 12h18M6 6l12 12M18 6 6 18"
                     /></svg></span
                 ><span
-                  ><strong>Coordinator</strong
+                  ><strong data-i18n="coordinatorName">Coordinator</strong
                   ><small data-i18n="coordinatorRole"
                     >Keeps the whole in view</small
                   ></span
@@ -184,7 +184,7 @@
                   ><svg viewBox="0 0 24 24" fill="none">
                     <circle cx="10" cy="10" r="7" />
                     <path d="m15 15 6 6" /></svg></span
-                ><strong>Reader</strong
+                ><strong data-i18n="sortName">Sort</strong
                 ><small data-worker-status="0">Tracing the sort</small>
               </div>
               <div class="worker-node executor">
@@ -193,7 +193,7 @@
                     <path
                       d="m12 3 8 5v8l-8 5-8-5V8l8-5Z M4 8l8 5 8-5 M12 13v8"
                     /></svg></span
-                ><strong>Executor</strong
+                ><strong data-i18n="exportName">Export</strong
                 ><small data-worker-status="1">Reproducing it</small>
               </div>
               <div class="worker-node researcher">
@@ -202,7 +202,7 @@
                     <circle cx="12" cy="12" r="9" />
                     <ellipse cx="12" cy="12" rx="4" ry="9" />
                     <path d="M3 12h18" /></svg></span
-                ><strong>Researcher</strong
+                ><strong data-i18n="apiName">API docs</strong
                 ><small data-worker-status="2">Reading API docs</small>
               </div>
               <div class="shared-index mono">
@@ -216,7 +216,7 @@
             </div>
             <div class="conversation-preview">
               <div class="conversation-meta">
-                <span class="mono" id="demo-tool">moa_dispatch</span
+                <span class="mono" id="demo-tool">moa_spawn</span
                 ><span class="demo-counter mono" aria-hidden="true"
                   >01 / 04</span
                 >
@@ -240,8 +240,7 @@
                 </div>
               </div>
               <p class="demo-explanation" id="demo-explanation">
-                The Coordinator picks a role for each task. All three can
-                start at once.
+                The Coordinator opens a conversation for each task. All three can start at once.
               </p>
             </div>
             <div class="demo-controls">
@@ -274,7 +273,7 @@
                   aria-pressed="false"
                   aria-label="Step 3: Spot a missing case"
                 >
-                  <span>03</span><span data-i18n="step3">Observe</span></button
+                  <span>03</span><span data-i18n="step3">Wait</span></button
                 ><button
                   class="demo-step"
                   type="button"
@@ -365,8 +364,8 @@
               </div>
               <h3 data-i18n="principle2Title">Make room for disagreement.</h3>
               <p data-i18n="principle2Body">
-                Start a new Worker with a fresh perspective or branch from
-                an existing conversation. Compare the evidence behind
+                A new Worker can start fresh or build on a direct Worker’s
+                conversation and tool results. Compare the evidence behind
                 different explanations.
               </p>
               <span class="principle-foot mono" data-i18n="principle2Foot"
@@ -406,17 +405,15 @@
               >
             </p>
             <h2 id="toolkit-heading" data-i18n="toolkitHeading">
-              Six tools<br />for working<br />together.
+              Five tools<br />for working<br />together.
             </h2>
             <p class="section-lede" data-i18n="toolkitLede">
-              A Reader searches local files and views images. A Researcher
-              searches files and the web. Both are read-only. An Editor
-              reads and writes local files without a shell. An Executor
-              edits files, runs commands and tests changes within DSH permissions.
+              Each Worker keeps its own conversation and reports back
+              automatically. DSH controls tool permissions and approvals.
             </p>
             <a
               class="text-link"
-              href="https://github.com/Burns1028/moa-plus/blob/v0.4.1/docs/tool-api.md"
+              href="https://github.com/Burns1028/moa-plus/blob/main/docs/tool-api.md"
               ><span data-i18n="readToolContract">Read the tool contract</span
               ><span aria-hidden="true">↗</span></a
             >
@@ -425,9 +422,9 @@
             <article>
               <span class="tool-index mono">01</span>
               <div>
-                <h3>moa_dispatch</h3>
-                <p data-i18n="toolDispatch">
-                  Continue with the same worker or assign independent tasks in parallel.
+                <h3>moa_spawn</h3>
+                <p data-i18n="toolSpawn">
+                  Start one Worker. Optionally inherit a direct Worker’s conversation and tool results.
                 </p>
               </div>
               <span class="tool-glyph" aria-hidden="true">+</span>
@@ -435,26 +432,15 @@
             <article>
               <span class="tool-index mono">02</span>
               <div>
-                <h3>moa_branch</h3>
-                <p data-i18n="toolBranch">
-                  Hand off the entire request to one worker with the selected session’s history.
-                </p>
-              </div>
-              <span class="tool-glyph" aria-hidden="true">⑂</span>
-            </article>
-            <article>
-              <span class="tool-index mono">03</span>
-              <div>
                 <h3>moa_message</h3>
                 <p data-i18n="toolMessage">
-                  Talk to peers. Steer now, queue for later, or request an
-                  explicit reply.
+                  Continue with the same Worker, queue instructions or ask a question.
                 </p>
               </div>
               <span class="tool-glyph" aria-hidden="true">↗</span>
             </article>
             <article>
-              <span class="tool-index mono">04</span>
+              <span class="tool-index mono">03</span>
               <div>
                 <h3>moa_send_user_message</h3>
                 <p data-i18n="toolUpdate">
@@ -465,23 +451,21 @@
               <span class="tool-glyph" aria-hidden="true">→</span>
             </article>
             <article>
-              <span class="tool-index mono">05</span>
+              <span class="tool-index mono">04</span>
               <div>
-                <h3>moa_observe</h3>
-                <p data-i18n="toolObserve">
-                  Inspect state and selected conversation history, or wait for
-                  progress.
+                <h3>moa_wait</h3>
+                <p data-i18n="toolWait">
+                  Wait for all or selected direct Workers. Incoming messages can interrupt the wait.
                 </p>
               </div>
               <span class="tool-glyph" aria-hidden="true">⌕</span>
             </article>
             <article>
-              <span class="tool-index mono">06</span>
+              <span class="tool-index mono">05</span>
               <div>
                 <h3>moa_stop</h3>
                 <p data-i18n="toolStop">
-                  Stop the current task. Keep the Worker’s conversation for
-                  a follow-up or give it a new assignment.
+                  Stop a Worker. Keep the conversation and workspace by default.
                 </p>
               </div>
               <span class="tool-glyph" aria-hidden="true">⊣</span>
@@ -512,7 +496,7 @@
             </p>
             <a
               class="text-link"
-              href="https://github.com/Burns1028/moa-plus/blob/v0.4.1/docs/moa-architecture.md"
+              href="https://github.com/Burns1028/moa-plus/blob/main/docs/moa-architecture.md"
               ><span data-i18n="exploreArchitecture"
                 >Explore the architecture</span
               ><span aria-hidden="true">↗</span></a
@@ -520,7 +504,7 @@
           </div>
           <div class="memory-files">
             <div class="file-browser-header mono">
-              <span data-i18n="timelineWorker">EXECUTOR · TURN 2</span
+              <span data-i18n="timelineWorker">EXPORT · TURN 2</span
               ><span class="file-browser-status"
                 ><span class="status-dot" aria-hidden="true"></span
                 ><span data-i18n="timelineStatus"
@@ -573,15 +557,15 @@
               A second opinion,<br />with first-hand evidence.
             </h2>
             <p data-i18n="reviewBody">
-              Need another check? The Coordinator can ask a Reader to compare
-              the export with the original sample, or ask an Executor to run a
-              regression test.
+              Ask the Worker who fixed the export to test duplicate rows.
+              For a separate check, another Worker can compare the output
+              against the original sample.
             </p>
           </div>
           <a
             class="review-link"
-            href="https://github.com/Burns1028/moa-plus/blob/v0.4.1/docs/moa-architecture.md"
-            ><span data-i18n="reviewLink">Meet the roles</span
+            href="https://github.com/Burns1028/moa-plus/blob/main/docs/moa-architecture.md"
+            ><span data-i18n="reviewLink">See how Workers collaborate</span
             ><span aria-hidden="true">↗</span></a
           >
         </section>
@@ -602,14 +586,14 @@
             </p>
             <a
               class="text-link"
-              href="https://github.com/Burns1028/moa-plus/blob/v0.4.1/docs/demo-moa-plus.md"
-              ><span data-i18n="reproduce">Try this task on v0.4.1</span
+              href="https://github.com/Burns1028/moa-plus/blob/main/docs/demo-moa-plus.md"
+              ><span data-i18n="reproduce">Try this task</span
               ><span aria-hidden="true">↗</span></a
             >
           </div>
           <a
             class="workflow-film"
-            href="https://github.com/Burns1028/moa-plus/blob/v0.4.1/docs/media/moa-plus-workflow.mp4"
+            href="https://github.com/Burns1028/moa-plus/blob/main/docs/media/moa-plus-workflow.mp4"
             aria-label="Watch the v0.2.0 task replay on GitHub"
             data-i18n-aria="watchVideo"
             ><div class="film-title">
@@ -661,8 +645,8 @@
               </p>
               <a
                 class="button button-primary"
-                href="https://github.com/Burns1028/moa-plus/releases/tag/v0.4.1"
-                ><span data-i18n="getOnGithub">Get v0.4.1 on GitHub</span
+                href="https://github.com/Burns1028/moa-plus/releases/latest"
+                ><span data-i18n="getOnGithub">Latest stable release</span
                 ><span aria-hidden="true">↗</span></a
               >
             </div>
@@ -672,16 +656,16 @@
               <span class="release-label mono"
                 ><span class="status-dot" aria-hidden="true"></span
                 ><span data-i18n="releaseLabel"
-                  >STABLE RELEASE</span
+                  >FROM SOURCE</span
                 ></span
               >
-              <h3 data-i18n="installTitle">Install MoA+ v0.4.1</h3>
+              <h3 data-i18n="installTitle">Try MoA+ v0.4.1</h3>
               <p data-i18n="installRequirements">
                 Requires Node 24.9+, npm, and Git.
               </p>
               <p data-i18n="installCompatibility">
-                These commands install all six coordination tools with the
-                matching DSH 0.2.1-rc.3 Web runtime.
+                Run these commands in the v0.4.1 source directory to prepare
+                the plugin and its matching DSH 0.2.1-rc.3 Web runtime.
               </p>
               <p data-i18n="installIsolation">
                 Use a new, empty runtime directory outside the repository.
@@ -689,7 +673,7 @@
               </p>
               <a
                 class="text-link"
-                href="https://github.com/Burns1028/moa-plus/blob/v0.4.1/docs/quickstart.md"
+                href="https://github.com/Burns1028/moa-plus/blob/main/docs/quickstart.md"
                 ><span data-i18n="firstRunGuide"
                   >First-run & rollback guide</span
                 ><span aria-hidden="true">↗</span></a
@@ -709,9 +693,7 @@
                 tabindex="0"
                 aria-label="Installation commands"
                 data-i18n-aria="installationCommands"
-              ><code id="install-commands">git clone --branch v0.4.1 --single-branch https://github.com/Burns1028/moa-plus.git moa-plus-0.4.1
-cd moa-plus-0.4.1
-npm ci
+              ><code id="install-commands">npm ci
 node scripts/apply-native-compat.mjs --dry-run
 node scripts/apply-native-compat.mjs --backup "$PWD/.superpowers/native-backup"
 npm run build
@@ -734,13 +716,13 @@ node scripts/moa.mjs start --dir "$HOME/moa-plus-web-0.4.1"</code></pre>
           </div>
           <p class="version-note">
             <span class="mono" data-i18n="lookingForRelease"
-              >UPGRADING FROM v0.3.x?</span
+              >UPGRADING?</span
             ><span
               ><span data-i18n="olderVersion"
                 >Keep your old runtime to access its conversations.</span
               >
               <a
-                href="https://github.com/Burns1028/moa-plus/blob/v0.4.1/docs/quickstart.md#upgrade-from-v03x"
+                href="https://github.com/Burns1028/moa-plus/blob/main/docs/quickstart.md#upgrading"
                 data-i18n="olderInstructions"
                 >Read the upgrade guide ↗</a
               ></span
@@ -767,14 +749,14 @@ node scripts/moa.mjs start --dir "$HOME/moa-plus-web-0.4.1"</code></pre>
           <div>
             <a href="https://github.com/Burns1028/moa-plus">GitHub ↗</a
             ><a
-              href="https://github.com/Burns1028/moa-plus/blob/v0.4.1/docs/moa-architecture.md"
+              href="https://github.com/Burns1028/moa-plus/blob/main/docs/moa-architecture.md"
               data-i18n="footerDocs"
               >Docs ↗</a
             ><a
               href="https://github.com/Burns1028/moa-plus/issues"
               data-i18n="footerIssues"
               >Issues ↗</a
-            ><a href="https://github.com/Burns1028/moa-plus/blob/v0.4.1/LICENSE"
+            ><a href="https://github.com/Burns1028/moa-plus/blob/main/LICENSE"
               >MIT ↗</a
             >
           </div>

@@ -18,14 +18,15 @@ const user = (text: string) =>
   });
 
 function call(name: string, args: object = {}, id = "call"): StreamChunk[] {
-  const argumentsValue = JSON.stringify(args);
+  return calls([{ name, args, id }]);
+}
+
+function calls(tools: { name: string; args: object; id: string }[]): StreamChunk[] {
   return [
-    { type: "block-start", index: 0, blockType: "tool-call" },
-    {
-      type: "block-end",
-      index: 0,
-      block: { type: "tool-call", id, name, arguments: argumentsValue },
-    },
+    ...tools.flatMap(({ name, args, id }, index): StreamChunk[] => [
+      { type: "block-start", index, blockType: "tool-call" },
+      { type: "block-end", index, block: { type: "tool-call", id, name, arguments: JSON.stringify(args) } },
+    ]),
     { type: "finish", reason: { kind: "tool-calls" } },
   ];
 }
@@ -61,12 +62,12 @@ function registerStubTools(f: Awaited<ReturnType<typeof fixture>>) {
 
 describe("MoA+ coordination", () => {
   const coordinationTools = [
-    "moa_branch", "moa_dispatch", "moa_message", "moa_observe", "moa_send_user_message", "moa_stop",
+    "moa_message", "moa_send_user_message", "moa_spawn", "moa_stop", "moa_wait",
   ];
   const investigations = [
-    { name: "trace", role: "Reader", task: "Trace the failure." },
-    { name: "check", role: "Reader", task: "Check the outage claim." },
-  ];
+    { name: "trace", task: "Trace the failure." },
+    { name: "check", task: "Check the outage claim." },
+  ].map(args => ({ name: "moa_spawn", id: args.name, args }));
 
   it.each(["inline", "offload"])("keeps role tools stable through delivery of %s reports", async scenario => {
     const f = await fixture(undefined, { workerReportInlineMaxChars: 1200 });
@@ -91,15 +92,13 @@ describe("MoA+ coordination", () => {
         root.push(names);
         canRun.push(!!f.ctx.tools.get("pwsh", agent));
         if (nextTask) return response("OK");
-        if (root.length === 1) return call("moa_dispatch", { tasks: investigations });
-        if (root.length === 2) return call("moa_observe", { wait: "all", timeout_ms: 5000 });
-        if (root.length === 3 && scenario === "offload")
-          return call("moa_observe", { history_offset: 0, history_limit: 1, wait: "all", timeout_ms: 5000 }, "full-report");
+        if (root.length === 1) return calls(investigations);
+        if (root.length === 2) return call("moa_wait", { timeout_ms: 5000 });
         return response(answer);
       };
       agent.followup(user("Investigate and check the outage, then summarize."));
       await agent.whenIdle();
-      expect(root.length).toBeGreaterThanOrEqual(scenario === "offload" ? 4 : 3);
+      expect(root.length).toBeGreaterThanOrEqual(3);
       const events = agent.session.snapshotEvents();
       expect(events.findLast(e => e.type === "turn/end")?.data.reason.kind).toBe("completed");
       expect(events.findLast(e => e.type === "assistant/message")?.data.message.content)
@@ -108,14 +107,19 @@ describe("MoA+ coordination", () => {
         const previews = events.filter(e => e.type === "user/message" && e.data.source.kind === "project-mode-result");
         expect(JSON.stringify(previews)).toContain("full report saved to:");
         expect(JSON.stringify(previews)).not.toContain("middle evidence");
-        const full = events.find(e => e.type === "tool/result" && e.data.message.toolCallId === "full-report");
-        expect(JSON.stringify(full)).toContain(report);
+        const ids = events.flatMap(e =>
+          e.type === "user/message" && e.data.source.kind === "project-mode-result" ? [e.data.source.workerId] : [],
+        );
+        expect(new Set(ids).size).toBe(2);
+        for (const id of ids) {
+          const page = await f.ctx.projectMode.history(agent.id, id, 0, 1, new AbortController().signal);
+          expect(page.messages[0]).toMatchObject({ role: "assistant", text: report });
+        }
       }
       expect(workers).toHaveLength(2);
       for (const names of workers) {
-        expect(names).toEqual(expect.arrayContaining(["read", "glob", "grep"]));
-        expect(names).not.toContain("pwsh");
-        expect(names).not.toContain("bash");
+        expect(names).toEqual(expect.arrayContaining(["read", "glob", "grep", "pwsh", "write", "edit"]));
+        expect(names.filter(name => name.startsWith("moa_"))).toEqual(["moa_message"]);
       }
       expect(f.ctx.tools.get("pwsh", agent)).toBeUndefined();
       const beforeFollowup = root.length;
@@ -166,10 +170,10 @@ describe("MoA+ coordination", () => {
           const block = result.content[0];
           return response(block?.type === "text" ? block.text : "missing tool result");
         }
-        if (++steps === 1) return call("moa_dispatch", {
-          tasks: [{ name: "owner", role: "Executor", task: action + " sample.txt" }],
+        if (++steps === 1) return call("moa_spawn", {
+          name: "owner", task: action + " sample.txt",
         });
-        if (steps === 2) return call("moa_observe", { wait: "all", timeout_ms: 5000 });
+        if (steps === 2) return call("moa_wait", { timeout_ms: 5000 });
         const report = req.messages.find(m => m.source.kind === "project-mode-result");
         return response(report?.content.some(b => b.type === "text" && b.text === expected)
           ? expected : "missing report");
@@ -181,7 +185,7 @@ describe("MoA+ coordination", () => {
       expect(events.filter(e => e.type === "turn/end")).toMatchObject([{ data: { reason: { kind: "completed" } } }]);
       expect(events.findLast(e => e.type === "assistant/message")?.data.message.content)
         .toMatchObject([{ type: "text", text: expected }]);
-      expect(events.filter(e => e.type === "tool/call").map(e => e.data.name)).toEqual(["moa_dispatch", "moa_observe"]);
+      expect(events.filter(e => e.type === "tool/call").map(e => e.data.name)).toEqual(["moa_spawn", "moa_wait"]);
       expect(created).toHaveLength(2);
       expect(created[0]).toBe(agent.id);
       expect(f.adapter.requests.filter(r => r.sessionId !== agent.id).map(r => r.sessionId))
@@ -203,10 +207,10 @@ describe("MoA+ coordination", () => {
       f.adapter.handler = req => {
         if (req.sessionId !== agent.id) return response("Checked.");
         root.push((req.tools ?? []).map(t => t.name));
-        if (root.length === 1) return call("moa_dispatch", { tasks: investigations });
+        if (root.length === 1) return calls(investigations);
         if (root.length === 2) {
           agent.steer(user("Now run the tests."));
-          return call("moa_observe", { wait: "all", timeout_ms: 5000 });
+          return call("moa_wait", { timeout_ms: 5000 });
         }
         if (root.length === 3) return call("pwsh", {}, "run-tests");
         return response("Done.");
@@ -214,7 +218,7 @@ describe("MoA+ coordination", () => {
       agent.followup(user("Check this."));
       await agent.whenIdle();
       expect(root.length).toBeGreaterThanOrEqual(4);
-      expect(root[0]).toEqual(expect.arrayContaining(["moa_dispatch", "read", "pwsh", "edit"]));
+      expect(root[0]).toEqual(expect.arrayContaining(["moa_spawn", "read", "pwsh", "edit"]));
       for (const names of root) expect(names).toEqual(root[0]);
       const events = agent.session.snapshotEvents();
       expect(events.filter(e => e.type === "turn/start")).toHaveLength(1);
@@ -274,29 +278,18 @@ describe("MoA+ coordination", () => {
       const moaTools = (names: string[]) => names.filter(t => t.startsWith("moa_")).sort();
       expect(moaTools(coordTools)).toEqual(coordinationTools);
 
-      const receipts = await controls.dispatch(
-        agent,
-        [
-          {
-            name: "inv",
-            task: "Investigate root cause without modifying files.",
-            role: "Investigator",
-          },
-          {
-            name: "exe",
-            task: "Implement fix",
-            role: "Executor",
-            nested: true,
-          },
-          {
-            name: "cri",
-            task: "Check the evidence",
-            role: "Critic",
-          },
-        ],
-        "role-capability-check",
-        new AbortController().signal,
-      );
+      const signal = new AbortController().signal;
+      const receipts = await Promise.all([
+        controls.spawn(agent, {
+          name: "inv", task: "Investigate root cause without modifying files.", role: "Investigator",
+        }, "investigator", signal),
+        controls.spawn(agent, {
+          name: "exe", task: "Implement fix", role: "Executor", nested: true,
+        }, "executor", signal),
+        controls.spawn(agent, {
+          name: "cri", task: "Check the evidence", role: "Critic",
+        }, "critic", signal),
+      ]);
       expect(receipts).toHaveLength(3);
       for (const r of receipts) {
         await f.ctx.agents.get(r.workerId)?.whenIdle();
@@ -319,7 +312,7 @@ describe("MoA+ coordination", () => {
         expect.arrayContaining(["pwsh", "write", "edit", "read", "glob"]),
       );
       expect(moaTools(executorTools)).toEqual([
-        "moa_branch", "moa_dispatch", "moa_message", "moa_observe", "moa_stop",
+        "moa_message", "moa_spawn", "moa_stop", "moa_wait",
       ]);
     } finally {
       await f.dispose();
@@ -376,9 +369,9 @@ describe("MoA+ coordination", () => {
       await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
       const controls: MoAAgents = (f.ctx.projectMode as any).moa;
 
-      const [receipt] = await controls.dispatch(
+      const receipt = await controls.spawn(
         agent,
-        [{ name: "exec-shared", task: "Do work", role: "Executor" }],
+        { name: "exec-shared", task: "Do work", role: "Executor" },
         "shared-non-git",
         new AbortController().signal,
       );
@@ -390,16 +383,9 @@ describe("MoA+ coordination", () => {
       await agent.whenIdle();
 
       await expect(
-        controls.dispatch(
+        controls.spawn(
           agent,
-          [
-            {
-              name: "exec-strict",
-              task: "Need git",
-              role: "Executor",
-              workspace: "isolated",
-            },
-          ],
+          { name: "exec-strict", task: "Need git", role: "Executor", workspace: "isolated" },
           "strict-non-git",
           new AbortController().signal,
         ),
@@ -439,26 +425,15 @@ describe("MoA+ coordination", () => {
       };
 
       const controls: MoAAgents = (f.ctx.projectMode as any).moa;
-      const [fast, deep] = await controls.dispatch(
-        agent,
-        [
-          {
-            name: "fast-scout",
-            task: "Quick lookup",
-            role: "Investigator",
-            effort: "low",
-          },
-          {
-            name: "deep-critic",
-            task: "Deep critique",
-            role: "Critic",
-            effort: "high",
-            model: "critic-model",
-          },
-        ],
-        "hetero-routing",
-        new AbortController().signal,
-      );
+      const signal = new AbortController().signal;
+      const [fast, deep] = await Promise.all([
+        controls.spawn(agent, {
+          name: "fast-scout", task: "Quick lookup", role: "Investigator", effort: "low",
+        }, "fast-scout", signal),
+        controls.spawn(agent, {
+          name: "deep-critic", task: "Deep critique", role: "Critic", effort: "high", model: "critic-model",
+        }, "deep-critic", signal),
+      ]);
       await Promise.all([
         f.ctx.agents.get(fast!.workerId)?.whenIdle(),
         f.ctx.agents.get(deep!.workerId)?.whenIdle(),
@@ -516,9 +491,9 @@ describe("MoA+ coordination", () => {
       };
 
       const controls: MoAAgents = (f.ctx.projectMode as any).moa;
-      const [receipt] = await controls.dispatch(
+      const receipt = await controls.spawn(
         agent,
-        [{ name: "noisy-inv", task: "Collect logs", role: "Investigator" }],
+        { name: "noisy-inv", task: "Collect logs", role: "Investigator" },
         "offload-test",
         new AbortController().signal,
       );
@@ -589,24 +564,20 @@ describe("MoA+ coordination", () => {
       f.adapter.handler = () => response("done");
 
       const controls: MoAAgents = (f.ctx.projectMode as any).moa;
-      const [solo] = await controls.dispatch(
+      const solo = await controls.spawn(
         agent,
-        [{ name: "solo-exec", task: "Single edit", role: "Executor" }],
+        { name: "solo-exec", task: "Single edit", role: "Executor" },
         "solo-shared",
         new AbortController().signal,
       );
       await f.ctx.agents.get(solo!.workerId)?.whenIdle();
       expect(controls.descriptor(solo!.workerId)?.workspace?.mode).toBe("shared");
 
-      const [execA, execB] = await controls.dispatch(
-        agent,
-        [
-          { name: "exec-a", task: "Branch A", role: "Executor" },
-          { name: "exec-b", task: "Branch B", role: "Executor" },
-        ],
-        "parallel-shared",
-        new AbortController().signal,
-      );
+      const signal = new AbortController().signal;
+      const [execA, execB] = await Promise.all([
+        controls.spawn(agent, { name: "exec-a", task: "Branch A", role: "Executor" }, "exec-a", signal),
+        controls.spawn(agent, { name: "exec-b", task: "Branch B", role: "Executor" }, "exec-b", signal),
+      ]);
       await Promise.all([
         f.ctx.agents.get(execA!.workerId)?.whenIdle(),
         f.ctx.agents.get(execB!.workerId)?.whenIdle(),
@@ -652,7 +623,7 @@ describe("MoA+ coordination", () => {
         enabled: true,
         modeLocked: true,
       });
-      expect(f.ctx.tools.get("moa_dispatch", agent)).toBeDefined();
+      expect(f.ctx.tools.get("moa_spawn", agent)).toBeDefined();
       expect(f.ctx.tools.get("moa_send_user_message", agent)).toBeDefined();
       agent.followup(user("Continue in MoA+"));
       await agent.whenIdle();
@@ -681,12 +652,12 @@ describe("MoA+ coordination", () => {
         }
         coordStep++;
         if (coordStep === 1) {
-          return call("moa_dispatch", {
-            tasks: [{ name: "done-worker", task: "Quick check", role: "Reader" }],
+          return call("moa_spawn", {
+            name: "done-worker", task: "Quick check",
           });
         }
         if (coordStep === 2) {
-          return call("moa_observe", { wait: "all", timeout_ms: 5000 });
+          return call("moa_wait", { timeout_ms: 5000 });
         }
         enteredSecondStep.resolve();
         await holdSecondStep.promise;

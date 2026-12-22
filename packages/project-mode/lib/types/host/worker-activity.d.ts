@@ -7,7 +7,7 @@ export declare function workerInputContext(worker: WorkerView): {
     name: string;
     role: string | undefined;
     phase: "failed" | "stopped" | "idle" | "starting" | "working" | "waiting-user" | "stopping" | "disconnected";
-    availability: "unavailable" | "live" | "cold";
+    availability: "live" | "cold" | "unavailable";
     workspaceBranch: string | undefined;
     progressText: string | undefined;
     queueLength: number | null | undefined;

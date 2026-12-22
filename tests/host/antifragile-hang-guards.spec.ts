@@ -106,7 +106,7 @@ it("recovers from an orphaned accepted assignment on a crashed/idle worker inste
   }
 });
 
-it("reuses the same Reader after a failed lookup and completes both human turns", async () => {
+it("reuses the same worker after a failed lookup and completes both human turns", async () => {
   const f = await fixture();
   try {
     const { agent } = await f.ctx.agents.create({
@@ -124,14 +124,9 @@ it("reuses the same Reader after a failed lookup and completes both human turns"
         if (++lookups === 1) throw new Error("First lookup failed");
         return response("B found");
       }
-      if (++step === 1) return batch(["moa_dispatch", { tasks: [{ name: "reader", task: "Read A", role: "Reader" }] }]);
-      if (step === 2) return batch(["moa_observe", { wait: "all", timeout_ms: 5000 }]);
-      if (step === 4) {
-        await f.ctx.projectMode.controlForAgent(agent,
-          { action: "send", worker_id: workerId!, message: "Read B", delivery: "queue" },
-          "lookup-b", new AbortController().signal);
-        return batch(["moa_observe", { wait: "all", timeout_ms: 5000 }]);
-      }
+      if (++step === 1) return batch(["moa_spawn", { name: "reader", task: "Read A" }]);
+      if (step === 4) return batch(["moa_message", { target: workerId!, message: "Read B", delivery: "queue" }]);
+      if (step === 2 || step === 5) return batch(["moa_wait", { timeout_ms: 5000 }]);
       return response(step === 3 ? "A unavailable" : "B found");
     };
     for (const text of ["Look up A", "Look up B"]) {
@@ -149,7 +144,7 @@ it("reuses the same Reader after a failed lookup and completes both human turns"
   }
 });
 
-it("does not spin moa_observe(wait=all) on an already-acknowledged idle background daemon and exposes backgroundJobs", async () => {
+it("does not spin moa_wait on an already-acknowledged idle background daemon and exposes backgroundJobs", async () => {
   const f = await fixture();
   const neverExits = Promise.withResolvers<void>();
   const signal = new AbortController().signal;
@@ -210,13 +205,12 @@ it("does not spin moa_observe(wait=all) on an already-acknowledged idle backgrou
     );
     await root.whenIdle();
 
-    // Now simulate a subsequent moa_observe({ wait: "all", timeout_ms: 10000 }):
-    // must return immediately with reason "done" and expose hasPendingBackground.
+    // A subsequent wait for all workers should return without polling the daemon.
     const moa = (f.ctx.projectMode as any).moa;
     const t0 = Date.now();
-    const observed = await moa.observe(
+    const observed = await moa.wait(
       root,
-      { wait: "all", timeoutMs: 10_000 },
+      { timeoutMs: 10_000 },
       signal,
     );
     expect(Date.now() - t0).toBeLessThan(1000);

@@ -7,12 +7,12 @@ export declare const orchestrationPacks: {
     readonly "panel-team": {
         readonly title: "多方会审";
         readonly description: "从不同角度评估同一个选择，说明取舍。";
-        readonly prompt: "# MoA+ 协作方案：多方会审\n\n先指定一名助手主持会审，再把同一问题和证据交给不同视角的评议者，以主持人的会话 ID 作为 reportTo。\n请每位评议者独立给出判断、依据和最强反例。主持人汇总共识与分歧，区分可以查证的事实和需要权衡的偏好。最后说明各选项适合什么情况。";
+        readonly prompt: "# MoA+ 协作方案：多方会审\n\n把同一问题和证据交给不同视角的评议者。\n请每位评议者独立给出判断、依据和最强反例。汇总共识与分歧，区分可以查证的事实和需要权衡的偏好。最后说明各选项适合什么情况。";
     };
     readonly "blackboard-team": {
         readonly title: "协同探索";
         readonly description: "沿不同线索探索，彼此分享能改变方向的发现。";
-        readonly prompt: "# MoA+ 协作方案：协同探索\n\n先指定一名记录员，再让其他助手从不同线索出发，以记录员的会话 ID 作为 reportTo。\n记录员汇总已验证的事实、排除的方向和待查问题，把影响其他路线的发现及时发给相关助手。各助手据此调整路线。最后说明哪些证据支持结论，哪些问题仍待解决。";
+        readonly prompt: "# MoA+ 协作方案：协同探索\n\n让助手从不同线索出发。汇总已验证的事实、排除的方向和待查问题，把影响其他路线的发现及时发给相关助手。各助手据此调整路线。最后说明哪些证据支持结论，哪些问题仍待解决。";
     };
     readonly "critique-loop": {
         readonly title: "迭代精修";

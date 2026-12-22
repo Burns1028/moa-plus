@@ -3,9 +3,8 @@ import { judgeInterrupt } from "./moa/judge.ts";
 import { bindBackground } from "./moa/background.ts";
 import { MoAAgents, type AgentDescriptor } from "./moa/agents.ts";
 import {
-  createWorkDispatcher,
-  createContextBrancher,
-  createTeamObserver,
+  createAgentSpawner,
+  createAgentWaiter,
   createWorkStopper,
   createUserMessenger,
   createPeerMessenger,
@@ -234,9 +233,8 @@ export default class ProjectMode extends TypertRemoteService {
     );
     this.messageTool = createPeerMessenger(this.messages);
     this.moaTools = [
-      createWorkDispatcher(this.moa),
-      createContextBrancher(this.moa),
-      createTeamObserver(this.moa),
+      createAgentSpawner(this.moa),
+      createAgentWaiter(this.moa),
       createWorkStopper(this.moa),
     ];
     this.lifecycle = new ProjectLifecycle(this.access, {
@@ -743,7 +741,7 @@ export default class ProjectMode extends TypertRemoteService {
     if (worker.lifecycle !== "deleted") {
       const descriptor = this.moa.descriptor(request.worker_id)!;
       const creatorId = SessionId(descriptor.creatorId);
-      const destroy = (creator: Agent) => this.moa.stopWork(creator, request.worker_id, signal, { destroy: true, operationId });
+      const destroy = (creator: Agent) => this.moa.stopWork(creator, request.worker_id, signal, { destroy: true });
       if (creatorId === agent.id) await destroy(agent);
       else await withManagedAgent(this.access, creatorId, signal, destroy);
     }

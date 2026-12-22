@@ -3,7 +3,6 @@ import { defineTool } from "@deepseek-ai/dsh-tools";
 import { SessionId } from "@deepseek-ai/dsh-session";
 import { z } from "zod";
 import type { MoAAgents } from "./agents.ts";
-import { acceptedRoleEnum, accessRoles } from "./roles.ts";
 import type { HostAccess } from "../host-access.ts";
 import { toolOperationId } from "../native.ts";
 import { peerMessageSchema, type MoAMessageBroker } from "./messages.ts";
@@ -14,216 +13,75 @@ const output = {
     { type: "text" as const, text: value },
   ],
 };
-const observationSchema = z
-  .object({
-    ids: z.array(z.string().min(1)).optional(),
-    result_seqs: z.array(z.number().int().nonnegative()).min(1).max(20).optional(),
-    wait: z.enum(["all", "selected"]).optional(),
-    timeout_ms: z.number().int().positive().optional(),
-    history_offset: z.number().int().nonnegative().optional(),
-    history_limit: z.number().int().nonnegative().optional(),
-  })
-  .refine(
-    (value) =>
-      (value.history_offset === undefined) ===
-      (value.history_limit === undefined),
-    "history_offset and history_limit must be supplied together",
-  );
-export function createTeamObserver(agents: MoAAgents) {
+const spawnSchema = z.strictObject({
+  name: z.string().trim().min(1),
+  task: z.string().trim().min(1),
+  source: z.string().trim().min(1).optional(),
+  workspace: z.enum(["shared", "isolated"]).optional(),
+  nested: z.boolean().optional(),
+});
+
+export function createAgentSpawner(agents: MoAAgents) {
   return defineTool({
-    name: moaToolNames.observe,
-    description:
-      "Inspect direct workers, their recorded tool results and dialogue, or wait for completion, messages or timeout.",
+    name: moaToolNames.spawn,
+    description: "Start a persistent agent. Its workerId addresses the same conversation for follow-ups. Independent agents run in parallel.",
     parameters: {
-      ids: {
-        type: "array",
-        items: { type: "string" },
-        description: "Direct child IDs; omit for all",
-      },
-      result_seqs: {
-        type: "array",
-        items: { type: "integer" },
-        description: "Retrieve recorded outputs and file changes by tools[].seq. Select one worker, using ids when there are several. Up to 20 results.",
-      },
-      wait: {
-        type: "string",
-        enum: ["all", "selected"],
-        description: "Wait for all or selected children",
-      },
-      timeout_ms: {
-        type: "integer",
-        description: "Wait timeout in milliseconds",
-      },
-      history_offset: {
-        type: "integer",
-        description:
-          "Newest-relative message offset. Must be supplied together with history_limit.",
-      },
-      history_limit: {
-        type: "integer",
-        description:
-          "Number of human and AI messages. Must be supplied together with history_offset.",
-      },
+      name: { type: "string", required: true, description: "Short agent name" },
+      task: { type: "string", required: true, description: "Initial goal and relevant context" },
+      source: { type: "string", description: "Direct workerId whose committed conversation and tool results to inherit" },
+      workspace: { type: "string", enum: ["shared", "isolated"], description: "Shared by default. Isolated uses a separate Git worktree." },
+      nested: { type: "boolean", description: "Allow this agent to create and manage its own team" },
     },
     output,
     async execute(args, exec) {
       if (!exec.agent) throw new Error("moa/agent-required");
-      const input = observationSchema.parse(args);
-      return JSON.stringify(
-        await agents.observe(
-          exec.agent,
-          {
-            ids: input.ids,
-            resultSeqs: input.result_seqs,
-            wait: input.wait,
-            timeoutMs: input.timeout_ms,
-            ...(input.history_offset === undefined
-              ? {}
-              : {
-                  history: {
-                    offset: input.history_offset,
-                    limit: input.history_limit!,
-                  },
-                }),
-          },
-          exec.signal,
-        ),
+      const assignment = spawnSchema.parse(args);
+      if (assignment.source) agents.requireActiveChild(exec.agent, SessionId(assignment.source));
+      const receipt = await agents.spawn(
+        exec.agent, { ...assignment, role: "Executor" }, toolOperationId(exec), exec.signal,
       );
+      return JSON.stringify(receipt);
     },
   });
 }
+
+const waitSchema = z.strictObject({
+  ids: z.array(z.string().min(1)).min(1).optional(),
+  timeout_ms: z.number().int().positive().max(86400000).optional(),
+});
+
+export function createAgentWaiter(agents: MoAAgents) {
+  return defineTool({
+    name: moaToolNames.wait,
+    description: "Wait for agents to finish or for an incoming message. Reports arrive automatically in this conversation.",
+    parameters: {
+      ids: { type: "array", items: { type: "string" }, description: "Direct workerIds. Defaults to all direct agents." },
+      timeout_ms: { type: "integer", description: "Optional maximum wait in milliseconds" },
+    },
+    output,
+    async execute(args, exec) {
+      if (!exec.agent) throw new Error("moa/agent-required");
+      const { ids, timeout_ms } = waitSchema.parse(args);
+      return JSON.stringify(await agents.wait(exec.agent, { ids, timeoutMs: timeout_ms }, exec.signal));
+    },
+  });
+}
+
+const stopSchema = z.strictObject({ id: z.string().min(1), destroy: z.boolean().optional() });
+
 export function createWorkStopper(agents: MoAAgents) {
   return defineTool({
     name: moaToolNames.stop,
-    description:
-      "Stop a direct child and await exit. Keep history and workspace by default. Use continue_with to redirect.",
+    description: "Stop a direct agent and wait for cleanup. Its conversation and workspace are retained by default.",
     parameters: {
-      id: { type: "string", required: true, description: "Direct child ID" },
-      destroy: {
-        type: "boolean",
-        description: "Delete membership and clean the owned isolated worktree",
-      },
-      continue_with: {
-        type: "string",
-        description:
-          "New instruction admitted only after the old execution exits",
-      },
+      id: { type: "string", required: true, description: "Direct workerId" },
+      destroy: { type: "boolean", description: "Remove membership and the owned isolated worktree" },
     },
     output,
     async execute(args, exec) {
       if (!exec.agent) throw new Error("moa/agent-required");
-      const input = z
-        .object({
-          id: z.string().min(1),
-          destroy: z.boolean().optional(),
-          continue_with: z.string().min(1).optional(),
-        })
-        .parse(args);
-      return JSON.stringify(
-        await agents.stopWork(exec.agent, SessionId(input.id), exec.signal, {
-          destroy: input.destroy,
-          continueWith: input.continue_with,
-          operationId: toolOperationId(exec),
-        }),
-      );
-    },
-  });
-}
-
-const optionalText = z.string().trim().optional().transform(value => value || undefined);
-const assignment = {
-  name: z.string().trim().min(1),
-  task: z.string().trim().min(1),
-  source: optionalText,
-  workspace: z.enum(["shared", "isolated"]).optional(),
-  reportTo: optionalText,
-  nested: z.boolean().optional(),
-  effort: z.enum(["low", "medium", "high"]).optional(),
-  model: optionalText,
-};
-const grant = z.strictObject({ ...assignment, access: z.enum(Object.keys(accessRoles) as (keyof typeof accessRoles)[]) });
-const saved = z.strictObject({ ...assignment, role: z.enum(acceptedRoleEnum) });
-// The two strict shapes keep old calls replayable and reject conflicting grants.
-function resolveRole<T extends { access: keyof typeof accessRoles }>({ access, ...task }: T) {
-  return { ...task, role: accessRoles[access] };
-}
-const newWork = z.union([grant.transform(resolveRole), saved]);
-const savedBatch = z.strictObject({ tasks: z.array(newWork).min(1).max(20) });
-const assignmentSchema = z.union([grant.omit({ source: true, model: true }).transform(resolveRole), saved, savedBatch]);
-const source = z.string().trim().min(1);
-const branchSchema = z.union([
-  grant.omit({ reportTo: true, nested: true, model: true }).extend({ source }),
-  saved.extend({ source }),
-]);
-const assignmentParameters = {
-  task: { type: "string", description: "Work for this owner." },
-  name: { type: "string", description: "Short name of a new deliverable." },
-  access: {
-    type: "string",
-    enum: Object.keys(accessRoles),
-    description: "Tools for the complete deliverable, including verification. native_tools includes skills and integrations.",
-  },
-  workspace: {
-    type: "string",
-    enum: ["shared", "isolated"],
-    description: "Shared by default. Isolated creates a separate Git worktree.",
-  },
-  effort: {
-    type: "string",
-    enum: ["low", "medium", "high"],
-    description: "Low for lookups, medium for bounded checks, high for complex reasoning.",
-  },
-  reportTo: { type: "string", description: "Recipient session ID. Defaults to the creator." },
-  nested: { type: "boolean" },
-} as const;
-
-export function createWorkDispatcher(agents: MoAAgents) {
-  return defineTool({
-    name: moaToolNames.dispatch,
-    description: "Assign one new deliverable with {name, access, task}. Independent assignments run in parallel.",
-    parameters: assignmentParameters,
-    output,
-    async execute(args, exec) {
-      if (!exec.agent) throw new Error("moa/agent-required");
-      const item = assignmentSchema.parse(args);
-      const operation = toolOperationId(exec);
-      const tasks = "tasks" in item ? item.tasks : [item];
-      const receipts = await agents.dispatch(exec.agent, tasks, operation, exec.signal);
-      return JSON.stringify("tasks" in item ? receipts : receipts[0]);
-    },
-  });
-}
-
-export function createContextBrancher(agents: MoAAgents) {
-  return defineTool({
-    name: moaToolNames.branch,
-    description:
-      "Fork a direct worker's committed conversation and tool results for a new task. Wait for its report or an incoming message.",
-    parameters: {
-      source: { type: "string", required: true, description: "Source worker ID from the caller's direct children." },
-      name: { ...assignmentParameters.name, required: true },
-      task: { ...assignmentParameters.task, required: true },
-      access: assignmentParameters.access,
-      workspace: assignmentParameters.workspace,
-      effort: assignmentParameters.effort,
-    },
-    output,
-    async execute(args, exec) {
-      if (!exec.agent) throw new Error("moa/agent-required");
-      const { source, ...item } = branchSchema.parse(args);
-      const operation = toolOperationId(exec);
-      const id = SessionId(source);
-      // Published role-based forks use explicit member IDs and return on admission.
-      if ("role" in item)
-        return JSON.stringify(await agents.branch(exec.agent, id, item, operation, exec.signal));
-      agents.requireActiveChild(exec.agent, id);
-      const receipt = await agents.branch(
-        exec.agent, id, resolveRole(item), operation, exec.signal,
-      );
-      const { reason, children } = await agents.observe(exec.agent, {
-        ids: [receipt!.workerId], wait: "all", timeoutMs: null,
-      }, exec.signal);
-      return JSON.stringify({ ...children[0], reason });
+      const { id, destroy } = stopSchema.parse(args);
+      return JSON.stringify(await agents.stopWork(exec.agent, SessionId(id), exec.signal, { destroy }));
     },
   });
 }
@@ -255,7 +113,7 @@ export function createPeerMessenger(broker: MoAMessageBroker) {
     name: moaToolNames.message,
     nativeOnly: true,
     description:
-      "Send a notification or ask another MoA agent a question. Answer an existing request with mode=notify and reply_to, not a new request. Requests wait for an answer, matching final report, timeout, or priority input.",
+      "Continue an existing agent’s work in its conversation, share information or ask a question. Answer a request with mode=notify and reply_to.",
     parameters: {
       target: {
         type: "string",

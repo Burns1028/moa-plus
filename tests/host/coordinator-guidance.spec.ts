@@ -68,9 +68,9 @@ it("provides the worker role and workspace once without suggesting memory files 
       return response("done");
     };
     const controls: MoAAgents = (f.ctx.projectMode as any).moa;
-    const [receipt] = await controls.dispatch(
+    const receipt = await controls.spawn(
       agent,
-      [{ name: "reviewer", task: "Review the existing evidence without modifying any file.", role: "General-purpose" }],
+      { name: "reviewer", task: "Review the existing evidence without modifying any file.", role: "General-purpose" },
       "selective-memory",
       new AbortController().signal,
     );
@@ -100,7 +100,7 @@ it("provides the worker role and workspace once without suggesting memory files 
   }
 });
 
-it("explains role execution capabilities and explicit reply syntax in native tool schemas", async () => {
+it("exposes one creation path and a message path for a persistent team", async () => {
   const f = await fixture();
   try {
     const { agent } = await f.ctx.agents.create({
@@ -112,19 +112,15 @@ it("explains role execution capabilities and explicit reply syntax in native too
     agent.followup(prompt("Assign an independent check that can run the required commands."));
     await agent.whenIdle();
     const request = f.adapter.requests.find((entry) => entry.sessionId === agent.id)!;
-    for (const name of ["moa_dispatch", "moa_branch"]) {
-      const schema = JSON.stringify(request.tools!.find((tool) => tool.name === name));
-      expect(schema).toContain(JSON.stringify(["read_write_and_run", "read_only", "read_write", "read_and_search_web", "native_tools"]));
-      expect(schema).not.toMatch(/Reader|Editor|Executor|Researcher|Investigator|Critic/);
-      expect(schema).toContain('"access"');
-      expect(schema).not.toContain("evidence_required");
-      expect(schema).not.toContain("constraints");
-      expect(schema).not.toContain("diagnostic_shell");
-    }
+    expect(request.tools!.map(tool => tool.name).filter(n => n.startsWith("moa_")).sort()).toEqual([
+      "moa_message", "moa_send_user_message", "moa_spawn", "moa_stop", "moa_wait",
+    ]);
+    const spawn = request.tools!.find(tool => tool.name === "moa_spawn")!;
+    expect(spawn.parameters.required).toEqual(["name", "task"]);
+    expect(Object.keys(spawn.parameters.properties!).sort()).toEqual(["name", "nested", "source", "task", "workspace"]);
     const send = JSON.stringify(request.tools!.find((tool) => tool.name === "moa_message"));
     expect(send).toContain("mode=notify");
     expect(send).toContain("reply_to");
-    expect(send).toContain("not a new request");
   } finally {
     await f.dispose();
   }
@@ -147,19 +143,8 @@ it("keeps collaboration controls in native schemas with one Coordinator policy",
     const tools = request.tools?.map(tool => tool.name) ?? [];
     for (const name of policy.match(/\bmoa_\w+/g) ?? []) expect(tools).toContain(name);
 
-    const query = request.tools!.find((tool) => tool.name === "moa_observe");
-    expect(query?.parameters).toMatchObject({
-      properties: {
-        wait: { enum: ["all", "selected"] },
-        timeout_ms: { type: "integer" },
-        history_offset: {
-          description: expect.stringContaining("Must be supplied together with history_limit"),
-        },
-        history_limit: {
-          description: expect.stringContaining("Must be supplied together with history_offset"),
-        },
-      },
-    });
+    const query = request.tools!.find(tool => tool.name === "moa_wait")!;
+    expect(Object.keys(query.parameters.properties!).sort()).toEqual(["ids", "timeout_ms"]);
     expect(policy).not.toContain("history_offset");
     expect(policy).not.toContain("timeout_ms");
   } finally {
@@ -186,34 +171,29 @@ it("puts coordinator policy in the actual system message and removes it on plugi
     agent.followup(prompt("盘点磁盘使用情况，分类给我"));
     await agent.whenIdle();
     const first = f.adapter.requests[0];
-    expect(first.tools?.some((tool) => tool.name === "moa_dispatch")).toBe(
+    expect(first.tools?.some((tool) => tool.name === "moa_spawn")).toBe(
       true,
     );
     const system = systemText(first);
     expect(system).toContain("MoA+ coordinator");
-    expect(first.tools?.some(tool => tool.name === "moa_branch")).toBe(true);
-    expect(system).not.toContain("moa_dispatch");
+    expect(system).not.toContain("moa_spawn");
     expect(system).toContain(coordinatorPrompt);
     expect(system).not.toContain("shared index");
-    expect(system).toContain("existing worker");
-    expect(system).toContain("steer");
-    expect(system).toContain("queue");
+    expect(system).toContain("same agent");
     expect(policyCopies(first)).toBe(1);
     expect(runtimeText(first)).not.toContain(coordinatorPrompt);
     expect(runtimeText(first)).not.toContain(JSON.stringify(join(f.root, "context", "index.md")));
     expect(runtimeText(first)).not.toContain("Worker state sampled for this user input");
-    expect(system).not.toContain("Start independent questions or checks");
-    expect(system).toContain("Give each outcome one owner from diagnosis through implementation and verification");
     expect(coordinatorPrompt).not.toMatch(/\b(Reader|Editor|Executor|Researcher)\b/);
     expect(system).toContain("Answer directly");
-    expect(runtimeText(first)).not.toContain("moa_dispatch");
+    expect(runtimeText(first)).not.toContain("moa_spawn");
 
     agent.followup(prompt("Continue with the latest team state"));
     await agent.whenIdle();
     const continued = f.adapter.requests.at(-1)!;
     expect(policyCopies(continued)).toBe(1);
     expect(runtimeText(continued)).not.toContain(coordinatorPrompt);
-    expect(runtimeText(continued)).not.toContain("moa_dispatch");
+    expect(runtimeText(continued)).not.toContain("moa_spawn");
     expect(runtimeText(continued)).not.toContain(JSON.stringify(join(f.root, "context", "index.md")));
     expect(runtimeText(continued)).not.toContain("Worker state sampled for this user input");
 
@@ -285,7 +265,7 @@ it("keeps one coordinator policy in required context when the native preset owns
     expect(runtimeText(request)).toContain(coordinatorPrompt);
     expect(runtimeText(request)).not.toContain(JSON.stringify(join(f.root, "context", "index.md")));
     expect(runtimeText(request)).not.toContain("Worker state sampled for this user input");
-    expect(runtimeText(request)).not.toContain("moa_dispatch");
+    expect(runtimeText(request)).not.toContain("moa_spawn");
 
     // Native history retains previous runtime snapshots. Check the current
     // system and latest runtime contributions as ownership changes live.
