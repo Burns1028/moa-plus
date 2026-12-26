@@ -6,7 +6,11 @@ import { fileURLToPath } from 'node:url';
 const mean = list => { const known = list.filter(Number.isFinite); return known.length ? known.reduce((sum, value) => sum + value, 0) / known.length : null; };
 const format = (value, digits = 1) => value == null ? '—' : Number(value).toFixed(digits);
 const seconds = row => row.responseElapsedMs == null ? null : row.responseElapsedMs / 1000;
-const workerCount = row => row.agents?.filter(agent => agent.kind === 'worker').length ?? 0;
+function workerCount(row) {
+  const workers = row.agents?.filter(agent => agent.kind === 'worker') ?? [];
+  // Resuming a session can create another instance. Legacy rows without an ID count individually.
+  return new Set(workers.map(worker => worker.id || worker)).size;
+}
 const tokenLabel = row => row.usage?.totalTokens == null ? '未知' : `${row.usage.missingUsageRequests ? '≥ ' : ''}${row.usage.totalTokens}`;
 const candidateLabel = row => row.terminalCandidate == null ? '未知' : row.terminalCandidate.seq == null ? '无' : `${row.terminalCandidate.characters} 字符 / seq ${row.terminalCandidate.seq}`;
 const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));

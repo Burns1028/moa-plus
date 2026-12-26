@@ -83,6 +83,11 @@ it("provides the worker role and workspace once without suggesting memory files 
     const workerPolicy = `${systemText(worker)}\n${runtimeText(worker)}`;
     expect(workerPolicy.split(workerPrompt)).toHaveLength(2);
     expect(workerPolicy).not.toContain(coordinatorPrompt);
+    expect(workerPolicy).toContain("form your own judgment");
+    expect(workerPolicy).toContain("share the evidence promptly through moa_message");
+    expect(workerPolicy).toContain("Check your work against the assignment");
+    expect(workerPolicy).toContain("designated recipient automatically");
+    expect(workerPolicy).not.toContain("moa_send_user_message");
     const identity = worker.messages
       .flatMap((message) => message.content)
       .find((block) => block.type === "text" && block.text.startsWith("Agent ID:"));
@@ -121,7 +126,11 @@ it("explains role execution capabilities and explicit reply syntax in native too
       expect(schema).not.toContain("constraints");
       expect(schema).not.toContain("diagnostic_shell");
     }
-    const send = JSON.stringify(request.tools!.find((tool) => tool.name === "moa_message"));
+    const message = request.tools!.find((tool) => tool.name === "moa_message")!;
+    expect(message.parameters).toMatchObject({
+      properties: { delivery: { enum: ["steer", "queue"] } },
+    });
+    const send = JSON.stringify(message);
     expect(send).toContain("mode=notify");
     expect(send).toContain("reply_to");
     expect(send).toContain("not a new request");
@@ -196,14 +205,16 @@ it("puts coordinator policy in the actual system message and removes it on plugi
     expect(system).toContain(coordinatorPrompt);
     expect(system).not.toContain("shared index");
     expect(system).toContain("existing worker");
-    expect(system).toContain("steer");
-    expect(system).toContain("queue");
+    expect(system).toContain("criteria for success");
+    expect(system).toContain("Run independent tasks in parallel");
+    expect(system).toMatch(/When another perspective would help, .*independent check/);
+    expect(system).toContain("Weigh conflicting claims against the evidence");
+    expect(system).toContain("combined result meets the user's requirements");
     expect(policyCopies(first)).toBe(1);
     expect(runtimeText(first)).not.toContain(coordinatorPrompt);
     expect(runtimeText(first)).not.toContain(JSON.stringify(join(f.root, "context", "index.md")));
     expect(runtimeText(first)).not.toContain("Worker state sampled for this user input");
-    expect(system).not.toContain("Start independent questions or checks");
-    expect(system).toContain("Give each outcome one owner from diagnosis through implementation and verification");
+    expect(system).not.toContain("Give each outcome one owner");
     expect(coordinatorPrompt).not.toMatch(/\b(Reader|Editor|Executor|Researcher)\b/);
     expect(system).toContain("Answer directly");
     expect(runtimeText(first)).not.toContain("moa_dispatch");
