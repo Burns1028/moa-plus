@@ -52,7 +52,7 @@ it("recovers from an orphaned accepted assignment on a crashed/idle worker inste
         return response("spawned");
       }
       const serialized = JSON.stringify(options.messages);
-      if (serialized.includes("uncompleted assignment(s) on idle worker(s)")) {
+      if (serialized.includes("unfinished assignments") && serialized.includes("moa_message")) {
         sawOrphanNotice = true;
         return response("acknowledged interrupted earlier assignment; closing cleanly");
       }

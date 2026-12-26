@@ -999,7 +999,7 @@ it("emits one named parked-queue reminder, then lets the coordinator delete the 
         );
         await f.ctx.agents.get(workerId)?.whenIdle();
       } else if (
-        JSON.stringify(options.messages).includes("parked worker input")
+        JSON.stringify(options.messages).includes("pending inputs")
       ) {
         await f.ctx.projectMode.controlForAgent(
           agent,

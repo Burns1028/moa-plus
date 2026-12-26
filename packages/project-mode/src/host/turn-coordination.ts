@@ -1,5 +1,6 @@
 import type { Context } from "@deepseek-ai/cordis";
 import { messageSchema } from "./state.ts";
+import { moaToolNames } from "../shared/tool-names.ts";
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
 import { SessionId } from "@deepseek-ai/dsh-session";
 import type { Agent } from "@deepseek-ai/dsh-agent";
@@ -207,7 +208,7 @@ export class TurnCoordination {
                 content: [
                   {
                     type: "text",
-                    text: `Project has parked worker input: ${parked.name} (${parked.workerId}) is stopped with ${ids.length} pending inputs. Continue the worker, delete it, or ask the user how to proceed.`,
+                    text: `Worker ${parked.name} (${parked.workerId}) is stopped with ${ids.length} pending inputs. Review the queued work and decide whether to resume it or ask the user for direction.`,
                   },
                 ],
               }),
@@ -293,7 +294,7 @@ export class TurnCoordination {
                 content: [
                   {
                     type: "text",
-                    text: `Project has uncompleted assignment(s) on idle worker(s) with no queued input (likely interrupted by a crash or host restart): ${workerSummary}. Inspect or re-run the worker if needed, delete it, or conclude your turn to release the wait.`,
+                    text: `Idle workers have unfinished assignments and no queued input. Affected workers include ${workerSummary}. Use ${moaToolNames.message} to follow up on outstanding work, or conclude the turn if the result is already sufficient.`,
                   },
                 ],
               }),
@@ -355,7 +356,7 @@ export class TurnCoordination {
                   content: [
                     {
                       type: "text",
-                      text: `Project turn closure is waiting on lingering background tool(s) owned by idle worker(s) that already finished their turn: ${summary}. Call moa_stop on the worker to clean up an orphaned background shell/handle, or message the worker if you want it to inspect/stop the job; if the background process is intentionally long-running (e.g. a daemon or desktop app), explain that briefly to the user and conclude your turn to release the wait.`,
+                      text: `Workers have finished their turns with background jobs still running. Jobs by worker — ${summary}. Use ${moaToolNames.message} to ask the owner about a job. You can stop a direct worker with ${moaToolNames.stop}. For an intentional service, tell the user what remains active and finish the turn.`,
                     },
                   ],
                 }),

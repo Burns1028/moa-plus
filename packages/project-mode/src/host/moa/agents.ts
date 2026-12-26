@@ -237,7 +237,7 @@ export class MoAAgents {
       const reportTo = item.reportTo ?? agent.id;
       if (!member(reportTo))
         throw new Error(
-          `moa/invalid-report-to: tasks[${index}].reportTo ${JSON.stringify(reportTo)} is not an active MoA session ID. Omit reportTo to report to the creating Agent (${agent.id}), or use the actual session ID of the project Coordinator or an active Worker. Role labels are not session IDs.`,
+          `moa/invalid-report-to: ${tasks.length > 1 ? `tasks[${index}].` : ""}reportTo requires the session ID of the coordinator or an active worker. Received ${JSON.stringify(reportTo)}. Omit reportTo to send the result to the creator (${agent.id}).`,
         );
     }
     return record;

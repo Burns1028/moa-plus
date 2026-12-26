@@ -72,7 +72,7 @@ The [Note Bundle starter](../examples/note-bundle) is a small task fixture with 
 
 Click a Worker capsule to enter its native conversation, give it instructions directly, and use Back to return to the Coordinator. Each finished Worker turn sends a report to the designated Agent. The conversation remains available for another assignment.
 
-For an independent check, name the question and the sources. A `Reader` can check local files and images, a `Researcher` can consult web and file sources, and an `Executor` can run a test. See [roles and common flows](moa-architecture.md).
+For an independent check, name the question and the sources. A `Reader` can check local files and images, a `Researcher` can consult web and file sources, and a `LocalExecutor` can run tests. For enabled DSH skills or integrations, choose `native_tools` (`Executor`). See [roles and common flows](moa-architecture.md).
 
 For an optional collaboration prompt, type `@` and choose **并行攻坚**, **多方会审**, **协同探索**, **迭代精修**, or **统筹推进**. Selection inserts editable text; add the actual task and send normally. A simple chat acknowledgement or clarification does not require a team or workspace investigation. See the [orchestration guide](orchestration.md).
 

@@ -223,7 +223,7 @@ it("steers the coordinator and releases turn closure cleanly when an idle worker
           return response("dispatched worker");
         }
         const serialized = JSON.stringify(options.messages);
-        if (serialized.includes("lingering background tool(s)")) {
+        if (serialized.includes("background jobs still running") && serialized.includes("stop a direct worker with moa_stop")) {
           sawLingeringNotice = true;
           return response("v2rayN is intentionally running in background; task complete.");
         }
@@ -303,7 +303,7 @@ it("allows the coordinator to stop an orphaned background worker upon lingering-
           return response("dispatched");
         }
         const serialized = JSON.stringify(options.messages);
-        if (serialized.includes("lingering background tool(s)") && childId && !stoppedWorker) {
+        if (serialized.includes("background jobs still running") && serialized.includes("stop a direct worker with moa_stop") && childId && !stoppedWorker) {
           stoppedWorker = true;
           await f.ctx.projectMode.controlForAgent(
             root,

@@ -33,36 +33,36 @@ export function createTeamObserver(agents: MoAAgents) {
   return defineTool({
     name: moaToolNames.observe,
     description:
-      "Inspect direct workers, their recorded tool results and dialogue, or wait for completion, messages or timeout.",
+      "Inspect direct workers, review recorded evidence or wait for their work. New input can interrupt a wait.",
     parameters: {
       ids: {
         type: "array",
         items: { type: "string" },
-        description: "Direct child IDs; omit for all",
+        description: "Direct worker IDs to inspect or wait for. Defaults to all direct workers.",
       },
       result_seqs: {
         type: "array",
         items: { type: "integer" },
-        description: "Retrieve recorded outputs and file changes by tools[].seq. Select one worker, using ids when there are several. Up to 20 results.",
+        description: "Retrieve recorded output and file changes by tools[].seq for one worker. Up to 20 entries. Pending jobs can be checked again by the same number.",
       },
       wait: {
         type: "string",
         enum: ["all", "selected"],
-        description: "Wait for all or selected children",
+        description: "Omit for a snapshot. Both modes respect ids. Use all to allow acknowledged background jobs to continue, or selected with explicit ids to wait for those jobs too.",
       },
       timeout_ms: {
         type: "integer",
-        description: "Wait timeout in milliseconds",
+        description: "Maximum wait in milliseconds. Defaults to 30000. A timeout leaves the work running.",
       },
       history_offset: {
         type: "integer",
         description:
-          "Newest-relative message offset. Must be supplied together with history_limit.",
+          "Messages to skip from the newest, starting at zero. Pair with history_limit.",
       },
       history_limit: {
         type: "integer",
         description:
-          "Number of human and AI messages. Must be supplied together with history_offset.",
+          "Number of user and assistant messages. Pair with history_offset.",
       },
     },
     output,
@@ -96,17 +96,17 @@ export function createWorkStopper(agents: MoAAgents) {
   return defineTool({
     name: moaToolNames.stop,
     description:
-      "Stop a direct child and await exit. Keep history and workspace by default. Use continue_with to redirect.",
+      "Cancel a direct worker’s current work and wait for it to stop. The session and workspace are kept by default.",
     parameters: {
-      id: { type: "string", required: true, description: "Direct child ID" },
+      id: { type: "string", required: true, description: "Direct worker ID." },
       destroy: {
         type: "boolean",
-        description: "Delete membership and clean the owned isolated worktree",
+        description: "Remove the worker and its owned isolated worktree. Mutually exclusive with continue_with.",
       },
       continue_with: {
         type: "string",
         description:
-          "New instruction admitted only after the old execution exits",
+          "Redirect the same worker after the current execution stops.",
       },
     },
     output,
@@ -163,33 +163,33 @@ const branchSchema = z.union([
   }),
 ]);
 const assignmentParameters = {
-  task: { type: "string", required: true, description: "Work for this owner." },
-  name: { type: "string", required: true, description: "Short name of a new deliverable." },
+  task: { type: "string", required: true, description: "Outcome, relevant context, constraints and evidence to return." },
+  name: { type: "string", required: true, description: "Short name for the work." },
   access: {
     type: "string",
     required: true,
     enum: Object.keys(accessRoles),
-    description: "Tools for the complete deliverable, including verification. native_tools includes skills and integrations.",
+    description: "Choose for the work and its checks. read_only reads local files and images. read_write adds edits. read_write_and_run adds commands and jobs. read_and_search_web reads local text and web sources. Choose native_tools for skills and integrations available in DSH.",
   },
   workspace: {
     type: "string",
     enum: ["shared", "isolated"],
-    description: "Shared by default. Isolated creates a separate Git worktree.",
+    description: "Use the shared workspace by default or an isolated Git worktree for separate changes.",
   },
   effort: {
     type: "string",
     enum: ["low", "medium", "high"],
-    description: "Low for lookups, medium for bounded checks, high for complex reasoning.",
+    description: "Reasoning effort for this assignment.",
   },
-  reportTo: { type: "string", description: "Recipient session ID. Defaults to the creator." },
-  nested: { type: "boolean" },
+  reportTo: { type: "string", description: "Session ID of the coordinator or active worker to receive the final report. Defaults to the creator." },
+  nested: { type: "boolean", description: "Allow this worker to coordinate its own team. Defaults to false." },
 } as const;
 
 // Advertise only current calls. The strict input unions also decode saved v0.4.0 calls.
 export function createWorkDispatcher(agents: MoAAgents): ToolDefinition {
   return {
     name: moaToolNames.dispatch,
-    description: "Assign one new deliverable with {name, access, task}. Independent assignments run in parallel.",
+    description: "Start a fresh worker with the context in task. Returns a workerId on acceptance. Independent assignments run in parallel.",
     parameters: { ...parameterSchemaSpecToJsonSchema(assignmentParameters), additionalProperties: false },
     output,
     async execute(args, exec) {
@@ -209,14 +209,14 @@ export function createContextBrancher(agents: MoAAgents, coordinatorId?: Session
   return {
     name: moaToolNames.branch,
     description:
-      "Fork committed conversation and tool results for a new task. Wait for its report or an incoming message.",
+      "Start a new worker when the task builds on a session’s committed conversation and tool results. Returns status on completion or interruption. The report arrives separately.",
     parameters: {
       ...parameterSchemaSpecToJsonSchema({
         source: {
           type: "string", required: true,
           description: coordinatorId
-            ? `Use ${JSON.stringify(coordinatorId)} for this conversation or a direct worker ID from moa_observe.`
-            : "Direct worker ID from moa_observe.",
+            ? `Use ${JSON.stringify(coordinatorId)} for this conversation or a direct worker ID from ${moaToolNames.observe}.`
+            : `Direct worker ID from ${moaToolNames.observe}.`,
         },
         name: assignmentParameters.name,
         task: assignmentParameters.task,
@@ -250,9 +250,9 @@ export function createUserMessenger(host: Pick<HostAccess, "requireCoordinator">
     name: moaToolNames.sendUserMessage,
     nativeOnly: true,
     description:
-      "Show the user a concise update in the main conversation and continue the task immediately.",
+      "Share a significant development with the user while work continues. Use the native question flow for decisions.",
     parameters: {
-      text: { type: "string", required: true, description: "Update to display to the user" },
+      text: { type: "string", required: true, description: "Concise update for the main conversation." },
     },
     output: {
       schema: output.schema,
@@ -272,36 +272,36 @@ export function createPeerMessenger(broker: MoAMessageBroker) {
     name: moaToolNames.message,
     nativeOnly: true,
     description:
-      "Send a notification or ask another MoA agent a question. Answer an existing request with mode=notify and reply_to, not a new request. Requests wait for an answer, matching final report, timeout, or priority input.",
+      "Continue work with an existing teammate in their current session. Send a follow-up, share evidence or ask for a reply.",
     parameters: {
       target: {
         type: "string",
         required: true,
-        description: "Target agent session ID",
+        description: "Session ID of an existing teammate or the coordinator.",
       },
       message: {
         type: "string",
         required: true,
-        description: "Message content",
+        description: "Update, follow-up task, question or answer.",
       },
       mode: {
         type: "string",
         enum: ["notify", "request"],
         description:
-          "notify (default) sends information or a reply; request asks a new question and waits",
+          "Use notify for delivery without waiting (default). Use request to wait for an answer or matching report until interrupted or timed out.",
       },
       delivery: {
         type: "string",
         enum: ["steer", "queue"],
-        description: "Next step (default) or next turn",
+        description: "Choose steer for the next safe step (default) or queue for a later turn.",
       },
       timeout_ms: {
         type: "integer",
-        description: "Required request timeout in milliseconds",
+        description: "Required for request. Wait between 1 and 86400000 milliseconds.",
       },
       reply_to: {
         type: "string",
-        description: "Request ID being answered; use mode=notify",
+        description: "Answer an existing request with its request ID and mode=notify.",
       },
     },
     output,

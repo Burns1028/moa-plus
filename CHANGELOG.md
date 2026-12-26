@@ -2,6 +2,7 @@
 
 ## 0.4.1 — 2026-12-26
 
+- Clarify how to continue with a Worker, start a fresh assignment or branch from existing evidence. Describe the available tools and skills for each access level.
 - Keep healthy Workers visible when another member’s history is unavailable. Distinguish pending transfers from final background results.
 - Align the published tool parameters with required inputs and validate branch sources consistently.
 - Count each Worker session once per evaluation run, including resumed sessions.

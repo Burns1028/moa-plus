@@ -31,11 +31,12 @@ Name each assignment for the work it covers. Use [`access`](docs/tool-api.md#cho
 - **Reader** searches local files and reads text and images.
 - **Editor** reads and writes local files using DSH file tools. It can turn existing material into a report without running commands.
 - **Researcher** searches the web and reads files.
-- **Executor** can run commands, edit files and test changes within DSH permissions.
+- **LocalExecutor** reads and writes files, runs commands and tests, and manages background jobs.
+- **Executor** uses the native tools available in DSH, including enabled skills and integrations.
 
-Reader and Researcher are read-only and have no shell. A Reader can check a claim against a saved log. Reproducing the failure with a command takes an Executor. The Coordinator can request an independent check when needed.
+Use `read_only` to check a saved log, `read_write_and_run` to reproduce and fix a failure and run tests, or `native_tools` for skills and integrations. The Coordinator can request an independent check when needed.
 
-Workers share the workspace by default. Give each change one writer. Request `workspace: "isolated"` for a separate Git worktree. Set `thinCoordinator: false` to let the Coordinator use DSH's permitted execution tools as well.
+Workers share the workspace by default. Coordinate overlapping edits before changing the same files. Request `workspace: "isolated"` for a separate Git worktree. Set `thinCoordinator: false` to let the Coordinator use DSH's permitted execution tools as well.
 
 Type `@` in the main MoA+ conversation to choose one of five editable prompts (**并行攻坚**, **多方会审**, **协同探索**, **迭代精修**, **统筹推进**). See the [collaboration guide](docs/orchestration.md).
 
