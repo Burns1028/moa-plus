@@ -1,6 +1,6 @@
 # MoA tool API
 
-This describes MoA+ v0.4.0. DSH owns execution, permissions, inboxes and session history. Historical records can still contain the v0.1.23 preview name `control_workers`.
+This describes MoA+ v0.4.1. DSH owns execution, permissions, inboxes and session history. Historical records can still contain the v0.1.23 preview name `control_workers`.
 
 MoA+ adds six tools for the Coordinator. Workers can communicate through `moa_message`. A Worker with `nested` enabled also gets `moa_dispatch`, `moa_branch`, `moa_observe` and `moa_stop` for its own team. Only the Coordinator can use `moa_send_user_message` to update the user. DSH continues to supply native tools within each role's permissions. Ordinary conversations are unaffected.
 
@@ -12,84 +12,86 @@ Use the six tools above in new requests. Remove references to the retired notes,
 
 ## moa_dispatch
 
-With the default `thinCoordinator: true`, Workers locate and inspect files and execute commands. `coordinatorHeavyTools` reserves `pwsh`, `bash`, `working_directory`, `apply_patch`, `edit`, `write`, `glob`, `read`, `grep`, `read_image`, `web_search` and `web_fetch` for Workers. Assigning more Workers or receiving reports leaves the Coordinator’s tool list unchanged. Full reports arrive automatically. Use `moa_observe` to inspect progress or reread a direct child's messages.
+With the default `thinCoordinator: true`, the Coordinator delegates execution. The default `coordinatorHeavyTools` list reserves the following native tools for Workers with the corresponding permissions.
 
-The required `tasks` array starts one to twenty native Workers with independent histories. Each item specifies a role and assignment, including any relevant context, corrections or attachment references. The result contains admission receipts. Each Worker reports when it finishes.
+- Local files and commands use `pwsh`, `bash`, `job_list`, `job_output`, `job_kill`, `working_directory`, `apply_patch`, `edit`, `write`, `glob`, `read`, `grep` and `read_image`.
+- Web access uses `web_search` and `web_fetch`.
+- Planning and skills use `todo_write`, `skill`, `create_goal`, `get_goal` and `update_goal`. Goals belong to the session that owns them. Use `thinCoordinator: false` when the Coordinator needs to manage a native goal directly.
+
+Each `moa_dispatch` call starts one new Worker for a single deliverable and returns one admission receipt. Independent calls can run in parallel. Full reports arrive automatically when each Worker finishes. Use `moa_observe` to inspect progress and `moa_message` to continue with the same Worker.
+
+Supply `name`, `task` and `access`.
 
 ```json
 {
-  "tasks": [
-    {
-      "name": "implementation",
-      "task": "Implement the requested feature. Limit changes to the CLI package. Run its tests and report the changed paths, test command and exit code.",
-      "role": "Executor",
-      "effort": "high"
-    },
-    {
-      "name": "check edge cases",
-      "task": "Read the existing CLI specification and identify edge cases with file and line references.",
-      "role": "Reader",
-      "effort": "medium"
-    }
-  ]
+  "name": "CLI fix",
+  "access": "read_write_and_run",
+  "task": "Fix the reported CLI issue, run its tests and report the changed paths and exit code."
 }
 ```
 
-| moa_dispatch item | Meaning |
+| New assignment | Meaning |
 | --- | --- |
-| `name`, `task`, `role` | Required task name, complete assignment and tool access role. |
-| `workspace` | `shared` by default. Request `isolated` explicitly for a separate Git worktree. |
-| `effort` | Optional per-worker reasoning effort routing (`low`, `medium`, `high`), applied via native `agent.model.select()`. |
-| `model` | Optional model ID override when heterogeneous models are configured. |
-| `reportTo` | Optional actual Coordinator or active Worker session ID; omit it to report to the creator. Role labels such as `creator` are not IDs. |
-| `nested` | Defaults to `false`; explicitly permits this child to create/manage a further team. |
+| `name` | Required short name of the deliverable. |
+| `access` | Required tool access for the work and its verification. |
+| `task` | Required goal, scope and expected evidence. |
+| `workspace` | `shared` by default. Request `isolated` for a separate Git worktree. |
+| `reportTo` | Optional Coordinator or active Worker session ID. Omit to report to the creator. |
+| `nested` | Defaults to `false`. Set to `true` to let this Worker manage its own team. |
 
-For both `moa_dispatch` and `moa_branch`, write the goal, scope limits and required evidence in a single `task` string. DSH enforces tool permissions.
+Saved v0.4.0 calls with a `tasks` array of role-based assignments still return an array of receipts.
 
 ### Choose a role by the tools needed
 
-Give the assignment a descriptive `name`, such as “trace the request” or “check the fix”. For new `moa_dispatch` and `moa_branch` calls, choose one of the three `role` values below. DSH determines which tools and permissions are available in the current session.
+Choose `access` when creating a Worker through `moa_dispatch` or `moa_branch`. DSH still controls tool availability, approval and sandbox permissions.
 
-| Role | Tool access |
-| --- | --- |
-| `Executor` | Native execution tools, including commands, edits, builds and tests when permitted. |
-| `Reader` | Read-only local files and images via `glob`, `grep`, `read` and `read_image`. No shell or web access. |
-| `Researcher` | Read-only web and file lookup via `web_search`, `web_fetch`, `glob`, `grep` and `read`. No shell access. |
+| `access` | Recorded `role` | Tool access within DSH permissions |
+| --- | --- | --- |
+| `read_write_and_run` | `LocalExecutor` | Local file tools, working directory, shell commands, builds, tests and native job controls. |
+| `native_tools` | `Executor` | DSH tools including enabled skills, goals and integrations. |
+| `read_only` | `Reader` | Local files and images via `glob`, `grep`, `read` and `read_image`. |
+| `read_write` | `Editor` | Local reads plus `write`, `edit` and `apply_patch`. No shell. |
+| `read_and_search_web` | `Researcher` | Read-only web and file lookup via `web_search`, `web_fetch`, `glob`, `grep` and `read`. |
 
-An investigation or independent check can use any of these roles. For example, use `Reader` to compare a local trace with a screenshot or `Executor` to reproduce the failure with a command. Use `moa_message` to follow up with an existing Worker.
+Use `read_only` to compare a local trace with a screenshot. If the same Worker will reproduce a failure, edit the code and run tests, select `read_write_and_run` at dispatch.
 
-Restored Workers keep their original role restrictions within the current DSH permissions. For example, a legacy `Critic` keeps local file and image access, while an `Investigator` can also look up web sources. Update saved requests to use the new role list before submitting them.
+Restored Workers keep their original restrictions. For example, a legacy `Critic` keeps local file and image access, while an `Investigator` can also look up web sources.
 
-An invalid `reportTo` returns `moa/invalid-report-to`, identifies the item field, and explains how to omit the field or supply an actual session ID. Recipient membership is checked for the entire batch before reserving identities or admitting children. A caller outside the enabled MoA family still receives the separate `moa/not-member` error.
+An invalid `reportTo` returns `moa/invalid-report-to` before the Host reserves a Worker ID. A caller outside the enabled MoA family receives `moa/not-member`.
 
-The twenty-item limit applies to one batch. Native capacity can limit the number of resident Agents. Workers share the workspace by default. Assign one writer to each change and order dependent edits explicitly.
+Native capacity can limit the number of resident Agents. Workers share the workspace by default. Assign one writer to each change and order dependent edits explicitly.
 
-Each assignment starts with the Worker's actual ID, role, working directory and reporting target. This identity appears in the conversation history.
+Each new Worker receives its actual ID, role, working directory and reporting target in its conversation history.
 
 ## moa_branch
 
-`moa_branch` starts a Worker with a copy of a member's committed native conversation. It uses the creator's workspace unless the assignment explicitly requests a separate Git worktree. The history source, creator and reporting target can be different members.
+`moa_branch` creates a new Worker for a specific follow-up that depends on previously gathered evidence. Supply `source`, `name`, `task` and `access`. `workspace` is optional. New Workers inherit the calling Agent’s native model and reasoning effort. A branch takes its history from `source` and its initial model settings from the caller. Subsequent messages retain the Worker’s own selection. Explicit settings in existing saved calls remain supported.
 
 ```json
 {
-  "source": "<source-session-id>",
-  "name": "check the alternative explanation",
-  "task": "Check the proposed explanation using only the local failure logs. Cite any conflicting entries.",
-  "role": "Reader",
-  "reportTo": "<recipient-session-id>"
+  "source": "<direct-worker-id>",
+  "name": "Migration guide",
+  "task": "Use the CLI changes and test output to document the new flags in docs/usage.md.",
+  "access": "read_write"
 }
 ```
 
-`moa_branch` accepts the same item fields as `moa_dispatch`, plus required `source`. Its single result is an accepted receipt. Native fork-seed preparation repairs open history tails; the new identity follows the inherited history and precedes the new assignment. Pending native admission retains the seed for recovery; confirmed admission leaves the copied history in the child Session and removes that temporary duplicate.
+Use a direct child’s `workerId` from `moa_observe` as `source`. The Coordinator’s `source` parameter shows the current session ID on the first request. The same ID is returned by `moa_observe` as `callerId`, including when `children` is empty. A Worker with nested delegation can select only its own direct children. The new Worker inherits the source session’s committed conversation and tool results. DSH still checks file versions and permissions in the receiving session.
+
+The call waits for completion or an incoming message and returns the new Worker’s status with `reason` (`done` or `interrupted`). The report arrives through the native inbox. A report for this assignment ends the branch wait even if a service continues running. In that case `hasPendingBackground` is true and `backgroundJobs` lists the jobs. The Worker can still be busy. Native Stop cancels the wait. A pending admission retains its history snapshot for recovery. Acceptance or definitive rejection releases the temporary snapshot.
+
+Saved v0.4.0 branches with `name`, `task`, `role` and an explicit `source` can still use any valid project member as the source. These calls return an admission receipt without waiting for the report.
 
 ## moa_message
 
-Point-to-point communication within the enabled MoA family:
+Shared assignments identify teammates by session ID and task name within the same turn, creator and working directory. A reviewer can send a finding directly to the original author as soon as it is reproducible. The author can act on it while the review continues.
+
+To continue with the original Worker, set `target` to its `workerId` and send `message` with `delivery: "steer"`. The Worker retains its conversation, workspace, permissions and tool results. Use `mode: "request"` with `timeout_ms` when the sender needs to wait for a reply.
 
 `moa_message` is always a direct native tool call, including with a PTC Agent preset. Its schema appears beside `run_code`; it is absent from the program SDK. This keeps a Request's original result and turn intact through waiting, interruption, and persistence. Ordinary program tools retain PTC and background execution.
 
 ```json
-{"target":"<worker-id>","message":"Prioritize the error state.","delivery":"steer"}
+{"target":"<worker-id>","message":"Use the failing case you found to add a regression test.","delivery":"steer"}
 ```
 
 ```json
@@ -121,6 +123,7 @@ The receiving message contains its Request ID. Answer explicitly:
 The waiting Tool Result is one of:
 
 - `answered`: includes `requestId` and the full `answer`.
+- `reported`: includes `requestId` and `completionId`. The target completed the turn that consumed this request. Its final report arrives once through the native inbox. This receipt leaves explicit replies separate.
 - `interrupted`: another eligible message returned control before the answer.
 - `timeout`: the wait deadline passed.
 - `downgraded`: a wait cycle was detected; the message was admitted as nonblocking Notify.
@@ -157,7 +160,13 @@ Inspect direct managed children without running a model:
 
 `ids` defaults to all visible direct children. `wait` is `all` or `selected`. Omit it for an immediate query. Successful reports from the selected children stay in the native inbox until the group finishes. A user interruption, peer message, failed report or report outside the selection wakes the caller early. Native cancellation and timeout still apply. The default timeout is 30,000 ms. The waiting caller derives `Waiting` and Request remains `Running`. Explicit next-turn queue input stays queued. Protocol waits own their exit conditions and stay in the foreground.
 
-Results always include `children`. Request a history window to include `history`. Only a wait returns `reason`, one of `done`, `interrupted` or `timeout`.
+Results include the calling session's `callerId` and its `children`, even when the team is empty. Request a history window to include `history`. Only a wait returns `reason`, one of `done`, `interrupted` or `timeout`.
+
+Each observed Worker with recorded tool results includes `tools` for up to 20 recent results in its current or latest turn. Group waits and individual queries use the same committed history, independent of report delivery. Each entry includes the native sequence number and tool name. A transfer to the background has `pending: true`. The final receipt carries `isError` and its own sequence number. Querying the original transfer number also returns the final outcome with `resultSeq` once available. A file path or shell description may be available. The error flag alone does not establish whether tests passed.
+
+If a member’s optional tool index is unavailable, that member carries `evidenceUnavailable: true`. A session whose activity is unknown retains `status: null`. Other members remain visible. Explicit requests for unavailable records return an error.
+
+For a closer look, `{"ids":["<worker-id>"],"result_seqs":[21,33]}` retrieves the recorded output text in `results`. Successful file changes include available DSH `diffs`. For a new file created by `write`, the successful creation receipt identifies the submitted file content. Select up to 20 results from one direct child. With exactly one direct child, you can omit `ids`. A result or dialogue query omits the tool index. These historical observations reflect the time of the operation. The query does not execute commands or open the files again. A branch's inherited events belong to the source session.
 
 | Field on each child | Meaning |
 | --- | --- |

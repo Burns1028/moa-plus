@@ -88,8 +88,10 @@ export declare const en: {
     readonly collapse: "Collapse {name}";
     readonly retry: "Retry";
     readonly "role.Reader": "Reader";
+    readonly "role.Editor": "Editor";
     readonly "role.Investigator": "Investigator";
     readonly "role.Executor": "Executor";
+    readonly "role.LocalExecutor": "Local execution";
     readonly "role.Critic": "Critic";
     readonly "role.Researcher": "Researcher";
     readonly "role.Explorer": "Investigator";

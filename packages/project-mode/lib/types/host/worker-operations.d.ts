@@ -1,7 +1,9 @@
 import { SessionId } from "@deepseek-ai/dsh-session";
 import type { Agent } from "@deepseek-ai/dsh-agent";
 import type { ControlResult, ControlWorkersRequest, WorkerView } from "../shared/index.ts";
+import { type RecordState } from "./state.ts";
 import type { HostAccess } from "./host-access.ts";
+export declare function checkAdmission(assignment: RecordState["assignments"][number] | undefined): void;
 export interface MoASpawnOptions {
     name: string;
     task: string;
@@ -18,6 +20,7 @@ export declare class WorkerOperations {
     readonly operations: Map<string, Promise<ControlResult>>;
     private workerQueues;
     constructor(host: HostAccess);
+    requireSpawner(agent: Agent): RecordState;
     /** Reuse the Project admission and receipt path with pre-reserved native inputs. */
     spawnMoA(agent: Agent, options: MoASpawnOptions, operationId: string, signal: AbortSignal): Promise<ControlResult>;
     listWorkers(agent: Agent, signal: AbortSignal): Promise<WorkerView[]>;

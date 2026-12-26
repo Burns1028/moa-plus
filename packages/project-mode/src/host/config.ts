@@ -30,8 +30,16 @@ export const Config: z<Config> = z.object({
   coordinatorHeavyTools: z
     .array(z.string())
     .default([
+      "todo_write",
+      "skill",
+      "create_goal",
+      "get_goal",
+      "update_goal",
       "pwsh",
       "bash",
+      "job_list",
+      "job_output",
+      "job_kill",
       "working_directory",
       "apply_patch",
       "edit",

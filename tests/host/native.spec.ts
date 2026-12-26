@@ -999,7 +999,7 @@ it("emits one named parked-queue reminder, then lets the coordinator delete the 
         );
         await f.ctx.agents.get(workerId)?.whenIdle();
       } else if (
-        JSON.stringify(options.messages).includes("parked worker input")
+        JSON.stringify(options.messages).includes("pending inputs")
       ) {
         await f.ctx.projectMode.controlForAgent(
           agent,
@@ -1293,6 +1293,11 @@ it("keeps unavailable worker activity unknown and fails native turn closure clos
       new AbortController().signal,
     )) as { workerId: ReturnType<typeof SessionId> };
     await f.ctx.agents.get(receipt.workerId)?.whenIdle();
+    const healthy = await f.ctx.projectMode.controlForAgent(
+      agent, { action: "spawn", name: "healthy", task: "work" }, "other", new AbortController().signal,
+    );
+    if (!("workerId" in healthy)) throw new Error("expected worker");
+    await f.ctx.agents.get(healthy.workerId)?.whenIdle();
     await f.ctx.projectMode.snapshot(agent.id);
     await agent.whenIdle();
     const query = f.ctx.sessionQuery,
@@ -1309,6 +1314,20 @@ it("keeps unavailable worker activity unknown and fails native turn closure clos
       availability: "unavailable",
       queueLength: null,
     });
+    const controls: import("../../packages/project-mode/src/host/moa/agents.ts").MoAAgents =
+      (f.ctx.projectMode as any).moa;
+    const signal = new AbortController().signal;
+    for (const wait of [undefined, "all"] as const) {
+      const result = await controls.observe(agent, { wait, timeoutMs: 0 }, signal);
+      expect(result.reason).toBe(wait ? "timeout" : undefined);
+      expect(result.children).toEqual(expect.arrayContaining([
+        expect.objectContaining({ workerId: receipt.workerId, status: null, evidenceUnavailable: true }),
+        expect.objectContaining({ workerId: healthy.workerId, status: "idle" }),
+      ]));
+    }
+    await expect(controls.observe(agent, {
+      ids: [receipt.workerId], resultSeqs: [1],
+    }, signal)).rejects.toThrow("unavailable fixture observation");
     agent.followup(
       createUserMessage({
         source: { kind: "user" },

@@ -52,7 +52,7 @@ it("recovers from an orphaned accepted assignment on a crashed/idle worker inste
         return response("spawned");
       }
       const serialized = JSON.stringify(options.messages);
-      if (serialized.includes("uncompleted assignment(s) on idle worker(s)")) {
+      if (serialized.includes("unfinished assignments") && serialized.includes("moa_message")) {
         sawOrphanNotice = true;
         return response("acknowledged interrupted earlier assignment; closing cleanly");
       }
@@ -149,33 +149,81 @@ it("reuses the same Reader after a failed lookup and completes both human turns"
   }
 });
 
+function startDaemonFixture(f: Awaited<ReturnType<typeof fixture>>, neverExits: PromiseWithResolvers<void>) {
+  Object.assign((f.ctx.projectMode as any).config, {
+    backgroundStrategy: "after-seconds",
+    backgroundAfterSeconds: 0,
+    idleBackgroundGraceMs: 30,
+  });
+  f.ctx.tools.register({
+    name: "persistent_daemon",
+    description: "Starts a persistent daemon",
+    parameters: { type: "object", properties: {} },
+    output: {
+      schema: { type: "string" },
+      render: (_args, value) => [{ type: "text", text: String(value) }],
+    },
+    execute: async (_args, exec) => {
+      await new Promise<void>((resolve) => {
+        const done = () => resolve();
+        exec.signal.addEventListener("abort", done, { once: true });
+        void neverExits.promise.then(done);
+      });
+      return "exited";
+    },
+  });
+}
+
+it("returns the branch report while its native background job remains live", async () => {
+  const f = await fixture();
+  const daemon = Promise.withResolvers<void>();
+  try {
+    const { agent: root } = await f.ctx.agents.create({
+      sessionId: SessionId("branch-daemon-root"), meta: { cwd: f.root },
+      agentOptions: { provider: "test", model: "test" },
+    });
+    const host = f.ctx.projectMode;
+    await host.setEnabled(root.id, true, 0, "enable");
+    const controls: import("../../packages/project-mode/src/host/moa/agents.ts").MoAAgents = (host as any).moa;
+    const [source] = await controls.dispatch(root, [
+      { name: "source", role: "Reader", task: "Provide the source." },
+    ], "prepare", new AbortController().signal);
+    await f.ctx.agents.get(source!.workerId)?.whenIdle();
+    await host.snapshot(root.id);
+    await root.whenIdle();
+    startDaemonFixture(f, daemon);
+    let requested = false, started = false;
+    f.adapter.handler = request => {
+      if (request.sessionId === root.id) {
+        if (requested) return response("Report received.");
+        requested = true;
+        return batch(["moa_branch", {
+          name: "server", task: "Start the service.", source: source!.workerId, access: "native_tools",
+        }]);
+      }
+      if (started) return response("Service is listening.");
+      started = true;
+      return batch(["persistent_daemon"]);
+    };
+    root.followup(createUserMessage({source: {kind: "user"}, content: [{ type: "text", text: "Launch" }]}));
+    await expect.poll(() => {
+      const messages = f.adapter.requests.filter(r => r.sessionId === root.id).at(-1)?.messages ?? [];
+      const receipt = messages.find(m => m.role === "tool" && m.toolCallId === "call-0");
+      const text = receipt?.content.find(b => b.type === "text")?.text;
+      return text && { ...JSON.parse(text), reports: JSON.stringify(messages).match(/Service is listening/g)?.length };
+    }).toMatchObject({ reason: "done", hasPendingBackground: true, reports: 1 });
+  } finally {
+    daemon.resolve();
+    await f.dispose();
+  }
+});
+
 it("does not spin moa_observe(wait=all) on an already-acknowledged idle background daemon and exposes backgroundJobs", async () => {
   const f = await fixture();
   const neverExits = Promise.withResolvers<void>();
   const signal = new AbortController().signal;
   try {
-    Object.assign((f.ctx.projectMode as any).config, {
-      backgroundStrategy: "after-seconds",
-      backgroundAfterSeconds: 0,
-      idleBackgroundGraceMs: 30,
-    });
-    f.ctx.tools.register({
-      name: "persistent_daemon",
-      description: "Starts a persistent daemon",
-      parameters: { type: "object", properties: {} },
-      output: {
-        schema: { type: "string" },
-        render: (_args, value) => [{ type: "text", text: String(value) }],
-      },
-      execute: async (_args, exec) => {
-        await new Promise<void>((resolve) => {
-          const done = () => resolve();
-          exec.signal.addEventListener("abort", done, { once: true });
-          void neverExits.promise.then(done);
-        });
-        return "exited";
-      },
-    });
+    startDaemonFixture(f, neverExits);
     const { agent: root } = await f.ctx.agents.create({
       sessionId: SessionId("observe-daemon-root"),
       meta: { cwd: f.root },

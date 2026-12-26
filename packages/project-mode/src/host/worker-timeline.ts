@@ -7,6 +7,7 @@ import type {
   WorkerTimelineTurn,
 } from "../shared/index.ts";
 import type { HostAccess } from "./host-access.ts";
+import type { AgentDescriptor } from "./moa/agents.ts";
 import { abortableChange } from "./native.ts";
 import { messageContent } from "./message-content.ts";
 import {
@@ -60,7 +61,7 @@ function birthIdentity(record: RecordState, worker: Worker) {
     prefixes.push(identityMessage({ ...identity, reportingInstructions }) + "\n\n");
   }
   if (typeof descriptor.role === "string") {
-    const named = { ...identity, role: descriptor.role };
+    const named = { ...identity, role: descriptor.role, outcomes: (descriptor as unknown as AgentDescriptor).outcomes };
     prefixes.push(identityMessage(named) + "\n\n");
     prefixes.push(identityMessage({ ...named, reportingInstructions: "Report the finding and its evidence." }) + "\n\n");
   }

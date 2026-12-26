@@ -6,7 +6,7 @@ native capabilities are separate operations. A permissive package version range
 alone cannot provide missing native behavior.
 
 The tested dependency baselines are DSH 0.2.1-rc.3 and 0.2.2-rc.1. The latter
-is used by DSH Next 2.0.22-next. MoA+ v0.4.0 includes two manifests.
+is used by DSH Next 2.0.22-next. MoA+ v0.4.1 includes two manifests.
 
 | Runtime | Manifest | Packages | Unique package/file paths |
 | --- | --- | ---: | ---: |
@@ -59,7 +59,8 @@ force; using a workspace API cannot bypass them.
 
 The Coordinator can request a second opinion through the normal native
 delegation path. `Reader` checks local files and images. `Researcher` looks up
-web and file sources. Neither read-only role has a shell. `Executor` uses
+web and file sources. Neither read-only role has a shell. `Editor` can also
+write local files through the native filesystem tools. `Executor` uses
 DSH's permitted tools for commands, edits and tests.
 
 The `project-mode-results` projection uses `stateVersion: 5`. Starting a turn
@@ -79,7 +80,7 @@ directory. Check the dry run before applying the plan.
 
 ```sh
 node scripts/apply-native-compat.mjs --modules /runtime/node_modules --runtime-only --dry-run
-node scripts/apply-native-compat.mjs --modules /runtime/node_modules --runtime-only --backup /backup/native-0.4.0
+node scripts/apply-native-compat.mjs --modules /runtime/node_modules --runtime-only --backup /backup/native-0.4.1
 ```
 
 Omit `--runtime-only` when matching declarations are installed. The helper checks

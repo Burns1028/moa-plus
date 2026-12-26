@@ -124,6 +124,9 @@ export class CompletionOutbox {
       }
       const senderName = this.host.worker(r, workerId).name;
       const header = `Worker ${senderName} (${workerId}), turn ${finished.turn}, outcome ${finished.reason}.`;
+      // Match a waiting sender to the inputs consumed by this exact turn, even after a handoff.
+      const hasReport = finished.reason === "completed" &&
+        deliveredContent.some(block => block.type === "text" && block.text.trim());
       const message = createUserMessage({
         source: {
           kind: "project-mode-result",
@@ -131,6 +134,7 @@ export class CompletionOutbox {
           completionId: id,
           workerId,
           workerTurn: finished.turn,
+          ...(hasReport ? { completedInputIds: finished.messageIds } : {}),
           senderSessionId: workerId,
           senderName,
         },

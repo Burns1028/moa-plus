@@ -41,6 +41,10 @@ export type RequestResult = {
     requestId: string;
     answer: string;
 } | {
+    status: "reported";
+    requestId: string;
+    completionId: string;
+} | {
     status: "interrupted" | "timeout" | "downgraded";
     requestId: string;
 };

@@ -123,7 +123,7 @@ async function fixture({
       handler = () => text('candidate');
       async resolveModel(provider, model) {
         return { provider, id: model, name: model,
-          reasoning: { efforts: ['off', 'low', 'high'].map(id => ({ id, name: id })),
+          reasoning: { efforts: ['off', 'low', 'high', 'max'].map(id => ({ id, name: id })),
             defaultEffort: selectedEffort === undefined ? 'low' : 'high' } };
       }
       async *stream(request) { this.requests.push(request); yield* this.handler(request); }
@@ -219,6 +219,54 @@ for (const { mode, selectedEffort, completePreset } of scenarios) {
     } finally { await f.dispose(); }
   });
 }
+
+test('rc2 new workers inherit the caller effort even when branching from lower effort history', {
+  skip: !modules, timeout: 20000,
+}, async () => {
+  const f = await fixture({ selectedEffort: 'max' });
+  const errors = [];
+  f.ctx.on('agent/error', ({ error }) => errors.push(error));
+  f.ctx.on('tools/result', (_exec, result) => { if (result.isError) errors.push(result.content); });
+  async function run(name, args, nextEffort) {
+    let sent = false;
+    const workers = [];
+    f.adapter.handler = request => {
+      if (request.sessionId === f.agent.id) {
+        if (sent) return text('Done');
+        sent = true;
+        return call(name, args);
+      }
+      workers.push(request);
+      // Select the worker's own next-turn effort while its native handle is live.
+      if (nextEffort) f.ctx.agents.get(request.sessionId).model.select({
+        provider: request.provider, model: request.model, reasoningEffort: nextEffort,
+      });
+      return text('Checked');
+    };
+    f.agent.followup(user(f, args.task ?? args.message));
+    await f.agent.whenIdle();
+    assert.deepEqual(errors, []);
+    assert.equal(workers.length, 1);
+    return workers[0];
+  }
+  try {
+    const fresh = await run('moa_dispatch', { name: 'source', access: 'read_only', task: 'Collect evidence' }, 'low');
+    assert.equal(fresh.reasoningEffort, 'max');
+    const source = await run('moa_message', { target: fresh.sessionId, message: 'Confirm evidence' });
+    assert.equal(source.sessionId, fresh.sessionId);
+    assert.equal(source.reasoningEffort, 'low');
+
+    const branch = await run('moa_branch', {
+      source: source.sessionId, name: 'review', access: 'read_only', task: 'Review evidence',
+    }, 'high');
+    assert.notEqual(branch.sessionId, source.sessionId);
+    await f.ctx.subagents.drainChildren(f.agent, [branch.sessionId]);
+    const resumed = await run('moa_message', { target: branch.sessionId, message: 'Continue the review' });
+    assert.equal(resumed.sessionId, branch.sessionId);
+    assert.equal(resumed.reasoningEffort, 'high');
+    assert.equal(branch.reasoningEffort, 'max');
+  } finally { await f.dispose(); }
+});
 
 for (const shell of ['standard', 'persistent', 'jobs']) {
   test(`rc2 Windows native ${shell} PowerShell enforces an explicit read-only path and preserves file access`, {

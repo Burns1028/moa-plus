@@ -22,15 +22,15 @@ The tool names below describe the historical v0.2.0 execution, not the current A
 4. Back in the main conversation, the Coordinator checked Docs' current state and relevant human/AI history with `QueryAgent`, then brought both Workers into line.
 5. Workers returned complete final replies; the Coordinator checked actual output, saved reusable knowledge, and finished through the independent completion-review flow.
 
-## Try the task on v0.4.0
+## Try the task on v0.4.1
 
 Copy [examples/note-bundle](../examples/note-bundle) into a new Git workspace. Prepare the [matching runtime](quickstart.md), create a new conversation, and select **MoA+** before its first message. Use separate source files for each Worker so the shared workspace has clear ownership.
 
-The fixture starts with one failing feature test. These steps use the v0.4.0 tool set. The recorded results below belong to the earlier run.
+The fixture starts with one failing feature test. These steps use the v0.4.1 tool set. The recorded results below belong to the earlier run.
 
 Send the Coordinator:
 
-> Finish TASK.md in the shared workspace. Use `moa_dispatch` to assign two Executors in one batch. Exporter owns note-bundle.mjs and the tests. Docs owns docs/usage.md. Have them agree on the `--sort title` interface through `moa_message`. Ask Exporter to run `npm test` and `npm run demo` and report the exit codes. Ask Docs to include the accepted interface and test command in the guide. Keep the work local with the existing dependencies and leave changes uncommitted.
+> Finish TASK.md in the shared workspace. Make two independent `moa_dispatch` calls. Exporter owns note-bundle.mjs and the tests. Docs owns docs/usage.md. Have them agree on the `--sort title` interface through `moa_message`. Ask Exporter to run `npm test` and `npm run demo` and report the exit codes. Ask Docs to include the accepted interface and test command in the guide. Keep the work local with the existing dependencies and leave changes uncommitted.
 
 Open Docs and send:
 

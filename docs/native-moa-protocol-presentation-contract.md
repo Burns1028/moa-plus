@@ -4,7 +4,7 @@ Status: independently reviewed and implemented against pinned rc.3 artifacts. Th
 
 ## Responsibility
 
-`SendMessage(mode=request)` is a protocol wait. Its own original Tool Call must return answered, interrupted, timeout, or downgraded; unrelated input must continue the same native turn. The broker owns reply matching, interruption, route persistence and late answers. Generic slow-tool background policy must not replace that original result with a placeholder.
+`moa_message(mode=request)` waits on the original tool call. It returns answered, reported, interrupted, timeout, or downgraded. A report matches when the target completed a turn containing that request's message ID and sent a nonempty final report to the requester. Unrelated input continues the same native turn. The broker owns reply matching, interruption, route persistence and late answers. The original result stays on this call even when slow tools run in the background.
 
 Native PTC currently exposes only `run_code` and gives that program bindings for every visible tool. Its cold startup can exceed the background threshold before a nested Request exists. Its program can also remain open after the answer-wait map clears but before the Request's durable Tool Result returns. Inspecting the live wait graph cannot cover either boundary. Predicting future JavaScript execution or holding owner-wide leases would add the wrong mechanism.
 

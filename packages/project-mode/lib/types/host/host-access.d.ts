@@ -24,6 +24,7 @@ export interface HostAccess {
     latestWorkerEnd(id: SessionId): number | undefined;
     settledJobs(parentId: SessionId): Promise<void>;
     pendingOperations(id: SessionId): number;
+    pendingActivation(id: SessionId): Promise<ControlResult> | undefined;
     admitWorkerMessage(agent: Agent, request: ControlWorkersRequest, operationId: string, signal: AbortSignal, admit: (signal: AbortSignal) => Promise<string>): Promise<ControlResult>;
     stopManagedWorker(agent: Agent, request: Extract<ControlWorkersRequest, {
         action: "delete";

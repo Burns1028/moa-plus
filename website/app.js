@@ -16,7 +16,7 @@ const translations = {
       "在 DeepSeek Harness 里，让子助手并行处理不同任务。你可以直接向其中一位补充要求，最后在主会话里看结论。",
     tryRuntime: "体验运行时",
     viewSource: "探索源代码",
-    heroRelease: "稳定版 v0.4.0 · 基于 DSH 原生运行时",
+    heroRelease: "稳定版 v0.4.1 · 基于 DSH 原生运行时",
     stageTag: "一支团队，在对话中协作",
     illustration: "协作示意",
     coordinatorRole: "保持全局判断",
@@ -52,10 +52,10 @@ const translations = {
     toolkitEyebrow: "简洁的工具，开放的协作方式",
     toolkitHeading: "六个工具。\n把协作\n交给主助手。",
     toolkitLede:
-      "Reader 只读检索本地文件、查看文本和图片。Researcher 只读检索网页和文件。Executor 在 DSH 授权范围内运行命令、修改文件和测试改动。",
+      "Reader 只读检索本地文件、查看文本和图片。Editor 用文件工具读写本地材料。Researcher 只读检索网页和文件。Executor 在 DSH 授权范围内运行命令、修改文件和测试改动。",
     readToolContract: "阅读工具契约",
-    toolDispatch: "用任务名说清要查什么、做什么，再按所需工具选择角色。独立任务可以并行。",
-    toolBranch: "为新分支指定任务，按所需工具选择角色。分支会沿用原会话已提交的历史。",
+    toolDispatch: "把独立任务分给不同助手并行处理。",
+    toolBranch: "从主会话或直属助手的已有记录创建分支，交给新助手继续处理。",
     toolMessage: "与同伴直接交流。即时引导、排队指令，或请求明确回复。",
     toolUpdate: "任务进行中，主助手可以在主会话里告诉你重要进展。",
     toolObserve: "查看状态和指定的对话历史，或等待协作有新进展。",
@@ -83,7 +83,7 @@ const translations = {
     watchHeading: "看一场对话，\n如何成为一次交付。",
     watchBody:
       "两名子助手一起开发命令行工具。用户在其中一个子会话里调整了要求，看看它们如何同步修改代码和文档。",
-    reproduce: "用 v0.4.0 试做同一任务",
+    reproduce: "用 v0.4.1 试做同一任务",
     watchVideo: "在 GitHub 观看 v0.2.0 任务回放",
     filmLabel: "来自历史记录",
     filmTitle: "一支团队。一个任务。下一步。",
@@ -93,9 +93,9 @@ const translations = {
     startHeading1: "从一个值得思考的",
     startHeading2: "难题开始。",
     startLede: "带上你的模型、工作区，还有那个想弄明白的问题。",
-    getOnGithub: "在 GitHub 获取 v0.4.0",
+    getOnGithub: "在 GitHub 获取 v0.4.1",
     releaseLabel: "稳定版",
-    installTitle: "安装 MoA+ v0.4.0",
+    installTitle: "安装 MoA+ v0.4.1",
     installRequirements: "需要 Node 24.9+、npm 和 Git。",
     installCompatibility:
       "以下命令安装六个协调工具和配套的 DSH 0.2.1-rc.3 Web 运行环境。",
@@ -291,8 +291,8 @@ function setLanguage(nextLanguage) {
   );
   document.title =
     language === "zh"
-      ? "MoA+ v0.4.0 — DeepSeek Harness 多智能体协作插件"
-      : "MoA+ v0.4.0 — Multi-agent collaboration for DeepSeek Harness";
+      ? "MoA+ v0.4.1 — DeepSeek Harness 多智能体协作插件"
+      : "MoA+ v0.4.1 — Multi-agent collaboration for DeepSeek Harness";
   document.getElementById("copy-status").textContent = "";
   document.getElementById("demo-announcement").textContent = "";
   window.clearTimeout(copyTimer);

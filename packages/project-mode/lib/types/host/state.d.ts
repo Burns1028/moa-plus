@@ -70,10 +70,10 @@ export declare const assignmentSchema: z.ZodObject<{
     }>;
     messageId: z.ZodOptional<z.ZodString>;
     admission: z.ZodEnum<{
+        rejected: "rejected";
         unknown: "unknown";
         prepared: "prepared";
         accepted: "accepted";
-        rejected: "rejected";
     }>;
     rejection: z.ZodOptional<z.ZodObject<{
         code: z.ZodString;
@@ -159,9 +159,9 @@ export declare const outcomeSchema: z.ZodObject<{
     workerId: z.ZodString;
     status: z.ZodEnum<{
         deleted: "deleted";
+        completed: "completed";
         failed: "failed";
         stopped: "stopped";
-        completed: "completed";
         continued: "continued";
     }>;
     completionIds: z.ZodArray<z.ZodString>;
@@ -229,10 +229,10 @@ export declare const recordSchema: z.ZodObject<{
         }>;
         messageId: z.ZodOptional<z.ZodString>;
         admission: z.ZodEnum<{
+            rejected: "rejected";
             unknown: "unknown";
             prepared: "prepared";
             accepted: "accepted";
-            rejected: "rejected";
         }>;
         rejection: z.ZodOptional<z.ZodObject<{
             code: z.ZodString;
@@ -304,9 +304,9 @@ export declare const recordSchema: z.ZodObject<{
         workerId: z.ZodString;
         status: z.ZodEnum<{
             deleted: "deleted";
+            completed: "completed";
             failed: "failed";
             stopped: "stopped";
-            completed: "completed";
             continued: "continued";
         }>;
         completionIds: z.ZodArray<z.ZodString>;
@@ -368,7 +368,7 @@ export declare const domainSpec: {
                 workerId: string;
                 coordinatorTurn: number;
                 delivery: "steer" | "queue";
-                admission: "unknown" | "prepared" | "accepted" | "rejected";
+                admission: "rejected" | "unknown" | "prepared" | "accepted";
                 segmentStartSeq?: number | undefined;
                 participationSeq?: number | undefined;
                 participationKind?: "spawn" | "send" | undefined;
@@ -425,7 +425,7 @@ export declare const domainSpec: {
                 coordinatorSessionId: string;
                 coordinatorTurn: number;
                 workerId: string;
-                status: "deleted" | "failed" | "stopped" | "completed" | "continued";
+                status: "deleted" | "completed" | "failed" | "stopped" | "continued";
                 completionIds: string[];
                 segmentStartSeq?: number | undefined;
                 lastResultMessageId?: string | undefined;

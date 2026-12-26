@@ -12,6 +12,7 @@ it.each([
   expect(defaults.thinCoordinator).toBe(true);
   expect(defaults.coordinatorHeavyTools).toEqual(expect.arrayContaining([
     "glob", "read", "grep", "pwsh", "bash", "working_directory", "apply_patch", "edit", "write",
+    "todo_write", "skill", "create_goal", "get_goal", "update_goal",
   ]));
   expect(Config({ thinCoordinator: false }).thinCoordinator).toBe(false);
   expect(defaults.sessionScopedMemory).toBe(true);

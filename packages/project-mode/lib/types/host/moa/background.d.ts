@@ -1,4 +1,5 @@
 import type { Context } from "@deepseek-ai/cordis";
+import { type SessionEvent } from "@deepseek-ai/dsh-session";
 import type { Agent, BackgroundReceipt } from "@deepseek-ai/dsh-agent";
 import { type UserMessage } from "@deepseek-ai/dsh-llm";
 import type { ToolExecutionResult } from "@deepseek-ai/dsh-tools";
@@ -29,5 +30,6 @@ declare module "@deepseek-ai/dsh-jobs/view" {
         "moa-tool": "moa-tool";
     }
 }
+export declare function backgroundResultOf(event: SessionEvent): BackgroundResultData | undefined;
 /** Install policy and receipts on one native owner; the loop retains all execution ownership. */
 export declare function bindBackground(ctx: Context, agent: Agent, config: Pick<Config, "backgroundStrategy" | "backgroundAfterSeconds"> & Partial<Pick<Config, "slowToolBackgroundAfterSeconds">>): Promise<() => Promise<void>>;

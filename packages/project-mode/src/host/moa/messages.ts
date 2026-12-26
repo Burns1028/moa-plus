@@ -48,6 +48,7 @@ export type RequestRoute = {
 };
 export type RequestResult =
   | { status: "answered"; requestId: string; answer: string }
+  | { status: "reported"; requestId: string; completionId: string }
   | { status: "interrupted" | "timeout" | "downgraded"; requestId: string };
 export interface MessagePorts {
   membership(actor: Agent, targetId: string): string;
@@ -262,7 +263,7 @@ export class MoAMessageBroker {
     this.waits.set(waitKey, { route, settle, signal });
     try {
       await this.ports.saveRoute({ ...route, state: "waiting" });
-      await this.ports.deliver(envelope, signal);
+      const inputId = await this.ports.deliver(envelope, signal);
       let result = await this.awaitAnswer(
         actor,
         answer,
@@ -270,6 +271,7 @@ export class MoAMessageBroker {
         signal,
         requestId,
         input.target,
+        inputId,
       );
       result = await this.withRouteLock(rootId, requestId, async () => {
         const current = this.ports.getRoute(rootId, requestId)!;
@@ -302,6 +304,7 @@ export class MoAMessageBroker {
     signal: AbortSignal,
     requestId: string,
     targetId: string,
+    inputId: string,
   ): Promise<RequestResult> {
     let wake!: () => void;
     let changed = new Promise<void>((resolve) => {
@@ -317,9 +320,16 @@ export class MoAMessageBroker {
         const messages = actor.inbox.nextStep;
         if (messages.some((m) => m.source.kind === "user"))
           return { status: "interrupted", requestId };
-        const key = JSON.stringify(messages.map((m) => m.id));
         const remaining = deadline - Date.now();
         if (remaining <= 0) return { status: "timeout", requestId };
+        // Only the turn that consumed this request can satisfy it. The report
+        // itself stays in the native inbox for the next model step.
+        for (const { source } of messages) {
+          if (source.kind === "project-mode-result" &&
+              source.workerId === targetId && source.completedInputIds?.includes(inputId))
+            return { status: "reported", requestId, completionId: source.completionId };
+        }
+        const key = JSON.stringify(messages.map((m) => m.id));
         const iteration = new AbortController();
         const abort = new Promise<never>((_, reject) =>
           signal.addEventListener("abort", () => reject(signal.reason), {

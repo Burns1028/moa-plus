@@ -2,6 +2,7 @@ export interface MoAIdentity {
     id: string;
     /** Older assignment messages predate the role field. */
     role?: string;
+    outcomes?: Record<string, string>;
     workdir: string;
     isolated: boolean;
     reportTo: string;

@@ -1,7 +1,8 @@
 import type {} from "@deepseek-ai/dsh-user-approval";
 import { withManagedAgent } from "./residency.ts";
 import { randomUUID } from "node:crypto";
-import { observeForTurn } from "../native.ts";
+import { observeForTurn, waitForTurn } from "../native.ts";
+import { toolHistory } from "../history.ts";
 import { identityMessage } from "../prompts/identity.ts";
 import {
   inspectLingeringBackground,
@@ -54,7 +55,8 @@ export function prepareHistoryBranch(
 
 import type { Agent } from "@deepseek-ai/dsh-agent";
 import type { HostAccess } from "../host-access.ts";
-import type { WorkerOperations } from "../worker-operations.ts";
+import { checkAdmission, type WorkerOperations } from "../worker-operations.ts";
+import type { ControlReceipt } from "../../shared/index.ts";
 
 import type { WorkerRole } from "./roles.ts";
 export type { WorkerRole } from "./roles.ts";
@@ -65,6 +67,7 @@ export interface WorkAssignment {
   name: string;
   task: string;
   role: WorkerRole;
+  source?: string;
   workspace?: "auto" | "shared" | "isolated";
   reportTo?: string;
   nested?: boolean;
@@ -73,6 +76,7 @@ export interface WorkAssignment {
 }
 export interface AgentDescriptor {
   id: string;
+  outcomes?: Record<string, string>;
   creatorId: string;
   reportTo: string;
   role: WorkerRole;
@@ -87,8 +91,10 @@ export interface AgentDescriptor {
 }
 export interface TeamObservation {
   ids?: string[];
+  resultSeqs?: number[];
   wait?: "all" | "selected";
-  timeoutMs?: number;
+  /** A branch waits until its native tool signal ends or the inbox changes. */
+  timeoutMs?: number | null;
   history?: { offset: number; limit: number };
 }
 
@@ -125,6 +131,17 @@ export class MoAAgents {
     return this.host.owner(id)?.operations[`moa:agent:${id}`] as unknown as
       | AgentDescriptor
       | undefined;
+  }
+  async requireBranchSource(
+    agent: Agent, sources: readonly SessionId[], signal: AbortSignal,
+  ) {
+    const record = this.host.record(agent.id) ?? this.host.owner(agent.id);
+    const permitted = new Set(
+      (await this.host.ctx.subagents.listChildren(agent.id, signal)).map(child => child.id),
+    );
+    if (agent.id === record?.project.coordinatorSessionId) permitted.add(agent.id);
+    for (const id of sources)
+      if (!permitted.has(id)) throw new Error("moa/not-direct-child");
   }
   lifecycle(
     agent: Agent,
@@ -182,61 +199,50 @@ export class MoAAgents {
     tasks: WorkAssignment[],
     operationId: string,
     signal: AbortSignal,
-    seed?: readonly SessionEvent[],
   ) {
     const key = JSON.stringify([agent.id, operationId]);
     const pending = this.dispatches.get(key);
     if (pending) return pending;
-    const work = this.startAssignments(
-      agent,
-      tasks,
-      operationId,
-      signal,
-      seed,
-    ).finally(() => {
+    const work = this.startAssignments(agent, tasks, operationId, signal).finally(() => {
       if (this.dispatches.get(key) === work) this.dispatches.delete(key);
     });
     this.dispatches.set(key, work);
     return work;
+  }
+  private validateAssignments(agent: Agent, tasks: WorkAssignment[]) {
+    if (!tasks.length || tasks.length > 20)
+      throw new Error("moa/invalid-task-batch-size");
+    const record = this.workers.requireSpawner(agent);
+    const rootId = SessionId(record.project.coordinatorSessionId);
+    const member = (id: string) => id === rootId ||
+      record.workers.some(w => w.id === id && w.lifecycle === "active");
+    for (const [index, item] of tasks.entries()) {
+      if (item.source !== undefined && !member(item.source))
+        throw new Error("moa/not-member");
+      const reportTo = item.reportTo ?? agent.id;
+      if (!member(reportTo))
+        throw new Error(
+          `moa/invalid-report-to: ${tasks.length > 1 ? `tasks[${index}].` : ""}reportTo requires the session ID of the coordinator or an active worker. Received ${JSON.stringify(reportTo)}. Omit reportTo to send the result to the creator (${agent.id}).`,
+        );
+    }
+    return record;
   }
   private async startAssignments(
     agent: Agent,
     tasks: WorkAssignment[],
     operationId: string,
     signal: AbortSignal,
-    seed?: readonly SessionEvent[],
   ) {
-    if (!tasks.length || tasks.length > 20)
-      throw new Error("moa/invalid-task-batch-size");
-    const record = this.host.record(agent.id) ?? this.host.owner(agent.id);
-    if (
-      !record ||
-      record.project.mode !== "enabled" ||
-      this.host.ctx.agents.get(agent.id) !== agent
-    )
-      throw new Error("moa/not-member");
-    const rootId = SessionId(record.project.coordinatorSessionId);
-    if (
-      agent.id !== rootId &&
-      !(
-        record.operations[`moa:agent:${agent.id}`] as unknown as
-          | AgentDescriptor
-          | undefined
-      )?.nested
-    )
-      throw new Error("moa/nested-disabled");
-    for (const [index, item] of tasks.entries()) {
-      const reportTo = item.reportTo ?? agent.id;
-      if (
-        reportTo !== rootId &&
-        !record.workers.some(
-          (w) => w.id === reportTo && w.lifecycle === "active",
-        )
-      )
-        throw new Error(
-          `moa/invalid-report-to: tasks[${index}].reportTo ${JSON.stringify(reportTo)} is not an active MoA session ID. Omit reportTo to report to the creating Agent (${agent.id}), or use the actual session ID of the project Coordinator or an active Worker. Role labels are not session IDs.`,
-        );
+    // DSH can start the caller before its creator has committed the activation
+    // receipt. Join that admission only, never the caller's running turn.
+    const activation = this.host.pendingActivation(agent.id);
+    if (activation) {
+      const control = AbortSignal.any([signal, this.host.closing.signal]);
+      await waitForTurn(activation, control);
+      control.throwIfAborted();
     }
+    const record = this.validateAssignments(agent, tasks);
+    const rootId = SessionId(record.project.coordinatorSessionId);
     const batchKey = `moa:task:${operationId}`;
     let ids = this.host.record(rootId)?.operations[batchKey] as
       | string[]
@@ -250,28 +256,71 @@ export class MoAAgents {
     }
     if (ids.length !== tasks.length)
       throw new Error("moa/task-replay-mismatch");
+    const outcomes = Object.fromEntries(tasks.flatMap((task, index) =>
+      task.workspace !== "isolated" ? [[ids[index]!, task.name]] : [],
+    ));
+    // A review is often dispatched after the author has already returned.
+    // Include the same shared-workspace contacts as a single batched dispatch.
+    const root = this.host.ctx.agents.get(rootId);
+    const sourceDirectory = this.host.ctx.workingDirectory.get(agent.session);
+    if (root) {
+      const turn = this.host.ctx.sessionProjections.stateOf(root.session, "turnBoundary")!.lastTurn;
+      const participants = new Set(record.assignments
+        .filter(a => a.coordinatorTurn === turn && a.admission === "accepted")
+        .map(a => a.workerId));
+      for (const worker of record.workers) {
+        if (!participants.has(worker.id) || worker.lifecycle !== "active" || worker.reportsPaused) continue;
+        const peer = this.descriptor(SessionId(worker.id));
+        if (peer?.creatorId === agent.id && peer.workspaceMode === "shared" &&
+            peer.sourceDirectory === sourceDirectory)
+          outcomes[worker.id] = worker.name;
+      }
+    }
     const manager = this.workspaceManager(agent);
     const results = [];
     for (let i = 0; i < tasks.length; i++) {
       const item = tasks[i],
         childId = SessionId(ids[i]);
       const key = `moa:agent:${childId}`;
-      let descriptor = this.host.record(rootId)?.operations[key] as unknown as
+      const admissionId = `${operationId}:${i}`;
+      // Each native admission consumes its own seed. Keep the existing key for single branches.
+      const forkKey = `moa:fork:${tasks.length === 1 ? operationId : admissionId}`;
+      const current = this.host.record(rootId)!;
+      let descriptor = current.operations[key] as unknown as
         | AgentDescriptor
         | undefined;
+      const forkOperation = item.source === undefined ? undefined : forkKey;
+      const fork = current.operations[forkKey] as unknown as
+        { sourceId: string; seed?: SessionEvent[] } | undefined;
+      if ((descriptor && descriptor.forkOperation !== forkOperation) ||
+          (fork && fork.sourceId !== item.source))
+        throw new Error("moa/fork-replay-mismatch");
+      if (descriptor) {
+        const receipt = current.operations[admissionId];
+        if (receipt) {
+          results.push(receipt as unknown as ControlReceipt);
+          continue;
+        }
+        checkAdmission(current.assignments.find(a => a.operationId === admissionId));
+      }
+      if ((fork || descriptor?.forkOperation) && !fork?.seed)
+        throw new Error("moa/fork-seed-unavailable");
+      if (item.source !== undefined && !fork)
+        await this.prepareFork(rootId, SessionId(item.source), forkKey, signal);
       if (!descriptor) {
         descriptor = {
           id: childId,
+          ...(outcomes[childId] && Object.keys(outcomes).length > 1 ? { outcomes } : {}),
           creatorId: agent.id,
           reportTo: item.reportTo ?? agent.id,
           role: item.role,
           nested: item.nested ?? false,
-          sourceDirectory: this.host.ctx.workingDirectory.get(agent.session),
+          sourceDirectory,
           workspaceMode: item.workspace === "isolated" ? "isolated" : "shared",
           ...(item.effort ? { effort: item.effort } : {}),
           ...(item.model ? { model: item.model } : {}),
           workspaceIncomplete: true,
-          ...(seed ? { forkOperation: `moa:fork:${operationId}` } : {}),
+          ...(forkOperation ? { forkOperation } : {}),
         };
         await this.host.update(rootId, (r) => ({
           ...r,
@@ -351,6 +400,7 @@ export class MoAAgents {
       const identity = identityMessage({
         id: childId,
         role: descriptor.role,
+        outcomes: descriptor.outcomes,
         workdir: descriptor.workspace!.directory,
         isolated: descriptor.workspace!.mode === "isolated",
         reportTo: descriptor.reportTo,
@@ -364,12 +414,12 @@ export class MoAAgents {
             childId,
             cwd: descriptor.workspace!.directory,
             identity,
-            provider: seed ? "moa-fork" : "spawn",
+            provider: descriptor.forkOperation ? "moa-fork" : "spawn",
           },
-          `${operationId}:${i}`,
+          admissionId,
           signal,
         );
-        if (!("workerId" in result))
+        if (!("accepted" in result))
           throw new Error("moa/invalid-task-receipt");
         results.push(result);
       } catch (error) {
@@ -406,49 +456,26 @@ export class MoAAgents {
     operationId: string,
     signal: AbortSignal,
   ) {
-    const record = this.host.record(agent.id) ?? this.host.owner(agent.id);
-    if (
-      !record ||
-      record.project.mode !== "enabled" ||
-      this.host.ctx.agents.get(agent.id) !== agent
-    )
-      throw new Error("moa/not-member");
-    if (
-      sourceId !== record.project.coordinatorSessionId &&
-      !record.workers.some((w) => w.id === sourceId && w.lifecycle === "active")
-    )
-      throw new Error("moa/not-member");
-    const rootId = SessionId(record.project.coordinatorSessionId);
-    const key = `moa:fork:${operationId}`;
-    let stored = this.host.record(rootId)?.operations[key] as unknown as
-      | { sourceId: string; watermark: number | null; seed?: SessionEvent[] }
-      | undefined;
-    if (!stored) {
-      using observed = await observeForTurn(this.host.ctx, sourceId, signal);
-      const last = observed.events.at(-1);
-      stored = {
-        sourceId,
-        watermark: last?.seq ?? null,
-        seed: last ? prepareHistoryBranch(observed.events, last.seq) : [],
-      };
-      await this.host.update(rootId, (r) => ({
-        ...r,
-        operations: {
-          ...r.operations,
-          [key]: JSON.parse(JSON.stringify(stored)),
-        },
-      }));
-    }
-    if (stored.sourceId !== sourceId)
-      throw new Error("moa/fork-replay-mismatch");
-    const seed = stored.seed;
-    if (!seed) {
-      const receipt = this.host.record(rootId)?.operations[`${operationId}:0`];
-      if (receipt) return receipt;
-      throw new Error("moa/fork-seed-unavailable");
-    }
-    const [result] = await this.dispatch(agent, [item], operationId, signal, seed);
+    const [result] = await this.dispatch(agent, [{ ...item, source: sourceId }], operationId, signal);
     return result;
+  }
+  private async prepareFork(
+    rootId: SessionId,
+    sourceId: SessionId,
+    key: string,
+    signal: AbortSignal,
+  ) {
+    using observed = await observeForTurn(this.host.ctx, sourceId, signal);
+    const last = observed.events.at(-1);
+    const stored = {
+      sourceId,
+      watermark: last?.seq ?? null,
+      seed: last ? prepareHistoryBranch(observed.events, last.seq) : [],
+    };
+    await this.host.update(rootId, (r) => ({
+      ...r,
+      operations: { ...r.operations, [key]: JSON.parse(JSON.stringify(stored)) },
+    }));
   }
   private recoveryState(record: import("../state.ts").RecordState) {
     const descriptors = Object.entries(record.operations)
@@ -729,7 +756,12 @@ export class MoAAgents {
       );
     });
   }
-  async observe(agent: Agent, input: TeamObservation, signal: AbortSignal) {
+  awaitBranchReport(agent: Agent, receipt: ControlReceipt, signal: AbortSignal) {
+    return this.observe(agent, {
+      ids: [receipt.workerId], wait: "all", timeoutMs: null,
+    }, signal, receipt.assignmentId);
+  }
+  async observe(agent: Agent, input: TeamObservation, signal: AbortSignal, assignmentId?: string) {
     const record = this.host.record(agent.id) ?? this.host.owner(agent.id);
     if (
       !record ||
@@ -747,7 +779,7 @@ export class MoAAgents {
       throw new Error("moa/invalid-history-window");
     if (input.wait) this.waiting.add(agent.id);
     const rootId = SessionId(record.project.coordinatorSessionId);
-    const deadline = Date.now() + (input.timeoutMs ?? 30000);
+    const deadline = input.timeoutMs === null ? null : Date.now() + (input.timeoutMs ?? 30000);
     try {
       for (;;) {
         signal.throwIfAborted();
@@ -775,9 +807,12 @@ export class MoAAgents {
             input.ids.some((id) => !selected.some((worker) => worker.id === id))
           )
             throw new Error("moa/not-direct-child");
+          // Sequence numbers are local to the selected session. Omitted IDs select all direct children.
+          if (input.resultSeqs && selected.length !== 1)
+            throw new Error("moa/select-one-worker");
           const children = await Promise.all(
             selected.map(async (worker) => {
-              const view = await this.host.inspect(worker, signal);
+              const view = await this.host.view(worker, signal);
               const lingering = inspectLingeringBackground(
                 this.host.ctx,
                 SessionId(worker.id),
@@ -793,7 +828,7 @@ export class MoAAgents {
                 status: view.status,
                 phase: view.phase,
                 workspaceBranch: view.workspaceBranch,
-                ...(view.status === "busy" && view.progressText ? { progressText: view.progressText } : {}),
+                ...(view.status === "busy" && !lingering && view.progressText ? { progressText: view.progressText } : {}),
                 ...(lingering
                   ? {
                       hasPendingBackground: true,
@@ -817,24 +852,34 @@ export class MoAAgents {
                 ),
               )
             : undefined;
-          const publicChildren = children.map(
-            ({ acknowledgedLingering: _ack, ...child }) => child,
-          );
-          const snapshot = {
-            children: publicChildren,
+          const snapshot = async (reason?: "interrupted" | "done" | "timeout") => ({
+            callerId: agent.id,
+            children: await Promise.all(children.map(async ({ acknowledgedLingering: _ack, ...child }) => {
+              if (!input.resultSeqs) {
+                if (history) return child;
+                if (child.status === null) return { ...child, evidenceUnavailable: true };
+              }
+              const evidence = await toolHistory(this.host, child.workerId, signal, input.resultSeqs);
+              return { ...child, ...evidence };
+            })),
             ...(history ? { history } : {}),
-          };
-          if (!input.wait) return snapshot;
+            ...(reason ? { reason } : {}),
+          });
+          if (!input.wait) return await snapshot();
           signal.throwIfAborted();
-          // Successful reports from the requested workers satisfy this wait.
-          // Leave them in the native inbox for the same next model step.
+          // Wait for the assignment's report independently of any long-lived jobs.
+          // The native inbox still owns delivery at the next model step.
           const completions = (this.host.record(rootId) ?? current).completions;
-          if (agent.inbox.nextStep.some(({ source }) =>
-            source.kind !== "project-mode-result" ||
-            !children.some(child => child.workerId === source.workerId) ||
-            completions.findLast(c => c.id === source.completionId)?.outcome !== "completed"
-          ))
-            return { ...snapshot, reason: "interrupted" as const };
+          let reported = false;
+          for (const { source } of agent.inbox.nextStep) {
+            if (source.kind !== "project-mode-result" ||
+                !children.some(child => child.workerId === source.workerId))
+              return await snapshot("interrupted");
+            const completion = completions.findLast(c => c.id === source.completionId);
+            if (completion?.outcome !== "completed") return await snapshot("interrupted");
+            if (assignmentId && completion.assignmentIds.includes(assignmentId)) reported = true;
+          }
+          if (reported) return await snapshot("done");
           if (
             children.every(
               (child) =>
@@ -843,26 +888,22 @@ export class MoAAgents {
             ) &&
             !this.awaitingReport(rootId, agent.id, children)
           )
-            return { ...snapshot, reason: "done" as const };
+            return await snapshot("done");
+          if (deadline === null) {
+            await waitForTurn(changed, signal);
+            continue;
+          }
           const remaining = deadline - Date.now();
-          if (remaining <= 0) return { ...snapshot, reason: "timeout" as const };
+          if (remaining <= 0) return await snapshot("timeout");
           let timer: ReturnType<typeof setTimeout> | undefined;
-          const abort = new AbortController();
           try {
-            await Promise.race([
+            await waitForTurn(Promise.race([
               changed,
               new Promise<void>((resolve) => {
                 timer = setTimeout(resolve, remaining);
               }),
-              new Promise<never>((_, reject) =>
-                signal.addEventListener("abort", () => reject(signal.reason), {
-                  once: true,
-                  signal: abort.signal,
-                }),
-              ),
-            ]);
+            ]), signal);
           } finally {
-            abort.abort();
             if (timer) clearTimeout(timer);
           }
         } finally {

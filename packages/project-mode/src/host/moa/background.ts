@@ -1,6 +1,6 @@
 import { moaToolNames } from "../../shared/tool-names.ts";
 import type { Context } from "@deepseek-ai/cordis";
-import { appendPluginRecord, pluginRecordOf, SessionSeq } from "@deepseek-ai/dsh-session";
+import { appendPluginRecord, pluginRecordOf, type SessionEvent, SessionSeq } from "@deepseek-ai/dsh-session";
 import type { Agent, BackgroundReceipt, ToolActivityStarted } from "@deepseek-ai/dsh-agent";
 import { createUserMessage, type UserMessage } from "@deepseek-ai/dsh-llm";
 import type { ToolExecutionResult } from "@deepseek-ai/dsh-tools";
@@ -56,6 +56,14 @@ const backgroundRecordSchema = z.object({
   delivery: messageSchema,
 }).passthrough();
 
+export function backgroundResultOf(event: SessionEvent) {
+  const record = pluginRecordOf(event);
+  if (record?.type !== backgroundRecordType) return;
+  // Validate restored records, but keep the immutable original payload.
+  backgroundRecordSchema.parse(record.data);
+  return record.data as BackgroundResultData;
+}
+
 /** Fold the native append-only log once per binding. Forks never inherit jobs. */
 function backgroundHistory(agent: Agent) {
   const receipts = new Map<string, BackgroundReceipt>();
@@ -73,12 +81,8 @@ function backgroundHistory(agent: Agent) {
           const receipt = meta.moaBackground as unknown as BackgroundReceipt | undefined;
           if (receipt?.owner === agent.id) receipts.set(backgroundHandle(receipt), receipt);
         }
-        const record = pluginRecordOf(event);
-        if (record?.type !== backgroundRecordType) continue;
-        // Validate once, then retain the immutable event rather than a copy of its payload.
-        backgroundRecordSchema.parse(record.data);
-        const data = record.data as BackgroundResultData;
-        if (data.receipt.owner === agent.id) results.set(backgroundHandle(data.receipt), data);
+        const data = backgroundResultOf(event);
+        if (data?.receipt.owner === agent.id) results.set(backgroundHandle(data.receipt), data);
       }
       cursor = end;
     }
@@ -236,7 +240,8 @@ function watchActivity(
 ): () => void {
   // Protocol waits own their timeout, inbox interruption and final Tool Result.
   const args = activity.execution.arguments as { mode?: unknown; wait?: unknown } | undefined;
-  if ((activity.execution.name === moaToolNames.message && args?.mode === "request") ||
+  if (activity.execution.name === moaToolNames.branch ||
+      (activity.execution.name === moaToolNames.message && args?.mode === "request") ||
       (activity.execution.name === moaToolNames.observe && args?.wait)) return () => {};
   const started = Date.now();
   const abort = new AbortController();

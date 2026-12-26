@@ -227,7 +227,7 @@ it("restores a saved answer through the actual Host restart path without repeati
 
 import { response } from "./fixture.ts";
 import type { StreamChunk } from "@deepseek-ai/dsh-llm";
-function call(id: string, input: object): StreamChunk[] {
+function call(id: string, input: object, name = "moa_message"): StreamChunk[] {
   const args = JSON.stringify(input);
   return [
     { type: "block-start", index: 0, blockType: "tool-call" },
@@ -235,17 +235,68 @@ function call(id: string, input: object): StreamChunk[] {
       type: "tool-call-delta",
       index: 0,
       id,
-      name: "moa_message",
+      name,
       argumentsDelta: args,
     },
     {
       type: "block-end",
       index: 0,
-      block: { type: "tool-call", id, name: "moa_message", arguments: args },
+      block: { type: "tool-call", id, name, arguments: args },
     },
     { type: "finish", reason: { kind: "tool-calls" } },
   ];
 }
+
+it("returns a receipt for the requested turn and leaves its one report in the same native step", async () => {
+  const f = await fixture();
+  try {
+    const { agent } = await f.ctx.agents.create({
+      sessionId: SessionId("report-parent"), meta: { cwd: f.root },
+      agentOptions: { provider: "test", model: "test" },
+    });
+    await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
+    let dispatched = false, requested = false;
+    f.adapter.handler = ({ sessionId, messages }) => {
+      if (sessionId !== agent.id)
+        return response(messages.some(m => m.source.kind === "moa-message") ? "Verified total 164" : "Found the entries");
+      if (!dispatched) {
+        dispatched = true;
+        return call("dispatch", { tasks: [
+          { name: "ledger", task: "Find the entries", access: "read_only" },
+        ] }, "moa_dispatch");
+      }
+      const report = messages.find(m => m.source.kind === "project-mode-result")?.source;
+      if (!requested && report?.kind === "project-mode-result") {
+        requested = true;
+        return call("follow-up", {
+          target: report.workerId, message: "Calculate the total", mode: "request", timeout_ms: 3000,
+        });
+      }
+      return response("Done");
+    };
+    agent.followup(createUserMessage({ source: { kind: "user" }, content: [{ type: "text", text: "Check the ledger" }] }));
+    await agent.whenIdle();
+    const events = agent.session.snapshotEvents();
+    expect(events.filter(e => e.type === "turn/start")).toHaveLength(1);
+    const reports = events.flatMap(e =>
+      e.type === "user/message" && e.data.source.kind === "project-mode-result" ? [e.data.source] : []);
+    expect(reports).toHaveLength(2);
+    using worker = await f.ctx.sessionQuery.observeSession(reports[1]!.workerId);
+    const inputs = worker.events.flatMap(e => e.type === "user/message" && e.data.source.kind === "moa-message"
+      ? [{ id: e.data.id, requestId: e.data.source.requestId }] : []);
+    expect(inputs).toHaveLength(1);
+    expect(reports[1]!.completedInputIds).toContain(inputs[0]!.id);
+    const next = f.adapter.requests.find(r => r.sessionId === agent.id &&
+      r.messages.some(m => m.role === "tool" && m.toolCallId === "follow-up"))!;
+    const receipt = next.messages.find(m => m.role === "tool" && m.toolCallId === "follow-up")!;
+    expect(receipt.content).toHaveLength(1);
+    const block = receipt.content[0];
+    expect(block?.type === "text" && JSON.parse(block.text)).toEqual({
+      status: "reported", requestId: inputs[0]!.requestId, completionId: reports[1]!.completionId,
+    });
+    expect(JSON.stringify(next.messages).match(/Verified total 164/g)).toHaveLength(1);
+  } finally { await f.dispose(); }
+});
 
 it("hands control back for human input and delivers a late reply to the native inbox", async () => {
   const f = await fixture();
@@ -445,6 +496,67 @@ function brokerFixture(judge: MessagePorts["judge"] = async () => false) {
     listeners,
   };
 }
+
+function reportMessage(workerId: string, completedInputIds?: string[]) {
+  return createUserMessage({
+    source: {
+      kind: "project-mode-result", form: "relay", workerId: SessionId(workerId),
+      workerTurn: 2, completionId: "completed-turn", ...(completedInputIds ? { completedInputIds } : {}),
+    },
+    content: [{ type: "text", text: "Worker result" }],
+  });
+}
+
+it.each([
+  ["different worker", reportMessage("c", ["request"])],
+  ["earlier input", reportMessage("b", ["older"])],
+  ["unconfirmed outcome", reportMessage("b")],
+] as const)("keeps a report for a %s outside the current request", async (_, report) => {
+  const judge = vi.fn(async () => true);
+  const f = brokerFixture(judge);
+  const a = f.agent("a");
+  (a.inbox.nextStep as UserMessage[]).push(report);
+  const result = await f.broker.send(a, peerMessageSchema.parse({
+    target: "b", message: "check", mode: "request", timeout_ms: 1000,
+  }), "request", new AbortController().signal);
+  expect(result).toEqual({ status: "interrupted", requestId: "request" });
+  expect(judge).toHaveBeenCalledOnce();
+  expect(a.inbox.nextStep).toEqual([report]);
+});
+
+it("prioritizes human input over a matching report without consulting the judge", async () => {
+  const judge = vi.fn(async () => false);
+  const f = brokerFixture(judge);
+  const a = f.agent("a");
+  (a.inbox.nextStep as UserMessage[]).push(
+    reportMessage("b", ["request"]),
+    createUserMessage({ source: { kind: "user" }, content: [{ type: "text", text: "Hold" }] }),
+  );
+  const result = await f.broker.send(a, peerMessageSchema.parse({
+    target: "b", message: "check", mode: "request", timeout_ms: 1000,
+  }), "request", new AbortController().signal);
+  expect(result).toEqual({ status: "interrupted", requestId: "request" });
+  expect(judge).not.toHaveBeenCalled();
+  expect(a.inbox.nextStep).toHaveLength(2);
+});
+
+it("keeps an explicit reply when a report arrives during settlement", async () => {
+  const f = brokerFixture();
+  const a = f.agent("a");
+  const signal = new AbortController().signal;
+  const pending = f.broker.send(a, peerMessageSchema.parse({
+    target: "b", message: "check", mode: "request", timeout_ms: 5000,
+  }), "request", signal);
+  await vi.waitFor(() => expect(f.listeners.size).toBe(1));
+  const reply = f.broker.send(f.agent("b"), peerMessageSchema.parse({
+    target: "a", message: "confirmed", reply_to: "request",
+  }), "reply", signal);
+  (a.inbox.nextStep as UserMessage[]).push(reportMessage("b", ["request"]));
+  f.listeners.forEach(wake => wake());
+  await reply;
+  expect(await pending).toEqual({ status: "answered", requestId: "request", answer: "confirmed" });
+  expect(a.inbox.nextStep).toHaveLength(1);
+});
 
 it("downgrades the closing wait-cycle edge and retains late reply routing", async () => {
   const f = brokerFixture();

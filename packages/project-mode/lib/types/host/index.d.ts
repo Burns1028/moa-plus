@@ -14,6 +14,7 @@ declare module "@deepseek-ai/dsh-llm" {
             completionId: string;
             workerId: SessionId;
             workerTurn: number;
+            completedInputIds?: string[];
             senderSessionId?: string;
             senderName?: string;
         };
@@ -48,7 +49,6 @@ export default class ProjectMode extends TypertRemoteService {
     private turns;
     private messages;
     private moa;
-    private moaTools;
     private userMessageTool;
     private messageTool;
     private lifecycle;

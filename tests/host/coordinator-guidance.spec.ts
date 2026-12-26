@@ -87,6 +87,7 @@ it("provides the worker role and workspace once without suggesting memory files 
     expect(workerPolicy).toContain("share the evidence promptly through moa_message");
     expect(workerPolicy).toContain("Check your work against the assignment");
     expect(workerPolicy).toContain("designated recipient automatically");
+    expect(workerPolicy).toContain("what you verified from what you inferred");
     expect(workerPolicy).not.toContain("moa_send_user_message");
     const identity = worker.messages
       .flatMap((message) => message.content)
@@ -118,12 +119,13 @@ it("explains role execution capabilities and explicit reply syntax in native too
     await agent.whenIdle();
     const request = f.adapter.requests.find((entry) => entry.sessionId === agent.id)!;
     for (const name of ["moa_dispatch", "moa_branch"]) {
-      const schema = JSON.stringify(request.tools!.find((tool) => tool.name === name));
-      expect(schema).toContain(JSON.stringify(["Executor", "Reader", "Researcher"]));
-      expect(schema).not.toMatch(/Investigator|Critic/);
-      expect(schema).toContain("Executor runs commands");
-      expect(schema).not.toContain("evidence_required");
-      expect(schema).not.toContain("constraints");
+      const tool = request.tools!.find(t => t.name === name)!;
+      const schema = JSON.stringify(tool);
+      expect(schema).toContain(JSON.stringify(["read_write_and_run", "read_only", "read_write", "read_and_search_web", "native_tools"]));
+      expect(schema).not.toMatch(/Reader|Editor|Executor|Researcher|Investigator|Critic/);
+      expect(schema).toContain('"access"');
+      expect(tool.parameters.properties).not.toHaveProperty("evidence_required");
+      expect(tool.parameters.properties).not.toHaveProperty("constraints");
       expect(schema).not.toContain("diagnostic_shell");
     }
     const message = request.tools!.find((tool) => tool.name === "moa_message")!;
@@ -133,7 +135,24 @@ it("explains role execution capabilities and explicit reply syntax in native too
     const send = JSON.stringify(message);
     expect(send).toContain("mode=notify");
     expect(send).toContain("reply_to");
-    expect(send).toContain("not a new request");
+    expect(send).toContain("existing request");
+    expect(send).toContain("matching report");
+    expect(send).toContain("next safe step");
+    const visible = new Map(request.tools!.map(tool => [tool.name, tool]));
+    for (const name of ["moa_branch", "moa_dispatch"]) {
+      const fields = visible.get(name)!.parameters.properties;
+      for (const option of fields.access.enum)
+        expect(fields.access.description.split(/\W+/)).toContain(option);
+      expect(fields.access.description).toMatch(/commands and jobs/);
+      expect(fields.access.description).toMatch(/skills and integrations/);
+    }
+    expect(visible.get("moa_dispatch")!.description).toMatch(/fresh worker.*workerId/);
+    expect(visible.get("moa_branch")!.description).toMatch(/committed conversation.*tool results/);
+    for (const [name, tool] of visible) {
+      if (!name.startsWith("moa_")) continue;
+      for (const field of Object.values(tool.parameters.properties))
+        expect(field).toMatchObject({ description: expect.stringMatching(/\S/) });
+    }
   } finally {
     await f.dispose();
   }
@@ -162,10 +181,10 @@ it("keeps collaboration controls in native schemas with one Coordinator policy",
         wait: { enum: ["all", "selected"] },
         timeout_ms: { type: "integer" },
         history_offset: {
-          description: expect.stringContaining("Must be supplied together with history_limit"),
+          description: expect.stringContaining("Pair with history_limit"),
         },
         history_limit: {
-          description: expect.stringContaining("Must be supplied together with history_offset"),
+          description: expect.stringContaining("Pair with history_offset"),
         },
       },
     });
@@ -205,6 +224,7 @@ it("puts coordinator policy in the actual system message and removes it on plugi
     expect(system).toContain(coordinatorPrompt);
     expect(system).not.toContain("shared index");
     expect(system).toContain("existing worker");
+    expect(system).toContain("Reports arrive automatically");
     expect(system).toContain("criteria for success");
     expect(system).toContain("Run independent tasks in parallel");
     expect(system).toMatch(/When another perspective would help, .*independent check/);

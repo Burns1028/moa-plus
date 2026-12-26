@@ -47,7 +47,6 @@ import type {} from "@deepseek-ai/dsh-fs";
 import type {} from "@deepseek-ai/dsh-api-remote-access";
 import type {} from "@deepseek-ai/dsh-working-directory";
 import type {} from "@deepseek-ai/dsh-sandbox-policy";
-import { defineTool } from "@deepseek-ai/dsh-tools";
 import { randomUUID } from "node:crypto";
 import { Config } from "./config.ts";
 import { coordinatorPrompt } from "./prompts/coordinator.ts";
@@ -82,6 +81,7 @@ declare module "@deepseek-ai/dsh-llm" {
       completionId: string;
       workerId: SessionId;
       workerTurn: number;
+      completedInputIds?: string[];
       senderSessionId?: string;
       senderName?: string;
     };
@@ -143,7 +143,6 @@ export default class ProjectMode extends TypertRemoteService {
   private turns!: TurnCoordination;
   private messages!: MoAMessageBroker;
   private moa!: MoAAgents;
-  private moaTools!: ReturnType<typeof defineTool>[];
   private userMessageTool!: ReturnType<typeof createUserMessenger>;
   private messageTool!: ReturnType<typeof createPeerMessenger>;
   private lifecycle!: ProjectLifecycle;
@@ -171,6 +170,14 @@ export default class ProjectMode extends TypertRemoteService {
         this.workers.controlForAgent(agent, request, operationId, signal, admit),
       stopManagedWorker: (agent, request, operationId, signal) =>
         this.stopManagedWorker(agent, request, operationId, signal),
+      pendingActivation: (id) => {
+        const owner = this.owner(id);
+        const worker = owner?.workers.find((w) => w.id === id);
+        if (!owner || worker?.lifecycle !== "provisioning") return;
+        return this.workers.operations.get(
+          JSON.stringify([owner.project.coordinatorSessionId, worker.creationOperationId]),
+        );
+      },
       // Worker views can become idle after a new result was queued for ingestion.
       pendingOperations: (id) =>
         [...this.workers.operations.keys()].filter(
@@ -218,12 +225,6 @@ export default class ProjectMode extends TypertRemoteService {
     this.outbox = new CompletionOutbox(this.access);
     this.workers = new WorkerOperations(this.access);
     this.moa = new MoAAgents(this.access, this.workers);
-    this.moaTools = [
-      createWorkDispatcher(this.moa),
-      createContextBrancher(this.moa),
-      createTeamObserver(this.moa),
-      createWorkStopper(this.moa),
-    ];
     this.userMessageTool = createUserMessenger(this.access);
     this.turns = new TurnCoordination(this.access);
     this.messages = createNativeMessageBroker(
@@ -524,7 +525,19 @@ export default class ProjectMode extends TypertRemoteService {
   private async applyNativeWorkerModelRouting(agent: Agent): Promise<void> {
     if (!hasNativeModelSelection(agent)) return;
     const descriptor = this.moa.descriptor(agent.id);
-    if (!descriptor || (!descriptor.effort && !descriptor.model)) return;
+    if (!descriptor) return;
+    if (!descriptor.effort && !descriptor.model) {
+      // DSH gives us the caller's route in options. A history branch can
+      // instead project the source's last request until it has its own.
+      if (!descriptor.forkOperation) return;
+      const { session, options: { provider, model, reasoningEffort } } = agent;
+      const hasRoute = session.snapshotEvents().some(event =>
+        event.seq >= session.inheritedEventCount &&
+        ["model/selection", "request/header"].includes(event.type));
+      if (!hasRoute && provider && model)
+        agent.model.select({ provider, model, reasoningEffort });
+      return;
+    }
     const current = agent.model.current();
     if (!current) return;
     const modelId = descriptor.model ?? current.model;
@@ -632,9 +645,15 @@ export default class ProjectMode extends TypertRemoteService {
           : () => {};
         const tools: (() => void)[] = [];
         try {
-          if (controls)
-            for (const tool of this.moaTools)
-              tools.push(agent.ctx.tools.register(tool));
+          if (controls) {
+            const coordination = [
+              createWorkDispatcher(this.moa),
+              createContextBrancher(this.moa, enabled ? agent.id : undefined),
+              createTeamObserver(this.moa),
+              createWorkStopper(this.moa),
+            ];
+            for (const tool of coordination) tools.push(agent.ctx.tools.register(tool));
+          }
           if (enabled) {
             tools.push(agent.ctx.tools.register(this.userMessageTool));
           }
@@ -643,7 +662,12 @@ export default class ProjectMode extends TypertRemoteService {
           if (role) tools.push(role.dispose);
           this.mounted.set(agent, {
             key,
-            allowsGuidance: name => !deny.includes(name) && (!role || role.allow.includes(name)),
+            allowsGuidance: section => {
+              // DSH publishes one section per group of related tools.
+              const names = section === "jobs" ? ["job_output", "job_list", "job_kill"]
+                : section === "goal" ? ["get_goal", "create_goal", "update_goal"] : [section];
+              return names.some(name => !deny.includes(name) && (!role || role.allow.includes(name)));
+            },
             dispose: () => {
               for (const off of tools.reverse()) off();
               restrictions();

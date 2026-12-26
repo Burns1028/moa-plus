@@ -93,8 +93,12 @@ it("closing the view releases its hold without cancelling the human's running ta
     finish.resolve();
     await expect.poll(() => f.ctx.agents.get(f.childId)).toBeUndefined();
     await expect.poll(() => f.ctx.agents.get(f.parentId)).toBeUndefined();
+    // Releasing the child can precede delivery. Wait for the actual child's report.
+    await expect.poll(() => f.rootHandle.agent.session.snapshotEvents().some(e =>
+      e.type === "user/message" && e.data.source.kind === "project-mode-result" &&
+      e.data.source.workerId === f.childId && JSON.stringify(e.data.content).includes("human work completed after the view closed"),
+    )).toBe(true);
     await f.rootHandle.agent.whenIdle();
-    expect(JSON.stringify(f.rootHandle.agent.session.snapshotEvents())).toContain("human work completed after the view closed");
   } finally { finish.resolve(); control.abort(); await stream?.return(undefined); await f.dispose(); }
 });
 

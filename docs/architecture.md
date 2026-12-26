@@ -4,7 +4,7 @@ MoA+ lets a Coordinator split a task across Workers in DeepSeek Harness. Each Wo
 
 The implementation is a Cordis Host/Client plugin over DSH's native Agent Loop, Sessions, inboxes, subagent manager, filesystem, jobs, and workspace registry. Coordinator and Worker use the same runtime. The plugin supplies role selection, six coordination tools and durable delivery records.
 
-This guide describes MoA+ v0.4.0, including Worker attachments, Chinese collaboration prompts and the audited Desktop Next profile. The v0.2.0 tag has the earlier runtime; v0.1.23 and its media document the Project Mode preview. Read [compatibility](compatibility.md) for the matching native runtime and [verification](verification.md) for evidence status.
+This guide describes MoA+ v0.4.1, including Worker attachments, Chinese collaboration prompts and the audited Desktop Next profile. The v0.2.0 tag has the earlier runtime; v0.1.23 and its media document the Project Mode preview. Read [compatibility](compatibility.md) for the matching native runtime and [verification](verification.md) for evidence status.
 
 ## Three layers
 
@@ -24,7 +24,9 @@ flowchart TB
 
 The Coordinator decides who handles each part of a task. By default, it delegates file discovery, inspection, editing and commands to Workers. Native DSH owns execution ordering, inbox admission, resource cleanup and permissions.
 
-The Coordinator reuses suitable context through moa_message, forks useful committed history through moa_branch, and starts fresh specialists through moa_dispatch. Its default instructions group ready, independent questions into one parallel batch, even when they share inputs or contribute to a single answer. Each change has one writer. The Coordinator can answer from available context. With `thinCoordinator: false`, it can also inspect files and execute permitted tools itself. moa_observe supplies the native interruptible wait. The five optional [orchestration prompts](orchestration.md) add task-specific collaboration instructions as editable user text, while the native runtime continues to own execution.
+The Coordinator chooses how to divide the work. MoA+ does not classify tasks or intercept calls to prevent duplicate investigations. Each `moa_dispatch` call starts one Worker for a new deliverable. Independent calls can run in parallel. `moa_message` continues with the same Worker. `moa_branch` starts a new Worker from committed history for a distinct follow-up.
+
+An Editor can deliver files using native file tools alone. Executors can also run commands and inspect their own jobs. Each change has one writer. The Coordinator can answer from available context. With `thinCoordinator: false`, it can also inspect files and execute permitted tools itself. `moa_observe` supplies the native interruptible wait. The five optional [orchestration prompts](orchestration.md) add task-specific collaboration instructions as editable user text, while the native runtime continues to own execution.
 
 ## Reading order
 
@@ -35,7 +37,7 @@ The Coordinator reuses suitable context through moa_message, forks useful commit
 | [shared/orchestration.ts](../packages/project-mode/src/shared/orchestration.ts) | Bundled titles, descriptions, and prompt text for 并行攻坚, 多方会审, 协同探索, 迭代精修, and 统筹推进. This catalog owns text, with no persisted workflow state, remote service, or Skill loader. |
 | [host/moa/tools.ts](../packages/project-mode/src/host/moa/tools.ts) | Defines and validates `moa_dispatch`, `moa_branch`, `moa_message`, `moa_send_user_message`, `moa_observe` and `moa_stop`. |
 | [host/moa/agents.ts](../packages/project-mode/src/host/moa/agents.ts) | `MoAAgents.dispatch`, `branch`, `observe`, `stopWork`, `recover`, and `lifecycle` implement controls through existing native capabilities. |
-| [host/moa/roles.ts](../packages/project-mode/src/host/moa/roles.ts) | `applyRoleRestrictions` limits inherited tools for `Reader` and `Researcher` and preserves the tool scope of restored roles. `Executor` uses DSH's permitted execution tools. |
+| [host/moa/roles.ts](../packages/project-mode/src/host/moa/roles.ts) | `accessRoles` maps [tool access](tool-api.md#choose-a-role-by-the-tools-needed) to existing role IDs. `applyRoleRestrictions` limits inherited tools for `Reader`, `Editor` and `Researcher` and preserves restored roles. `Executor` uses DSH's permitted execution tools. |
 | [host/moa/workspaces.ts](../packages/project-mode/src/host/moa/workspaces.ts) | `MoAWorkspaceManager.prepare`, `discoverOwned`, and `destroy` own dirty-state snapshots and cleanup of owned worktrees. |
 | [host/moa/messages.ts](../packages/project-mode/src/host/moa/messages.ts) | `MoAMessageBroker` matches explicit replies, waits interruptibly, detects wait cycles, and persists routing/receipts through `createNativeMessageBroker`. |
 | [host/moa/residency.ts](../packages/project-mode/src/host/moa/residency.ts) | `withManagedAgent` borrows the actual native parent chain for cold message/result delivery without invented input. |
@@ -68,7 +70,7 @@ The Coordinator reuses suitable context through moa_message, forks useful commit
 | --- | --- |
 | `ProjectRecord` / `projectSchema` | Root Session identity, workspace/memory paths, permanent mode lock, revision. Historical name retained. |
 | `Worker` / `workerSchema` | Managed membership (`provisioning`, `active`, `deleting`, `deleted`, `provision-failed`), not execution state. |
-| `AgentDescriptor` | Actual creator, `reportTo`, role, nested permission, workspace mode/ownership, and moa_branch source facts. Stored in existing project operations. |
+| `AgentDescriptor` | Actual creator, `reportTo`, role, nested permission, workspace mode/ownership and history source. Stored in existing project operations. |
 | `MoAWorkspaceRecord` | Shared source reference or owned isolated worktree, branch, Git common directory, and owner identity. |
 | `assignmentSchema` | One prepared input operation and its native acceptance ID, delivery mode, turn, and human-message segment. |
 | `Completion` | One real ended Worker turn, keyed by Worker and native turn-end sequence, containing its complete last committed AI payload. |
@@ -88,13 +90,19 @@ The Host's internal five-state lifecycle is derived from native activity, approv
 
 `ProjectLifecycle.setEnabled → native maintenance → project record → prepareAgent → scoped tools and background bindings`.
 
-The first owned turn locks mode identity. Creation and mode enable await bindings before native tool-schema assembly. Role identity is dialogue: moa_dispatch first; moa_branch after inherited history. The Coordinator receives six coordination tools. A Worker can message peers and only gets child management controls if its creator enables `nested`. Draft disable/unload reverses scoped contributions and drains owned work without editing global preferences.
+The first owned turn locks mode identity. Creation and mode enable await bindings before native tool-schema assembly. The Host resolves `access` to a role ID before admission. The descriptor, Worker identity and observation results retain that ID. The Coordinator receives six coordination tools. A Worker can message peers and only gets child management controls if its creator enables `nested`. Draft disable/unload reverses scoped contributions and drains owned work without editing global preferences.
 
-Orchestration expansion is a Client input contribution, not a Host scheduling path. Click, Enter, or Tab selection produces editable text before sending. The source is scoped to enabled MoA Coordinators; Workers and ordinary conversations keep their native input behavior. Ordinary file references, uploads, queue/steer, and native Send are unchanged. The selected text instructs the Coordinator to pass each member its own responsibility through `tasks[].task` (or moa_branch's `task`), choosing the tool access required for that task. The Worker collecting reports is created first so later members can use its actual ID as `reportTo`; that reporting edge does not transfer direct-child management authority. The catalog does not enforce communication topology or add runtime state.
+The Client expands a collaboration template into editable text on click, Enter or Tab. This input is scoped to enabled MoA Coordinators. Ordinary file references, uploads, queue/steer and native Send are unchanged. The Coordinator assigns each member a scope through `moa_dispatch` with `name`, `access` and `task`. The Worker collecting reports is created first so later members can use its actual ID as `reportTo`. That reporting edge leaves direct-child management with the creator.
 
-moa_dispatch/moa_branch reserve stable identities and persist descriptor/workspace facts before native activation. Each assignment carries the goal, scope limits and requested evidence together in `task`. `WorkerOperations` prepares an assignment before accepting input, records its native receipt, and establishes capsule participation. Per-Worker mutation ordering ends after admission; it is not held for the whole model task. moa_branch's temporary recovery seed is removed only after confirmed native acceptance. Uncertain acceptance is reconciled against persisted native evidence before retrying.
+`moa_dispatch` and `moa_branch` reserve stable identities and persist workspace facts before native activation. Dispatch returns one admission receipt. A branch requires `name`, `task`, `access` and an explicit `source`. The native child list determines which direct Workers are eligible. The Coordinator can also select its own session. The Host appends the new identity and assignment after the source history. The completion’s assignment IDs tie the report to that branch. Native jobs can outlive a report and remain subject to the existing turn closure checks.
 
-Workers share the creator’s directory by default, including in a batch of multiple writers. Each change has one writer. An explicit `workspace: "isolated"` request snapshots the source's current tracked/staged/untracked state using an independent Git index. Git commands use the acting native sandbox policy. Owned markers identify cleanup resources; destruction never removes a shared source. For explicitly permitted nested creation, management is scoped to the project's Git resources while ordinary execution keeps the child's own cwd policy. Read-only mode remains read-only; foreign Git resources outside the permitted project boundary are rejected.
+`moa_message` delivers follow-ups through the existing broker. The original Worker retains its workspace, conversation and access.
+
+For v0.4.0 compatibility, saved `tasks` arrays with `role` return an array of receipts. Named branches with `role` and an explicit `source` can still use any valid member’s history and return the original asynchronous receipt.
+
+`WorkerOperations` prepares an assignment before accepting input, records its native receipt, and establishes capsule participation. Per-Worker mutation ordering ends after admission. The branch recovery seed is removed only after confirmed native acceptance. Uncertain acceptance is reconciled against persisted native evidence before retrying.
+
+Workers share the creator’s directory by default, even across parallel assignments. Each change has one writer. An explicit `workspace: "isolated"` request snapshots the source's current tracked/staged/untracked state using an independent Git index. Git commands use the acting native sandbox policy. Owned markers identify cleanup resources. Destruction preserves shared sources. For explicitly permitted nested creation, management is scoped to the project's Git resources while ordinary execution keeps the child's own cwd policy. Read-only mode remains read-only. Foreign Git resources outside the permitted project boundary are rejected.
 
 Workspace management follows the native worktree permission contract: a provider may declare full or partial enforcement, and the manager retains that level without requesting broader permissions. Missing or unknown enforcement is refused. Windows ACL remains partial; fixed Git/Node operations still pass through native confinement, including its protected-path refusals, before they run.
 
