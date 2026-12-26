@@ -102,6 +102,8 @@ node evals/moa-vs-single/run.mjs --boot-check --plan C:/eval-compaction-001/mani
 - 各运行的原生 Session、产物、stdout/stderr：便于复核失败和交付。
 - `report.md`、`report.html`、`report.json`：各组独立汇总、逐题结果和两两配对；三组时同时给出旧 MoA+/单 Agent、新 MoA+/单 Agent、新 MoA+/旧 MoA+。
 
+报告中的 Worker 数按单次运行内的子会话 ID 去重。同一会话恢复多次仍计为一个 Worker。旧记录中缺少 ID 的条目各计一次。原始 `agents` 数组和运行日志保留全部实例，包含主助手。
+
 `toolErrorCount` 汇总主 Agent 和所有助手的工具失败次数。每个会话只统计自身的 `tool/result` 事件中 `data.message.isError === true` 的记录，跳过分支继承的历史。重试成功仍保留此前的失败次数。这项计数与运行错误 `errors` 分开记录，不影响交付判定。旧结果未采集时，报告显示「—」。
 
 用量汇总所有会话的模型请求。每个请求只取最后一份 usage，避免重复累计。
