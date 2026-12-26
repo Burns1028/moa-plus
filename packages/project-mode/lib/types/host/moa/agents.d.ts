@@ -59,13 +59,13 @@ export declare class MoAAgents {
     dispose(): void;
     constructor(host: HostAccess, workers: WorkerOperations);
     descriptor(id: SessionId): AgentDescriptor | undefined;
-    requireActiveChild(agent: Agent, childId: SessionId): void;
+    requireBranchSource(agent: Agent, sources: readonly SessionId[], signal: AbortSignal): Promise<void>;
     lifecycle(agent: Agent): "Idle" | "Waiting" | "Running" | "Aborting" | "Zombie";
     private workspaceManager;
-    dispatch(agent: Agent, tasks: WorkAssignment[], operationId: string, signal: AbortSignal): Promise<(ControlReceipt | import("../../shared/index.ts").WorkerView | import("../../shared/index.ts").WorkerHistoryPage)[]>;
+    dispatch(agent: Agent, tasks: WorkAssignment[], operationId: string, signal: AbortSignal): Promise<ControlReceipt[]>;
     private validateAssignments;
     private startAssignments;
-    branch(agent: Agent, sourceId: SessionId, item: WorkAssignment, operationId: string, signal: AbortSignal): Promise<ControlReceipt | import("../../shared/index.ts").WorkerView | import("../../shared/index.ts").WorkerHistoryPage>;
+    branch(agent: Agent, sourceId: SessionId, item: WorkAssignment, operationId: string, signal: AbortSignal): Promise<ControlReceipt>;
     private prepareFork;
     private recoveryState;
     needsRecovery(record: import("../state.ts").RecordState): boolean;
@@ -82,29 +82,11 @@ export declare class MoAAgents {
         lifecycle: "deleted" | "Idle" | "Waiting" | "Running" | "Aborting" | "Zombie";
     }>;
     private awaitingReport;
-    observe(agent: Agent, input: TeamObservation, signal: AbortSignal): Promise<{
+    awaitBranchReport(agent: Agent, receipt: ControlReceipt, signal: AbortSignal): Promise<{
         reason?: "interrupted" | "done" | "timeout" | undefined;
         history?: import("../../shared/index.ts").WorkerHistoryPage[] | undefined;
         callerId: SessionId;
         children: ({
-            results: ({
-                seq: number;
-                text: string;
-                diffs?: undefined;
-            } | {
-                seq: number;
-                text: string;
-                diffs: import("@deepseek-ai/dsh-util-values").JsonValue[];
-            } | {
-                seq: number;
-                text: string;
-                diffs: {
-                    path: string;
-                    oldText: null;
-                    newText: string;
-                }[];
-            })[];
-            tools?: undefined;
             hasPendingBackground?: boolean | undefined;
             backgroundJobs?: {
                 id: string;
@@ -115,17 +97,10 @@ export declare class MoAAgents {
             name: string;
             role: string | undefined;
             status: "idle" | "busy" | null;
-            phase: "failed" | "stopped" | "idle" | "starting" | "working" | "waiting-user" | "stopping" | "disconnected";
+            phase: "starting" | "working" | "waiting-user" | "stopping" | "idle" | "failed" | "stopped" | "disconnected";
             workspaceBranch: string | undefined;
         } | {
-            tools: {
-                description?: string | undefined;
-                path?: string | undefined;
-                seq: SessionSeq;
-                name: string;
-                isError: boolean;
-            }[];
-            results?: undefined;
+            evidenceUnavailable: boolean;
             hasPendingBackground?: boolean | undefined;
             backgroundJobs?: {
                 id: string;
@@ -136,11 +111,29 @@ export declare class MoAAgents {
             name: string;
             role: string | undefined;
             status: "idle" | "busy" | null;
-            phase: "failed" | "stopped" | "idle" | "starting" | "working" | "waiting-user" | "stopping" | "disconnected";
+            phase: "starting" | "working" | "waiting-user" | "stopping" | "idle" | "failed" | "stopped" | "disconnected";
+            workspaceBranch: string | undefined;
+        })[];
+    }>;
+    observe(agent: Agent, input: TeamObservation, signal: AbortSignal, assignmentId?: string): Promise<{
+        reason?: "interrupted" | "done" | "timeout" | undefined;
+        history?: import("../../shared/index.ts").WorkerHistoryPage[] | undefined;
+        callerId: SessionId;
+        children: ({
+            hasPendingBackground?: boolean | undefined;
+            backgroundJobs?: {
+                id: string;
+                label: string;
+            }[] | undefined;
+            progressText?: string | undefined;
+            workerId: SessionId;
+            name: string;
+            role: string | undefined;
+            status: "idle" | "busy" | null;
+            phase: "starting" | "working" | "waiting-user" | "stopping" | "idle" | "failed" | "stopped" | "disconnected";
             workspaceBranch: string | undefined;
         } | {
-            results?: undefined;
-            tools?: undefined;
+            evidenceUnavailable: boolean;
             hasPendingBackground?: boolean | undefined;
             backgroundJobs?: {
                 id: string;
@@ -151,7 +144,7 @@ export declare class MoAAgents {
             name: string;
             role: string | undefined;
             status: "idle" | "busy" | null;
-            phase: "failed" | "stopped" | "idle" | "starting" | "working" | "waiting-user" | "stopping" | "disconnected";
+            phase: "starting" | "working" | "waiting-user" | "stopping" | "idle" | "failed" | "stopped" | "disconnected";
             workspaceBranch: string | undefined;
         })[];
     }>;

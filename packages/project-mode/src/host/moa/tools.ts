@@ -1,8 +1,8 @@
 import { moaToolNames } from "../../shared/tool-names.ts";
-import { defineTool } from "@deepseek-ai/dsh-tools";
+import { defineTool, parameterSchemaSpecToJsonSchema, type ToolDefinition } from "@deepseek-ai/dsh-tools";
 import { SessionId } from "@deepseek-ai/dsh-session";
 import { z } from "zod";
-import type { MoAAgents } from "./agents.ts";
+import type { MoAAgents, WorkAssignment } from "./agents.ts";
 import { acceptedRoleEnum, accessRoles } from "./roles.ts";
 import type { HostAccess } from "../host-access.ts";
 import { toolOperationId } from "../native.ts";
@@ -131,10 +131,11 @@ export function createWorkStopper(agents: MoAAgents) {
 }
 
 const optionalText = z.string().trim().optional().transform(value => value || undefined);
+const source = z.string().trim().min(1);
 const assignment = {
   name: z.string().trim().min(1),
   task: z.string().trim().min(1),
-  source: optionalText,
+  source: source.optional(),
   workspace: z.enum(["shared", "isolated"]).optional(),
   reportTo: optionalText,
   nested: z.boolean().optional(),
@@ -150,16 +151,23 @@ function resolveRole<T extends { access: keyof typeof accessRoles }>({ access, .
 const newWork = z.union([grant.transform(resolveRole), saved]);
 const savedBatch = z.strictObject({ tasks: z.array(newWork).min(1).max(20) });
 const assignmentSchema = z.union([grant.omit({ source: true, model: true }).transform(resolveRole), saved, savedBatch]);
-const source = z.string().trim().min(1);
 const branchSchema = z.union([
   grant.omit({ reportTo: true, nested: true, model: true }).extend({ source }),
-  saved.extend({ source }),
+  // Only the role set accepted by v0.4.0 has the older member-wide branch contract.
+  saved.extend({
+    source,
+    role: saved.shape.role.extract([
+      "Executor", "Reader", "Researcher", "Investigator", "Critic", "Explorer",
+      "Planner", "Deep Research", "General-purpose",
+    ]),
+  }),
 ]);
 const assignmentParameters = {
-  task: { type: "string", description: "Work for this owner." },
-  name: { type: "string", description: "Short name of a new deliverable." },
+  task: { type: "string", required: true, description: "Work for this owner." },
+  name: { type: "string", required: true, description: "Short name of a new deliverable." },
   access: {
     type: "string",
+    required: true,
     enum: Object.keys(accessRoles),
     description: "Tools for the complete deliverable, including verification. native_tools includes skills and integrations.",
   },
@@ -177,35 +185,41 @@ const assignmentParameters = {
   nested: { type: "boolean" },
 } as const;
 
-export function createWorkDispatcher(agents: MoAAgents) {
-  return defineTool({
+// Advertise only current calls. The strict input unions also decode saved v0.4.0 calls.
+export function createWorkDispatcher(agents: MoAAgents): ToolDefinition {
+  return {
     name: moaToolNames.dispatch,
     description: "Assign one new deliverable with {name, access, task}. Independent assignments run in parallel.",
-    parameters: assignmentParameters,
+    parameters: { ...parameterSchemaSpecToJsonSchema(assignmentParameters), additionalProperties: false },
     output,
     async execute(args, exec) {
       if (!exec.agent) throw new Error("moa/agent-required");
       const item = assignmentSchema.parse(args);
       const operation = toolOperationId(exec);
-      const tasks = "tasks" in item ? item.tasks : [item];
+      const tasks: WorkAssignment[] = "tasks" in item ? item.tasks : [item];
+      const sources = tasks.flatMap(({ source }) => source ? [SessionId(source)] : []);
+      if (sources.length) await agents.requireBranchSource(exec.agent, sources, exec.signal);
       const receipts = await agents.dispatch(exec.agent, tasks, operation, exec.signal);
       return JSON.stringify("tasks" in item ? receipts : receipts[0]);
     },
-  });
+  };
 }
 
-export function createContextBrancher(agents: MoAAgents) {
-  return defineTool({
+export function createContextBrancher(agents: MoAAgents): ToolDefinition {
+  return {
     name: moaToolNames.branch,
     description:
-      "Fork a direct worker's committed conversation and tool results for a new task. Wait for its report or an incoming message.",
+      "Fork committed conversation and tool results for a new task. Wait for its report or an incoming message.",
     parameters: {
-      source: { type: "string", required: true, description: "Source worker ID from the caller's direct children." },
-      name: { ...assignmentParameters.name, required: true },
-      task: { ...assignmentParameters.task, required: true },
-      access: assignmentParameters.access,
-      workspace: assignmentParameters.workspace,
-      effort: assignmentParameters.effort,
+      ...parameterSchemaSpecToJsonSchema({
+        source: { type: "string", required: true, description: "Direct worker ID or your own callerId from moa_observe (coordinator only)." },
+        name: assignmentParameters.name,
+        task: assignmentParameters.task,
+        access: assignmentParameters.access,
+        workspace: assignmentParameters.workspace,
+        effort: assignmentParameters.effort,
+      }),
+      additionalProperties: false,
     },
     output,
     async execute(args, exec) {
@@ -216,16 +230,14 @@ export function createContextBrancher(agents: MoAAgents) {
       // Published role-based forks use explicit member IDs and return on admission.
       if ("role" in item)
         return JSON.stringify(await agents.branch(exec.agent, id, item, operation, exec.signal));
-      agents.requireActiveChild(exec.agent, id);
+      await agents.requireBranchSource(exec.agent, [id], exec.signal);
       const receipt = await agents.branch(
         exec.agent, id, resolveRole(item), operation, exec.signal,
       );
-      const { reason, children } = await agents.observe(exec.agent, {
-        ids: [receipt!.workerId], wait: "all", timeoutMs: null,
-      }, exec.signal);
+      const { reason, children } = await agents.awaitBranchReport(exec.agent, receipt!, exec.signal);
       return JSON.stringify({ ...children[0], reason });
     },
-  });
+  };
 }
 
 export function createUserMessenger(host: Pick<HostAccess, "requireCoordinator">) {

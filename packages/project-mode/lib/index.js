@@ -1,7 +1,7 @@
 import { SessionId, SessionSeq, appendPluginRecord, buildForkSeed, pluginRecordOf, snapshotSessionEvent } from "@deepseek-ai/dsh-session";
 import { MessageId, createUserMessage, freezeMessage } from "@deepseek-ai/dsh-llm";
 import * as NativeTools from "@deepseek-ai/dsh-tools";
-import { defineTool } from "@deepseek-ai/dsh-tools";
+import { defineTool, parameterSchemaSpecToJsonSchema } from "@deepseek-ai/dsh-tools";
 import { SubagentError } from "@deepseek-ai/dsh-subagent";
 import { z } from "zod";
 import { defineDomain, domainTable } from "@deepseek-ai/dsh-storage-domain";
@@ -680,6 +680,12 @@ const backgroundRecordSchema = z.object({
 	additionalContexts: z.array(messageSchema),
 	delivery: messageSchema
 }).passthrough();
+function backgroundResultOf(event) {
+	const record = pluginRecordOf(event);
+	if (record?.type !== backgroundRecordType) return;
+	backgroundRecordSchema.parse(record.data);
+	return record.data;
+}
 /** Fold the native append-only log once per binding. Forks never inherit jobs. */
 function backgroundHistory(agent) {
 	const receipts = /* @__PURE__ */ new Map();
@@ -697,11 +703,8 @@ function backgroundHistory(agent) {
 					const receipt = meta.moaBackground;
 					if (receipt?.owner === agent.id) receipts.set(backgroundHandle(receipt), receipt);
 				}
-				const record = pluginRecordOf(event);
-				if (record?.type !== backgroundRecordType) continue;
-				backgroundRecordSchema.parse(record.data);
-				const data = record.data;
-				if (data.receipt.owner === agent.id) results.set(backgroundHandle(data.receipt), data);
+				const data = backgroundResultOf(event);
+				if (data?.receipt.owner === agent.id) results.set(backgroundHandle(data.receipt), data);
 			}
 			cursor = end;
 		}
@@ -1090,34 +1093,81 @@ function messageContent(ctx, content, separator = "") {
 /** The caller has selected direct children. Only materialize evidence at the end of a wait. */
 async function toolHistory(host, workerId, signal, seqs) {
 	try {
-		var _usingCtx$9 = _usingCtx();
-		const { events, inheritedEventCount: inherited } = _usingCtx$9.u(await observeForTurn(host.ctx, workerId, signal));
-		if (seqs) return { results: recordedResults(events, inherited, seqs) };
-		const start = Math.max(inherited, events.findLastIndex((e) => e.type === "turn/start"));
-		const calls = /* @__PURE__ */ new Map();
-		const tools = [];
-		for (let i = start; i < events.length; i++) {
-			const event = events[i];
-			if (event.type === "tool/call") calls.set(event.data.callId, event.data);
-			if (event.type !== "tool/result") continue;
-			const { message, meta } = event.data;
-			const call = calls.get(message.toolCallId);
-			if (!call) continue;
-			const path = meta && typeof meta === "object" && !Array.isArray(meta) && meta.path;
-			tools.push({
-				seq: event.seq,
-				name: call.name,
-				isError: !!message.isError,
-				...typeof path === "string" ? { path } : {},
-				...shellDescription(call)
+		try {
+			var _usingCtx$9 = _usingCtx();
+			const { events, inheritedEventCount: inherited } = _usingCtx$9.u(await observeForTurn(host.ctx, workerId, signal));
+			const records = recordedTools(events, inherited, workerId, seqs);
+			if (seqs) return { results: [...new Set(seqs)].map((seq) => {
+				const record = records.find((r) => r.seq === seq || r.placeholder === seq);
+				if (!record) throw new Error("moa/tool-result-not-found");
+				return detail(seq, record);
+			}) };
+			const tools = records.slice(-20).map(({ seq, call, message, meta, background }) => {
+				const path = meta && typeof meta === "object" && !Array.isArray(meta) && meta.path;
+				return {
+					seq,
+					name: call.name,
+					...background === "pending" ? { pending: true } : { isError: !!message.isError },
+					...typeof path === "string" ? { path } : {},
+					...shellDescription(call)
+				};
 			});
+			return tools.length ? { tools } : {};
+		} catch (_) {
+			_usingCtx$9.e = _;
+		} finally {
+			_usingCtx$9.d();
 		}
-		return tools.length ? { tools: tools.slice(-20) } : {};
-	} catch (_) {
-		_usingCtx$9.e = _;
-	} finally {
-		_usingCtx$9.d();
+	} catch (error) {
+		signal.throwIfAborted();
+		if (seqs || error instanceof Error && error.name === "AbortError") throw error;
+		return { evidenceUnavailable: true };
 	}
+}
+function recordedTools(events, inherited, workerId, seqs) {
+	const anchor = seqs ? Math.min(...seqs) : events.findLastIndex((e) => e.type === "turn/start");
+	const start = Math.max(inherited, events.findLastIndex((e, i) => i < anchor && e.type === "turn/end") + 1);
+	const calls = /* @__PURE__ */ new Map();
+	const records = /* @__PURE__ */ new Map();
+	for (let i = start; i < events.length; i++) {
+		const event = events[i];
+		if (event.type === "tool/call") {
+			calls.set(event.data.callId, event);
+			continue;
+		}
+		if (event.type === "tool/result") {
+			const { message, meta, turn, step } = event.data;
+			const call = calls.get(message.toolCallId);
+			if (!call || call.data.turn !== turn || call.data.step !== step) continue;
+			const background = meta && typeof meta === "object" && !Array.isArray(meta) && meta.moaBackground ? "pending" : void 0;
+			records.set(call.seq, {
+				seq: event.seq,
+				call: call.data,
+				message,
+				meta,
+				background
+			});
+			continue;
+		}
+		const background = backgroundResultOf(event);
+		if (!background) continue;
+		const { receipt, result } = background;
+		if (receipt.owner !== workerId || receipt.callSeq < inherited || receipt.callSeq >= event.seq) continue;
+		const call = events[receipt.callSeq];
+		if (call?.type !== "tool/call" || call.data.callId !== receipt.callId || call.data.turn !== receipt.turn || call.data.step !== receipt.step) continue;
+		const prior = records.get(call.seq);
+		if (prior && prior.background !== "pending") continue;
+		records.delete(call.seq);
+		records.set(call.seq, {
+			seq: event.seq,
+			call: call.data,
+			message: result,
+			meta: result.meta,
+			background: "completed",
+			placeholder: prior?.seq
+		});
+	}
+	return [...records.values()];
 }
 function shellDescription(call) {
 	if (call.name !== "pwsh" && call.name !== "bash") return;
@@ -1126,49 +1176,39 @@ function shellDescription(call) {
 		if (typeof description === "string") return { description: description.slice(0, 120) };
 	} catch {}
 }
-function recordedResults(events, inherited, seqs) {
-	return [...new Set(seqs)].map((seq) => {
-		const event = events[seq];
-		if (seq < inherited || event?.seq !== seq || event.type !== "tool/result") throw new Error("moa/tool-result-not-found");
-		const { message, meta } = event.data;
-		const text = message.content.filter((block) => block.type === "text").map((block) => block.text).join("\n");
-		if (message.isError || !meta || typeof meta !== "object" || Array.isArray(meta) || !Array.isArray(meta.diffs)) return {
-			seq,
-			text
-		};
-		if (meta.diffs.length) return {
-			seq,
-			text,
-			diffs: meta.diffs
-		};
-		if (meta.operation === "create" && typeof meta.path === "string") {
-			const call = events.findLast((e) => e.seq < seq && e.seq >= inherited && e.type === "tool/call" && e.data.callId === message.toolCallId);
-			if (call?.type === "tool/call" && call.data.name === "write") {
-				let content;
-				try {
-					content = JSON.parse(call.data.arguments)?.content;
-				} catch {
-					return {
-						seq,
-						text
-					};
-				}
-				if (typeof content === "string") return {
-					seq,
-					text,
-					diffs: [{
-						path: meta.path,
-						oldText: null,
-						newText: content
-					}]
-				};
-			}
+function detail(seq, record) {
+	const { message, meta, call } = record;
+	const result = {
+		seq,
+		text: message.content.filter((block) => block.type === "text").map((block) => block.text).join("\n"),
+		...record.background === "pending" ? { pending: true } : {},
+		...record.background === "completed" ? {
+			isError: !!message.isError,
+			resultSeq: record.seq
+		} : {}
+	};
+	if (message.isError || !meta || typeof meta !== "object" || Array.isArray(meta) || !Array.isArray(meta.diffs)) return result;
+	if (meta.diffs.length) return {
+		...result,
+		diffs: meta.diffs
+	};
+	if (meta.operation === "create" && typeof meta.path === "string" && call.name === "write") {
+		let content;
+		try {
+			content = JSON.parse(call.arguments)?.content;
+		} catch {
+			return result;
 		}
-		return {
-			seq,
-			text
+		if (typeof content === "string") return {
+			...result,
+			diffs: [{
+				path: meta.path,
+				oldText: null,
+				newText: content
+			}]
 		};
-	});
+	}
+	return result;
 }
 /** A relative window over committed dialogue, indexed from its newest message. */
 async function readHistory(host, parentId, workerId, offset, limit, signal) {
@@ -2401,8 +2441,11 @@ var MoAAgents = class {
 	descriptor(id) {
 		return this.host.owner(id)?.operations[`moa:agent:${id}`];
 	}
-	requireActiveChild(agent, childId) {
-		if (!(this.host.record(agent.id) ?? this.host.owner(agent.id))?.workers.some((w) => w.id === childId && w.lifecycle === "active") || this.descriptor(childId)?.creatorId !== agent.id) throw new Error("moa/not-direct-child");
+	async requireBranchSource(agent, sources, signal) {
+		const record = this.host.record(agent.id) ?? this.host.owner(agent.id);
+		const permitted = new Set((await this.host.ctx.subagents.listChildren(agent.id, signal)).map((child) => child.id));
+		if (agent.id === record?.project.coordinatorSessionId) permitted.add(agent.id);
+		for (const id of sources) if (!permitted.has(id)) throw new Error("moa/not-direct-child");
 	}
 	lifecycle(agent) {
 		if (agent.moaAborting) return "Aborting";
@@ -2601,7 +2644,7 @@ var MoAAgents = class {
 					identity,
 					provider: descriptor.forkOperation ? "moa-fork" : "spawn"
 				}, admissionId, signal);
-				if (!("workerId" in result)) throw new Error("moa/invalid-task-receipt");
+				if (!("accepted" in result)) throw new Error("moa/invalid-task-receipt");
 				results.push(result);
 			} catch (error) {
 				if (this.host.record(rootId)?.workers.some((w) => w.id === childId && w.lifecycle === "provision-failed")) try {
@@ -2810,7 +2853,14 @@ var MoAAgents = class {
 			return seq !== void 0 && (this.descriptor(workerId)?.reportTo ?? rootId) === recipient && !current.completions.some((c) => c.workerId === workerId && c.turnEndSeq === seq);
 		});
 	}
-	async observe(agent, input, signal) {
+	awaitBranchReport(agent, receipt, signal) {
+		return this.observe(agent, {
+			ids: [receipt.workerId],
+			wait: "all",
+			timeoutMs: null
+		}, signal, receipt.assignmentId);
+	}
+	async observe(agent, input, signal, assignmentId) {
 		const record = this.host.record(agent.id) ?? this.host.owner(agent.id);
 		if (!record || record.project.mode !== "enabled" || this.host.ctx.agents.get(agent.id) !== agent) throw new Error("moa/not-member");
 		if (input.history && (!Number.isInteger(input.history.offset) || input.history.offset < 0 || !Number.isInteger(input.history.limit) || input.history.limit < 0)) throw new Error("moa/invalid-history-window");
@@ -2843,7 +2893,7 @@ var MoAAgents = class {
 							status: view.status,
 							phase: view.phase,
 							workspaceBranch: view.workspaceBranch,
-							...view.status === "busy" && view.progressText ? { progressText: view.progressText } : {},
+							...view.status === "busy" && !lingering && view.progressText ? { progressText: view.progressText } : {},
 							...lingering ? {
 								hasPendingBackground: true,
 								backgroundJobs: lingering.runningJobs
@@ -2854,17 +2904,34 @@ var MoAAgents = class {
 					const history = input.history ? await Promise.all(selected.map((worker) => this.host.readHistory(rootId, SessionId(worker.id), input.history.offset, input.history.limit, signal))) : void 0;
 					const snapshot = async (reason) => ({
 						callerId: agent.id,
-						children: await Promise.all(children.map(async ({ acknowledgedLingering: _ack, ...child }) => ({
-							...child,
-							...history && !input.resultSeqs ? {} : await toolHistory(this.host, SessionId(child.workerId), signal, input.resultSeqs)
-						}))),
+						children: await Promise.all(children.map(async ({ acknowledgedLingering: _ack, ...child }) => {
+							if (!input.resultSeqs) {
+								if (history) return child;
+								if (child.status === null) return {
+									...child,
+									evidenceUnavailable: true
+								};
+							}
+							const evidence = await toolHistory(this.host, child.workerId, signal, input.resultSeqs);
+							return {
+								...child,
+								...evidence
+							};
+						})),
 						...history ? { history } : {},
 						...reason ? { reason } : {}
 					});
 					if (!input.wait) return await snapshot();
 					signal.throwIfAborted();
 					const completions = (this.host.record(rootId) ?? current).completions;
-					if (agent.inbox.nextStep.some(({ source }) => source.kind !== "project-mode-result" || !children.some((child) => child.workerId === source.workerId) || completions.findLast((c) => c.id === source.completionId)?.outcome !== "completed")) return await snapshot("interrupted");
+					let reported = false;
+					for (const { source } of agent.inbox.nextStep) {
+						if (source.kind !== "project-mode-result" || !children.some((child) => child.workerId === source.workerId)) return await snapshot("interrupted");
+						const completion = completions.findLast((c) => c.id === source.completionId);
+						if (completion?.outcome !== "completed") return await snapshot("interrupted");
+						if (assignmentId && completion.assignmentIds.includes(assignmentId)) reported = true;
+					}
+					if (reported) return await snapshot("done");
 					if (children.every((child) => child.status === "idle" || (!input.ids || input.wait === "all") && child.acknowledgedLingering) && !this.awaitingReport(rootId, agent.id, children)) return await snapshot("done");
 					if (deadline === null) {
 						await waitForTurn(changed, signal);
@@ -3521,10 +3588,11 @@ function createWorkStopper(agents) {
 	});
 }
 const optionalText = z.string().trim().optional().transform((value) => value || void 0);
+const source = z.string().trim().min(1);
 const assignment = {
 	name: z.string().trim().min(1),
 	task: z.string().trim().min(1),
-	source: optionalText,
+	source: source.optional(),
 	workspace: z.enum(["shared", "isolated"]).optional(),
 	reportTo: optionalText,
 	nested: z.boolean().optional(),
@@ -3559,23 +3627,38 @@ const assignmentSchema = z.union([
 	saved,
 	savedBatch
 ]);
-const source = z.string().trim().min(1);
 const branchSchema = z.union([grant.omit({
 	reportTo: true,
 	nested: true,
 	model: true
-}).extend({ source }), saved.extend({ source })]);
+}).extend({ source }), saved.extend({
+	source,
+	role: saved.shape.role.extract([
+		"Executor",
+		"Reader",
+		"Researcher",
+		"Investigator",
+		"Critic",
+		"Explorer",
+		"Planner",
+		"Deep Research",
+		"General-purpose"
+	])
+})]);
 const assignmentParameters = {
 	task: {
 		type: "string",
+		required: true,
 		description: "Work for this owner."
 	},
 	name: {
 		type: "string",
+		required: true,
 		description: "Short name of a new deliverable."
 	},
 	access: {
 		type: "string",
+		required: true,
 		enum: Object.keys(accessRoles),
 		description: "Tools for the complete deliverable, including verification. native_tools includes skills and integrations."
 	},
@@ -3600,42 +3683,44 @@ const assignmentParameters = {
 	nested: { type: "boolean" }
 };
 function createWorkDispatcher(agents) {
-	return defineTool({
+	return {
 		name: moaToolNames.dispatch,
 		description: "Assign one new deliverable with {name, access, task}. Independent assignments run in parallel.",
-		parameters: assignmentParameters,
+		parameters: {
+			...parameterSchemaSpecToJsonSchema(assignmentParameters),
+			additionalProperties: false
+		},
 		output,
 		async execute(args, exec) {
 			if (!exec.agent) throw new Error("moa/agent-required");
 			const item = assignmentSchema.parse(args);
 			const operation = toolOperationId(exec);
 			const tasks = "tasks" in item ? item.tasks : [item];
+			const sources = tasks.flatMap(({ source }) => source ? [SessionId(source)] : []);
+			if (sources.length) await agents.requireBranchSource(exec.agent, sources, exec.signal);
 			const receipts = await agents.dispatch(exec.agent, tasks, operation, exec.signal);
 			return JSON.stringify("tasks" in item ? receipts : receipts[0]);
 		}
-	});
+	};
 }
 function createContextBrancher(agents) {
-	return defineTool({
+	return {
 		name: moaToolNames.branch,
-		description: "Fork a direct worker's committed conversation and tool results for a new task. Wait for its report or an incoming message.",
+		description: "Fork committed conversation and tool results for a new task. Wait for its report or an incoming message.",
 		parameters: {
-			source: {
-				type: "string",
-				required: true,
-				description: "Source worker ID from the caller's direct children."
-			},
-			name: {
-				...assignmentParameters.name,
-				required: true
-			},
-			task: {
-				...assignmentParameters.task,
-				required: true
-			},
-			access: assignmentParameters.access,
-			workspace: assignmentParameters.workspace,
-			effort: assignmentParameters.effort
+			...parameterSchemaSpecToJsonSchema({
+				source: {
+					type: "string",
+					required: true,
+					description: "Direct worker ID or your own callerId from moa_observe (coordinator only)."
+				},
+				name: assignmentParameters.name,
+				task: assignmentParameters.task,
+				access: assignmentParameters.access,
+				workspace: assignmentParameters.workspace,
+				effort: assignmentParameters.effort
+			}),
+			additionalProperties: false
 		},
 		output,
 		async execute(args, exec) {
@@ -3644,19 +3729,15 @@ function createContextBrancher(agents) {
 			const operation = toolOperationId(exec);
 			const id = SessionId(source);
 			if ("role" in item) return JSON.stringify(await agents.branch(exec.agent, id, item, operation, exec.signal));
-			agents.requireActiveChild(exec.agent, id);
+			await agents.requireBranchSource(exec.agent, [id], exec.signal);
 			const receipt = await agents.branch(exec.agent, id, resolveRole(item), operation, exec.signal);
-			const { reason, children } = await agents.observe(exec.agent, {
-				ids: [receipt.workerId],
-				wait: "all",
-				timeoutMs: null
-			}, exec.signal);
+			const { reason, children } = await agents.awaitBranchReport(exec.agent, receipt, exec.signal);
 			return JSON.stringify({
 				...children[0],
 				reason
 			});
 		}
-	});
+	};
 }
 function createUserMessenger(host) {
 	return defineTool({

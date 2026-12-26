@@ -132,11 +132,16 @@ export class MoAAgents {
       | AgentDescriptor
       | undefined;
   }
-  requireActiveChild(agent: Agent, childId: SessionId) {
+  async requireBranchSource(
+    agent: Agent, sources: readonly SessionId[], signal: AbortSignal,
+  ) {
     const record = this.host.record(agent.id) ?? this.host.owner(agent.id);
-    if (!record?.workers.some(w => w.id === childId && w.lifecycle === "active") ||
-        this.descriptor(childId)?.creatorId !== agent.id)
-      throw new Error("moa/not-direct-child");
+    const permitted = new Set(
+      (await this.host.ctx.subagents.listChildren(agent.id, signal)).map(child => child.id),
+    );
+    if (agent.id === record?.project.coordinatorSessionId) permitted.add(agent.id);
+    for (const id of sources)
+      if (!permitted.has(id)) throw new Error("moa/not-direct-child");
   }
   lifecycle(
     agent: Agent,
@@ -404,7 +409,7 @@ export class MoAAgents {
           admissionId,
           signal,
         );
-        if (!("workerId" in result))
+        if (!("accepted" in result))
           throw new Error("moa/invalid-task-receipt");
         results.push(result);
       } catch (error) {
@@ -741,7 +746,12 @@ export class MoAAgents {
       );
     });
   }
-  async observe(agent: Agent, input: TeamObservation, signal: AbortSignal) {
+  awaitBranchReport(agent: Agent, receipt: ControlReceipt, signal: AbortSignal) {
+    return this.observe(agent, {
+      ids: [receipt.workerId], wait: "all", timeoutMs: null,
+    }, signal, receipt.assignmentId);
+  }
+  async observe(agent: Agent, input: TeamObservation, signal: AbortSignal, assignmentId?: string) {
     const record = this.host.record(agent.id) ?? this.host.owner(agent.id);
     if (
       !record ||
@@ -808,7 +818,7 @@ export class MoAAgents {
                 status: view.status,
                 phase: view.phase,
                 workspaceBranch: view.workspaceBranch,
-                ...(view.status === "busy" && view.progressText ? { progressText: view.progressText } : {}),
+                ...(view.status === "busy" && !lingering && view.progressText ? { progressText: view.progressText } : {}),
                 ...(lingering
                   ? {
                       hasPendingBackground: true,
@@ -834,25 +844,32 @@ export class MoAAgents {
             : undefined;
           const snapshot = async (reason?: "interrupted" | "done" | "timeout") => ({
             callerId: agent.id,
-            children: await Promise.all(children.map(async ({ acknowledgedLingering: _ack, ...child }) => ({
-              ...child,
-              ...(history && !input.resultSeqs ? {} :
-                await toolHistory(this.host, SessionId(child.workerId), signal, input.resultSeqs)),
-            }))),
+            children: await Promise.all(children.map(async ({ acknowledgedLingering: _ack, ...child }) => {
+              if (!input.resultSeqs) {
+                if (history) return child;
+                if (child.status === null) return { ...child, evidenceUnavailable: true };
+              }
+              const evidence = await toolHistory(this.host, child.workerId, signal, input.resultSeqs);
+              return { ...child, ...evidence };
+            })),
             ...(history ? { history } : {}),
             ...(reason ? { reason } : {}),
           });
           if (!input.wait) return await snapshot();
           signal.throwIfAborted();
-          // Successful reports from the requested workers satisfy this wait.
-          // Leave them in the native inbox for the same next model step.
+          // Wait for the assignment's report independently of any long-lived jobs.
+          // The native inbox still owns delivery at the next model step.
           const completions = (this.host.record(rootId) ?? current).completions;
-          if (agent.inbox.nextStep.some(({ source }) =>
-            source.kind !== "project-mode-result" ||
-            !children.some(child => child.workerId === source.workerId) ||
-            completions.findLast(c => c.id === source.completionId)?.outcome !== "completed"
-          ))
-            return await snapshot("interrupted");
+          let reported = false;
+          for (const { source } of agent.inbox.nextStep) {
+            if (source.kind !== "project-mode-result" ||
+                !children.some(child => child.workerId === source.workerId))
+              return await snapshot("interrupted");
+            const completion = completions.findLast(c => c.id === source.completionId);
+            if (completion?.outcome !== "completed") return await snapshot("interrupted");
+            if (assignmentId && completion.assignmentIds.includes(assignmentId)) reported = true;
+          }
+          if (reported) return await snapshot("done");
           if (
             children.every(
               (child) =>

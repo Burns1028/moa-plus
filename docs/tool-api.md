@@ -66,7 +66,7 @@ Each new Worker receives its actual ID, role, working directory and reporting ta
 
 ## moa_branch
 
-`moa_branch` creates a new Worker for a specific follow-up that depends on a direct child’s evidence. Supply `source`, `name`, `task` and `access`. `workspace` and `effort` are optional.
+`moa_branch` creates a new Worker for a specific follow-up that depends on previously gathered evidence. Supply `source`, `name`, `task` and `access`. `workspace` and `effort` are optional.
 
 ```json
 {
@@ -77,9 +77,9 @@ Each new Worker receives its actual ID, role, working directory and reporting ta
 }
 ```
 
-Use a direct child’s `workerId` from `moa_observe` as `source`. The caller’s `callerId` identifies the current session and cannot serve as the source. The new Worker inherits the selected child’s committed conversation and tool results. DSH still checks file versions and permissions in the receiving session.
+Use a direct child’s `workerId` from `moa_observe` as `source`. The Coordinator can also pass its own `callerId`, including when `children` is empty. A Worker with nested delegation can select only its own direct children. The new Worker inherits the source session’s committed conversation and tool results. DSH still checks file versions and permissions in the receiving session.
 
-The call waits for completion or an incoming message and returns the new Worker’s status with `reason` (`done` or `interrupted`). The report arrives through the native inbox. Native Stop cancels the wait. A pending admission retains its history snapshot for recovery. Acceptance or definitive rejection releases the temporary snapshot.
+The call waits for completion or an incoming message and returns the new Worker’s status with `reason` (`done` or `interrupted`). The report arrives through the native inbox. A report for this assignment ends the branch wait even if a service continues running. In that case `hasPendingBackground` is true and `backgroundJobs` lists the jobs. The Worker can still be busy. Native Stop cancels the wait. A pending admission retains its history snapshot for recovery. Acceptance or definitive rejection releases the temporary snapshot.
 
 Saved v0.4.0 branches with `name`, `task`, `role` and an explicit `source` can still use any valid project member as the source. These calls return an admission receipt without waiting for the report.
 
@@ -161,7 +161,9 @@ Inspect direct managed children without running a model:
 
 Results include the calling session's `callerId` and its `children`, even when the team is empty. Request a history window to include `history`. Only a wait returns `reason`, one of `done`, `interrupted` or `timeout`.
 
-Each observed Worker with recorded tool results includes `tools` for up to 20 recent results in its current or latest turn. Group waits and individual queries use the same committed history, independent of report delivery. Each entry includes the native sequence number, tool name and tool error flag. A file path or shell description may be available. The error flag alone does not establish whether tests passed.
+Each observed Worker with recorded tool results includes `tools` for up to 20 recent results in its current or latest turn. Group waits and individual queries use the same committed history, independent of report delivery. Each entry includes the native sequence number and tool name. A transfer to the background has `pending: true`. The final receipt carries `isError` and its own sequence number. Querying the original transfer number also returns the final outcome with `resultSeq` once available. A file path or shell description may be available. The error flag alone does not establish whether tests passed.
+
+If a member’s optional tool index is unavailable, that member carries `evidenceUnavailable: true`. A session whose activity is unknown retains `status: null`. Other members remain visible. Explicit requests for unavailable records return an error.
 
 For a closer look, `{"ids":["<worker-id>"],"result_seqs":[21,33]}` retrieves the recorded output text in `results`. Successful file changes include available DSH `diffs`. For a new file created by `write`, the successful creation receipt identifies the submitted file content. Select up to 20 results from one direct child. With exactly one direct child, you can omit `ids`. A result or dialogue query omits the tool index. These historical observations reflect the time of the operation. The query does not execute commands or open the files again. A branch's inherited events belong to the source session.
 

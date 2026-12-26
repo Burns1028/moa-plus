@@ -182,6 +182,8 @@ it("starts independent native dispatch calls in the same step before either work
   await agent.whenIdle();
   const events = agent.session.snapshotEvents();
   expect(events.filter(e => e.type === "tool/result" && e.data.message.isError)).toHaveLength(0);
+  const receipts = events.flatMap(e => e.type === "tool/result" ? [e.data.message.content[0]] : []);
+  expect(new Set(receipts.map(b => b?.type === "text" && JSON.parse(b.text).workerId))).toEqual(ready);
   expect(events.filter(e => e.type === "user/message" && e.data.source.kind === "project-mode-result")).toHaveLength(2);
   expect(events.filter(e => e.type === "turn/start")).toHaveLength(1);
 });
@@ -382,18 +384,64 @@ it("branches from the named worker's evidence without a second read or extra nat
   });
 });
 
+it("publishes the required fields of new dispatch and branch calls", async () => {
+  const { agent, adapter } = await start();
+  agent.followup(user("Which tools can you use?"));
+  await agent.whenIdle();
+  const tools = adapter.requests[0]!.tools!;
+  for (const name of ["moa_dispatch", "moa_branch"]) {
+    const parameters = tools.find(t => t.name === name)!.parameters;
+    const required = ["name", "task", "access"];
+    if (name === "moa_branch") required.push("source");
+    expect(parameters.required).toEqual(expect.arrayContaining(required));
+    expect(parameters.required).toHaveLength(required.length);
+    expect(parameters.properties).not.toHaveProperty("role");
+    expect(parameters.properties).not.toHaveProperty("tasks");
+  }
+});
+
+it("branches from the coordinator's own observed ID before any worker exists", async () => {
+  const { agent, adapter } = await start();
+  let step = 0;
+  adapter.handler = request => {
+    if (request.sessionId !== agent.id) return response("Verified invoice.");
+    if (++step === 1) return call({}, "moa_observe");
+    if (step === 2) {
+      const observation = request.messages.findLast(m => m.role === "tool")?.content[0];
+      const team = observation?.type === "text" && JSON.parse(observation.text);
+      expect(team).toEqual({ callerId: agent.id, children: [] });
+      return call({ source: team.callerId, name: "audit", access: "read_only", task: "Check the invoice." }, "moa_branch");
+    }
+    return response("Done.");
+  };
+  agent.followup(user("Invoice A-732 is due today."));
+  await agent.whenIdle();
+  const worker = adapter.requests.filter(r => r.sessionId !== agent.id);
+  expect(worker).toHaveLength(1);
+  expect(JSON.stringify(worker[0]!.messages)).toContain("Invoice A-732 is due today.");
+  const last = adapter.requests.filter(r => r.sessionId === agent.id).at(-1)!;
+  const receipt = last.messages.find(m => m.role === "tool" && m.toolCallId === "moa_branch")?.content[0];
+  expect(receipt?.type === "text" && JSON.parse(receipt.text)).toMatchObject({
+    workerId: worker[0]!.sessionId, reason: "done",
+  });
+  expect(JSON.stringify(last.messages).match(/Verified invoice\./g)).toHaveLength(1);
+});
+
 it.each([
-  {},
-  { task: "Only inspect the files." },
-  { name: "review", task: "Independently repeat the checks." },
+  { access: "read_write_and_run" },
+  { access: "read_write_and_run", task: "Only inspect the files." },
+  { access: "read_write_and_run", name: "review", task: "Independently repeat the checks." },
+  { access: "read_write_and_run", name: "review", task: "Review it.", source: "outside-project" },
   { name: "review", task: "Review it.", source: "dispatch" },
-])("requires an existing direct worker for a branch before launching any session (%j)", async scope => {
+  { name: "review", task: "Review it.", source: "dispatch", role: "Editor" },
+  { name: "review", task: "Review it.", source: "dispatch", role: "LocalExecutor" },
+])("rejects invalid branches and unpublished legacy roles before launching a session (%j)", async scope => {
   const { ctx, agent, adapter } = await start();
   let sent = false;
   adapter.handler = request => {
     if (sent || request.sessionId !== agent.id) return response("Done.");
     sent = true;
-    return call({ access: "read_write_and_run", ...scope }, "moa_branch");
+    return call(scope, "moa_branch");
   };
   agent.followup(user("Update and verify the files."));
   await agent.whenIdle();
@@ -401,6 +449,46 @@ it.each([
   expect(result?.data.message).toMatchObject({ toolCallId: "moa_branch", isError: true });
   expect(await ctx.subagents.listChildren(agent.id, new AbortController().signal)).toHaveLength(0);
   expect(adapter.requests.every(r => r.sessionId === agent.id)).toBe(true);
+});
+
+it.each([
+  ["moa_branch", "peer", "access"],
+  ["moa_branch", "root", "access"],
+  ["moa_dispatch", "peer", "access"],
+  ["moa_dispatch", "root", "role"],
+  ["moa_dispatch", "self", "access"],
+] as const)("a nested caller cannot inherit %s history from %s via %s", async (name, from, field) => {
+  const { agent, adapter, ctx } = await start();
+  let assigned = false, leader = "";
+  adapter.handler = async request => {
+    if (request.sessionId === agent.id) {
+      if (assigned) return response("Done.");
+      assigned = true;
+      return call({ tasks: [
+        { name: "peer", task: "Check the ledger.", role: "Reader" },
+        { name: "leader", task: "Coordinate the audit.", role: "Executor", nested: true },
+      ] });
+    }
+    if (!request.tools?.some(t => t.name === "moa_dispatch")) return response("Read.");
+    if (leader) return response("Finished.");
+    leader = request.sessionId!;
+    const workers = () => (ctx.projectMode as any).access.record(agent.id).workers;
+    await vi.waitFor(() => expect(workers()).toContainEqual(expect.objectContaining({ id: leader, lifecycle: "active" })));
+    const peer = workers().find((w: { name: string }) => w.name === "peer");
+    const source = from === "peer" ? peer.id : from === "self" ? leader : agent.id;
+    const task = { name: "audit", task: "Check evidence.", source, [field]: field === "role" ? "Reader" : "read_only" };
+    return call(name === "moa_branch" ? task : { tasks: [
+      { name: "first", task: "Separate work.", role: "Reader" }, task,
+    ] }, name);
+  };
+  agent.followup(user("Audit the ledger."));
+  await agent.whenIdle();
+  expect((ctx.projectMode as any).access.record(agent.id).workers).toHaveLength(2);
+  const error = adapter.requests.filter(r => r.sessionId === leader).flatMap(r => r.messages)
+    .find(m => m.role === "tool" && m.toolCallId === name);
+  expect(error).toMatchObject({ isError: true });
+  expect(JSON.stringify(error)).toContain("moa/not-direct-child");
+  expect(await ctx.subagents.listChildren(SessionId(leader))).toEqual([]);
 });
 
 it("hands a Reader's committed evidence only to the selected Executor in a mixed batch", async () => {
@@ -594,6 +682,8 @@ it("sends only the assigned text to a single specialist and returns one native r
   const workers = adapter.requests.filter(r => r.sessionId !== agent.id);
   expect(workers).toHaveLength(1);
   const worker = workers[0]!;
+  const receipt = agent.session.snapshotEvents().find(e => e.type === "tool/result")?.data.message.content[0];
+  expect(receipt?.type === "text" && JSON.parse(receipt.text)).toMatchObject([{ accepted: true, workerId: worker.sessionId }]);
   const roster = await ctx.projectMode.controlForAgent(agent, { action: "list" }, "list", new AbortController().signal);
   expect(roster).toMatchObject([{ workerId: worker.sessionId, name: task.name, role: task.role }]);
   const assignment = worker.messages.flatMap(m => m.content).find(b => b.type === "text" && b.text.startsWith("Agent ID:"));
@@ -612,6 +702,7 @@ it("sends only the assigned text to a single specialist and returns one native r
 
 it.each([
   ["missing tasks", {}],
+  ["missing access", { name: "reader", task: "Read the report." }],
   ["legacy owner without tasks", { owner: "分析员" }],
   ["empty batch", { tasks: [] }],
   ["empty assignment", { tasks: [{ name: "reader", role: "Reader", task: "" }] }],

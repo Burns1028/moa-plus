@@ -22,7 +22,7 @@ The Coordinator can answer directly from the conversation. For a debugging task,
 
 MoA+ adds six coordination tools to DSH.
 
-- **Delegate and branch.** `moa_dispatch` starts one Worker per deliverable. Independent calls can run in parallel. `moa_branch` starts a new Worker for a specific follow-up using a direct Worker’s conversation and tool results.
+- **Delegate and branch.** `moa_dispatch` starts one Worker per deliverable. Independent calls can run in parallel. `moa_branch` starts a new Worker for a specific follow-up using committed conversation and tool results from a direct Worker or the Coordinator’s own session.
 - **Exchange messages.** Use `moa_message` to continue with the same Worker or ask a question. `moa_send_user_message` lets the Coordinator share an important update with you while work continues.
 - **Follow and stop work.** `moa_observe` reads progress or waits for reports. `moa_stop` stops a Worker and can give it a revised task.
 

@@ -2,6 +2,7 @@ import type { SessionEvent, SessionId } from "@deepseek-ai/dsh-session";
 import type { WorkerHistoryPage } from "../shared/index.ts";
 import type { HostAccess } from "./host-access.ts";
 import { messageContent } from "./message-content.ts";
+import { backgroundResultOf } from "./moa/background.ts";
 import { observeForTurn } from "./native.ts";
 
 /** The caller has selected direct children. Only materialize evidence at the end of a wait. */
@@ -11,30 +12,84 @@ export async function toolHistory(
   signal: AbortSignal,
   seqs?: number[],
 ) {
-  using observed = await observeForTurn(host.ctx, workerId, signal);
-  const { events, inheritedEventCount: inherited } = observed;
-  if (seqs) return { results: recordedResults(events, inherited, seqs) };
+  try {
+    using observed = await observeForTurn(host.ctx, workerId, signal);
+    const { events, inheritedEventCount: inherited } = observed;
+    const records = recordedTools(events, inherited, workerId, seqs);
+    if (seqs) {
+      const results = [...new Set(seqs)].map(seq => {
+        const record = records.find(r => r.seq === seq || r.placeholder === seq);
+        if (!record) throw new Error("moa/tool-result-not-found");
+        return detail(seq, record);
+      });
+      return { results };
+    }
+    const tools = records.slice(-20).map(({ seq, call, message, meta, background }) => {
+      const path = meta && typeof meta === "object" && !Array.isArray(meta) && meta.path;
+      return {
+        seq,
+        name: call.name,
+        ...(background === "pending" ? { pending: true } : { isError: !!message.isError }),
+        ...(typeof path === "string" ? { path } : {}),
+        ...shellDescription(call),
+      };
+    });
+    return tools.length ? { tools } : {};
+  } catch (error) {
+    signal.throwIfAborted();
+    if (seqs || (error instanceof Error && error.name === "AbortError")) throw error;
+    // An optional index can disappear after the status read. Keep the other members visible.
+    return { evidenceUnavailable: true as const };
+  }
+}
 
-  const start = Math.max(inherited, events.findLastIndex(e => e.type === "turn/start"));
-  const calls = new Map<string, SessionEvent<"tool/call">["data"]>();
-  const tools = [];
+type ToolRecord = {
+  seq: number;
+  call: SessionEvent<"tool/call">["data"];
+  message: Pick<SessionEvent<"tool/result">["data"]["message"], "content" | "isError">;
+  meta?: SessionEvent<"tool/result">["data"]["meta"];
+  background?: "pending" | "completed";
+  placeholder?: number;
+};
+
+function recordedTools(events: readonly SessionEvent[], inherited: number, workerId: SessionId, seqs?: number[]) {
+  // A background result may be committed just before it wakes a new turn.
+  const anchor = seqs ? Math.min(...seqs) : events.findLastIndex(e => e.type === "turn/start");
+  const start = Math.max(inherited, events.findLastIndex((e, i) => i < anchor && e.type === "turn/end") + 1);
+  const calls = new Map<string, SessionEvent<"tool/call">>();
+  const records = new Map<number, ToolRecord>();
   for (let i = start; i < events.length; i++) {
     const event = events[i]!;
-    if (event.type === "tool/call") calls.set(event.data.callId, event.data);
-    if (event.type !== "tool/result") continue;
-    const { message, meta } = event.data;
-    const call = calls.get(message.toolCallId);
-    if (!call) continue;
-    const path = meta && typeof meta === "object" && !Array.isArray(meta) && meta.path;
-    tools.push({
-      seq: event.seq,
-      name: call.name,
-      isError: !!message.isError,
-      ...(typeof path === "string" ? { path } : {}),
-      ...shellDescription(call),
+    if (event.type === "tool/call") {
+      calls.set(event.data.callId, event);
+      continue;
+    }
+    if (event.type === "tool/result") {
+      const { message, meta, turn, step } = event.data;
+      const call = calls.get(message.toolCallId);
+      if (!call || call.data.turn !== turn || call.data.step !== step) continue;
+      const background = meta && typeof meta === "object" && !Array.isArray(meta) && meta.moaBackground
+        ? "pending" : undefined;
+      records.set(call.seq, { seq: event.seq, call: call.data, message, meta, background });
+      continue;
+    }
+    const background = backgroundResultOf(event);
+    if (!background) continue;
+    const { receipt, result } = background;
+    if (receipt.owner !== workerId || receipt.callSeq < inherited || receipt.callSeq >= event.seq) continue;
+    const call = events[receipt.callSeq];
+    if (call?.type !== "tool/call" || call.data.callId !== receipt.callId ||
+        call.data.turn !== receipt.turn || call.data.step !== receipt.step) continue;
+    // Provider IDs can repeat. Replace only this native call's transfer and retain its old lookup key.
+    const prior = records.get(call.seq);
+    if (prior && prior.background !== "pending") continue;
+    records.delete(call.seq);
+    records.set(call.seq, {
+      seq: event.seq, call: call.data, message: result, meta: result.meta,
+      background: "completed", placeholder: prior?.seq,
     });
   }
-  return tools.length ? { tools: tools.slice(-20) } : {};
+  return [...records.values()];
 }
 
 // Only the user-facing label is suitable for a receipt. Commands can contain credentials.
@@ -48,31 +103,26 @@ function shellDescription(call: SessionEvent<"tool/call">["data"]) {
   }
 }
 
-function recordedResults(events: readonly SessionEvent[], inherited: number, seqs: number[]) {
-  return [...new Set(seqs)].map(seq => {
-    const event = events[seq];
-    if (seq < inherited || event?.seq !== seq || event.type !== "tool/result")
-      throw new Error("moa/tool-result-not-found");
-    const { message, meta } = event.data;
-    const text = message.content.filter(block => block.type === "text").map(block => block.text).join("\n");
-    if (message.isError || !meta || typeof meta !== "object" || Array.isArray(meta) ||
-        !Array.isArray(meta.diffs)) return { seq, text };
-    if (meta.diffs.length) return { seq, text, diffs: meta.diffs };
-    // DSH stores an empty hunk list on creation. As in its file card, pair
-    // the successful creation receipt with the submitted text of that write.
-    if (meta.operation === "create" && typeof meta.path === "string") {
-      const call = events.findLast(e => e.seq < seq && e.seq >= inherited &&
-        e.type === "tool/call" && e.data.callId === message.toolCallId);
-      if (call?.type === "tool/call" && call.data.name === "write") {
-        let content: unknown;
-        try { content = JSON.parse(call.data.arguments)?.content; }
-        catch { return { seq, text }; }
-        if (typeof content === "string")
-          return { seq, text, diffs: [{ path: meta.path, oldText: null, newText: content }] };
-      }
-    }
-    return { seq, text };
-  });
+function detail(seq: number, record: ToolRecord) {
+  const { message, meta, call } = record;
+  const text = message.content.filter(block => block.type === "text").map(block => block.text).join("\n");
+  const result = {
+    seq, text,
+    ...(record.background === "pending" ? { pending: true } : {}),
+    ...(record.background === "completed" ? { isError: !!message.isError, resultSeq: record.seq } : {}),
+  };
+  if (message.isError || !meta || typeof meta !== "object" || Array.isArray(meta) ||
+      !Array.isArray(meta.diffs)) return result;
+  if (meta.diffs.length) return { ...result, diffs: meta.diffs };
+  // DSH stores an empty hunk list on creation. Pair that receipt with the submitted write.
+  if (meta.operation === "create" && typeof meta.path === "string" && call.name === "write") {
+    let content: unknown;
+    try { content = JSON.parse(call.arguments)?.content; }
+    catch { return result; }
+    if (typeof content === "string")
+      return { ...result, diffs: [{ path: meta.path, oldText: null, newText: content }] };
+  }
+  return result;
 }
 
 /** A relative window over committed dialogue, indexed from its newest message. */

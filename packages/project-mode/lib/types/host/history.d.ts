@@ -4,33 +4,54 @@ import type { HostAccess } from "./host-access.ts";
 /** The caller has selected direct children. Only materialize evidence at the end of a wait. */
 export declare function toolHistory(host: HostAccess, workerId: SessionId, signal: AbortSignal, seqs?: number[]): Promise<{
     results: ({
+        isError?: boolean | undefined;
+        resultSeq?: number | undefined;
+        pending?: boolean | undefined;
         seq: number;
         text: string;
-        diffs?: undefined;
     } | {
-        seq: number;
-        text: string;
         diffs: import("@deepseek-ai/dsh-util-values").JsonValue[];
-    } | {
+        isError?: boolean | undefined;
+        resultSeq?: number | undefined;
+        pending?: boolean | undefined;
         seq: number;
         text: string;
+    } | {
         diffs: {
             path: string;
             oldText: null;
             newText: string;
         }[];
+        isError?: boolean | undefined;
+        resultSeq?: number | undefined;
+        pending?: boolean | undefined;
+        seq: number;
+        text: string;
     })[];
     tools?: undefined;
+    evidenceUnavailable?: undefined;
 } | {
-    tools: {
+    tools: ({
         description?: string | undefined;
         path?: string | undefined;
-        seq: import("@deepseek-ai/dsh-session").SessionSeq;
+        pending: boolean;
+        seq: number;
         name: string;
+    } | {
+        description?: string | undefined;
+        path?: string | undefined;
         isError: boolean;
-    }[];
+        seq: number;
+        name: string;
+    })[];
     results?: undefined;
+    evidenceUnavailable?: undefined;
 } | {
+    results?: undefined;
+    tools?: undefined;
+    evidenceUnavailable?: undefined;
+} | {
+    evidenceUnavailable: true;
     results?: undefined;
     tools?: undefined;
 }>;

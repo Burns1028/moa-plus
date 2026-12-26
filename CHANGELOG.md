@@ -1,14 +1,17 @@
 # Changelog
 
-## 0.4.1 — 2026-12-22
+## 0.4.1 — 2026-12-26
 
+- Keep healthy Workers visible when another member’s history is unavailable. Distinguish pending transfers from final background results.
+- Align the published tool parameters with required inputs and validate branch sources consistently.
+- Count each Worker session once per evaluation run, including resumed sessions.
 - Inspect a direct Worker's recent tool receipts and retrieve selected output text through `moa_observe`. No extra command or new Worker is needed to review an existing result.
 - Match a Worker's final report to the request it processed. The sender gets a `reported` receipt and one copy of the report through the native inbox.
 - Reserve DSH todo, goal and skill tools for execution sessions by default. Set `thinCoordinator: false` to manage a native goal in the main session.
 - Scope `read_write_and_run` to file tools, commands and native job controls. Use `native_tools` for work that requires enabled integrations. Existing Executor sessions retain their original tools.
 - Assign one new deliverable per `moa_dispatch` call. Independent calls can run in parallel. Use `moa_message` for follow-ups with the original Worker.
 - Let the Coordinator select an Editor for work that only needs local file reads and writes. Executors retain native commands and tests. The six coordination tools stay the same.
-- Start `moa_branch` from a direct Worker’s committed history and tool results for a specific follow-up. The call waits for completion or interruption. `moa_observe` returns `callerId` and each direct Worker’s `workerId`.
+- Start a branch from a direct Worker or from the Coordinator’s own session. The assigned Worker’s report ends the wait even when a background service is still running. `moa_observe` returns `callerId` and each direct Worker’s `workerId`.
 - Preserve v0.4.0 role-based dispatch batches and named branches with an explicit member `source`. Legacy branch calls still return an admission receipt without waiting.
 - Keep shell job controls and their instructions with the executing session. The default thin Coordinator observes its Workers through `moa_observe`.
 
