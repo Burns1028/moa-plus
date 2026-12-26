@@ -71,13 +71,7 @@ export class WorkerOperations {
   readonly operations = new Map<string, Promise<ControlResult>>();
   private workerQueues = new Map<SessionId, Promise<ControlResult>>();
   constructor(private host: HostAccess) {}
-  /** Reuse the Project admission and receipt path with pre-reserved native inputs. */
-  async spawnMoA(
-    agent: Agent,
-    options: MoASpawnOptions,
-    operationId: string,
-    signal: AbortSignal,
-  ): Promise<ControlResult> {
+  requireSpawner(agent: Agent): RecordState {
     const record = this.host.record(agent.id) ?? this.host.owner(agent.id);
     if (
       !record ||
@@ -98,6 +92,16 @@ export class WorkerOperations {
       )
         throw new Error("moa/nested-disabled");
     }
+    return record;
+  }
+  /** Reuse the Project admission and receipt path with pre-reserved native inputs. */
+  async spawnMoA(
+    agent: Agent,
+    options: MoASpawnOptions,
+    operationId: string,
+    signal: AbortSignal,
+  ): Promise<ControlResult> {
+    const rootId = SessionId(this.requireSpawner(agent).project.coordinatorSessionId);
     options = { ...options, rootId };
     const key = JSON.stringify([rootId, operationId]);
     const receipt = this.host.record(rootId)?.operations[operationId];

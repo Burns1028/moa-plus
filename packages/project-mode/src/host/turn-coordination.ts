@@ -92,19 +92,27 @@ export class TurnCoordination {
           await waitForTurn(this.host.settledJobs(agent.id), control);
           control.throwIfAborted();
           if (agent.inbox.nextStep.length) return;
-          const r = this.host.record(agent.id)!,
-            views = await waitForTurn(
-              Promise.all(
-                r.workers
-                  .filter(
-                    (w) =>
-                      w.lifecycle !== "deleted" &&
-                      w.lifecycle !== "provision-failed",
-                  )
-                  .map((w) => this.host.view(w, control)),
-              ),
-              control,
-            );
+          const r = this.host.record(agent.id)!;
+          // A reserved child has no observable native session until activation.
+          // Its operation notifies us on both acceptance and failure.
+          if (r.workers.some((w) =>
+            w.lifecycle === "provisioning" && this.host.pendingActivation(SessionId(w.id))
+          )) {
+            await change;
+            continue;
+          }
+          const views = await waitForTurn(
+            Promise.all(
+              r.workers
+                .filter(
+                  (w) =>
+                    w.lifecycle !== "deleted" &&
+                    w.lifecycle !== "provision-failed",
+                )
+                .map((w) => this.host.view(w, control)),
+            ),
+            control,
+          );
           control.throwIfAborted();
           if (
             this.host.record(agent.id)!.project.revision !== r.project.revision

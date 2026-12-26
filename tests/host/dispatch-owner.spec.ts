@@ -5,6 +5,7 @@ import { AttachmentId } from "@deepseek-ai/dsh-attachment";
 import { createUserMessage, ToolCallId, type StreamChunk } from "@deepseek-ai/dsh-llm";
 import { SessionId } from "@deepseek-ai/dsh-session";
 import { defineTool } from "@deepseek-ai/dsh-tools";
+import type { MoAAgents } from "../../packages/project-mode/src/host/moa/agents.ts";
 import { fixture, response } from "./fixture.ts";
 
 const user = (text: string) => createUserMessage({ source: { kind: "user" }, content: [{ type: "text", text }] });
@@ -457,6 +458,113 @@ it.each([
   expect(adapter.requests.every(r => r.sessionId === agent.id)).toBe(true);
 });
 
+it("admits a first-step nested dispatch once when the leader starts before its activation receipt", async () => {
+  const { ctx, agent, adapter } = await start();
+  const host = ctx.projectMode as any;
+  const controls: MoAAgents = host.moa;
+  const entered = Promise.withResolvers<void>();
+  const activate = ctx.subagents.startActivation.bind(ctx.subagents);
+  const dispatch = controls.dispatch.bind(controls);
+  let lifecycle: string | undefined;
+  // DSH can start the child loop before returning the parent's admission receipt.
+  const admission = vi.spyOn(ctx.subagents, "startActivation").mockImplementationOnce(async spec => {
+    const activation = await activate(spec);
+    await entered.promise;
+    return activation;
+  });
+  const assignments = vi.spyOn(controls, "dispatch").mockImplementation((caller, ...args) => {
+    if (caller.id !== agent.id) {
+      lifecycle = host.access.record(agent.id).workers.find((w: { id: string }) => w.id === caller.id)?.lifecycle;
+      entered.resolve();
+    }
+    return dispatch(caller, ...args);
+  });
+  let assigned = false, leader = "";
+  adapter.handler = request => {
+    if (request.sessionId === agent.id) {
+      if (assigned) return response("Delivered.");
+      assigned = true;
+      return call({ name: "leader", task: "Coordinate the audit.", access: "native_tools", nested: true });
+    }
+    if (!leader) {
+      leader = request.sessionId!;
+      return call({ name: "reader", task: "Check the ledger.", access: "read_only" });
+    }
+    if (request.sessionId !== leader) return response("Ledger verified.");
+    if (request.messages.some(m => m.role === "tool" && m.isError)) return response("Dispatch failed.");
+    if (request.messages.some(m => m.source.kind === "project-mode-result")) return response("Audit complete.");
+    return call({ wait: "all" }, "moa_observe");
+  };
+  try {
+    agent.followup(user("Audit the ledger."));
+    await agent.whenIdle();
+    expect(admission.mock.calls[0]?.[0].childId).toBe(leader);
+    await ctx.agents.get(SessionId(leader))?.whenIdle();
+    await ctx.projectMode.snapshot(agent.id);
+    await agent.whenIdle();
+  } finally {
+    entered.resolve();
+    assignments.mockRestore();
+    admission.mockRestore();
+  }
+  expect(lifecycle).toBe("provisioning");
+  using session = await ctx.sessionQuery.observeSession(SessionId(leader));
+  const receipts = session.events.flatMap(e =>
+    e.type === "tool/result" && e.data.message.toolCallId === "moa_dispatch" ? [e.data.message] : []);
+  expect(receipts, JSON.stringify(receipts[0]?.content)).toMatchObject([{ isError: false }]);
+  const children = await ctx.subagents.listChildren(SessionId(leader));
+  expect(children).toHaveLength(1);
+  const reader = adapter.requests.filter(r => r.sessionId === children[0]!.id);
+  expect(reader).toHaveLength(1);
+  expect(reader[0]!.tools?.map(t => t.name)).not.toContain("moa_dispatch");
+  const reports = session.events.filter(e => e.type === "user/message" && e.data.source.kind === "project-mode-result");
+  expect(reports).toMatchObject([{ data: { source: { workerId: children[0]!.id } } }]);
+  expect(JSON.stringify(reports)).toContain("Ledger verified.");
+  const delivered = agent.session.snapshotEvents().filter(e =>
+    e.type === "user/message" && e.data.source.kind === "project-mode-result");
+  expect(delivered).toMatchObject([{ data: { source: { workerId: leader } } }]);
+  expect(JSON.stringify(delivered)).toContain("Audit complete.");
+  expect(agent.session.snapshotEvents().filter(e => e.type === "turn/end"))
+    .toMatchObject([{ data: { reason: { kind: "completed" } } }]);
+});
+
+it.each(["cancelled", "unauthorized"])("keeps a %s nested dispatch out of the team during admission", async mode => {
+  const { ctx, agent, adapter } = await start();
+  const controls: MoAAgents = (ctx.projectMode as any).moa;
+  const release = Promise.withResolvers<void>();
+  adapter.handler = async request => {
+    if (request.sessionId !== agent.id) await release.promise;
+    return response("Done.");
+  };
+  const activate = ctx.subagents.startActivation.bind(ctx.subagents);
+  const cancel = new AbortController();
+  let result: Promise<unknown> | undefined;
+  const admission = vi.spyOn(ctx.subagents, "startActivation").mockImplementationOnce(async spec => {
+    const receipt = await activate(spec);
+    const leader = ctx.agents.get(receipt.childId)!;
+    result = controls.dispatch(leader, [
+      { name: "reader", task: "Check the ledger.", role: "Reader" },
+    ], "nested", cancel.signal).catch(error => error);
+    if (mode === "cancelled") {
+      cancel.abort();
+      await result;
+    }
+    return receipt;
+  });
+  try {
+    const [leader] = await controls.dispatch(agent, [
+      { name: "leader", task: "Audit the ledger.", role: "Executor", nested: mode === "cancelled" },
+    ], "leader", new AbortController().signal);
+    if (mode === "cancelled") expect(await result).toBe(cancel.signal.reason);
+    else expect(await result).toMatchObject({ message: "moa/nested-disabled" });
+    expect(admission).toHaveBeenCalledTimes(1);
+    expect(await ctx.subagents.listChildren(SessionId(leader!.workerId))).toEqual([]);
+  } finally {
+    admission.mockRestore();
+    release.resolve();
+  }
+});
+
 it.each([
   ["moa_branch", "peer", "access"],
   ["moa_branch", "root", "access"],
@@ -480,9 +588,8 @@ it.each([
     leader = request.sessionId!;
     const sourceInfo = request.tools.find(t => t.name === "moa_branch")!.parameters.properties.source;
     expect(JSON.stringify(sourceInfo)).not.toContain(JSON.stringify(agent.id));
-    const workers = () => (ctx.projectMode as any).access.record(agent.id).workers;
-    await vi.waitFor(() => expect(workers()).toContainEqual(expect.objectContaining({ id: leader, lifecycle: "active" })));
-    const peer = workers().find((w: { name: string }) => w.name === "peer");
+    const workers = (ctx.projectMode as any).access.record(agent.id).workers;
+    const peer = workers.find((w: { name: string }) => w.name === "peer");
     const source = from === "peer" ? peer.id : from === "self" ? leader : agent.id;
     const task = { name: "audit", task: "Check evidence.", source, [field]: field === "role" ? "Reader" : "read_only" };
     return call(name === "moa_branch" ? task : { tasks: [

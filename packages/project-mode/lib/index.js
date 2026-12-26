@@ -1326,7 +1326,12 @@ var TurnCoordination = class {
 					await waitForTurn(this.host.settledJobs(agent.id), control);
 					control.throwIfAborted();
 					if (agent.inbox.nextStep.length) return;
-					const r = this.host.record(agent.id), views = await waitForTurn(Promise.all(r.workers.filter((w) => w.lifecycle !== "deleted" && w.lifecycle !== "provision-failed").map((w) => this.host.view(w, control))), control);
+					const r = this.host.record(agent.id);
+					if (r.workers.some((w) => w.lifecycle === "provisioning" && this.host.pendingActivation(SessionId(w.id)))) {
+						await change;
+						continue;
+					}
+					const views = await waitForTurn(Promise.all(r.workers.filter((w) => w.lifecycle !== "deleted" && w.lifecycle !== "provision-failed").map((w) => this.host.view(w, control))), control);
 					control.throwIfAborted();
 					if (this.host.record(agent.id).project.revision !== r.project.revision) continue;
 					if (views.some((v) => v.status === null)) throw new Error("project-mode/worker-activity-unavailable");
@@ -2111,14 +2116,18 @@ var WorkerOperations = class {
 	constructor(host) {
 		this.host = host;
 	}
-	/** Reuse the Project admission and receipt path with pre-reserved native inputs. */
-	async spawnMoA(agent, options, operationId, signal) {
+	requireSpawner(agent) {
 		const record = this.host.record(agent.id) ?? this.host.owner(agent.id);
 		if (!record || record.project.mode !== "enabled" || this.host.ctx.agents.get(agent.id) !== agent) throw new Error("moa/not-member");
 		const rootId = SessionId(record.project.coordinatorSessionId);
 		if (agent.id !== rootId) {
 			if (!record.operations[`moa:agent:${agent.id}`]?.nested || !record.workers.some((worker) => worker.id === agent.id && worker.lifecycle === "active")) throw new Error("moa/nested-disabled");
 		}
+		return record;
+	}
+	/** Reuse the Project admission and receipt path with pre-reserved native inputs. */
+	async spawnMoA(agent, options, operationId, signal) {
+		const rootId = SessionId(this.requireSpawner(agent).project.coordinatorSessionId);
 		options = {
 			...options,
 			rootId
@@ -2494,10 +2503,8 @@ var MoAAgents = class {
 	}
 	validateAssignments(agent, tasks) {
 		if (!tasks.length || tasks.length > 20) throw new Error("moa/invalid-task-batch-size");
-		const record = this.host.record(agent.id) ?? this.host.owner(agent.id);
-		if (!record || record.project.mode !== "enabled" || this.host.ctx.agents.get(agent.id) !== agent) throw new Error("moa/not-member");
+		const record = this.workers.requireSpawner(agent);
 		const rootId = SessionId(record.project.coordinatorSessionId);
-		if (agent.id !== rootId && !record.operations[`moa:agent:${agent.id}`]?.nested) throw new Error("moa/nested-disabled");
 		const member = (id) => id === rootId || record.workers.some((w) => w.id === id && w.lifecycle === "active");
 		for (const [index, item] of tasks.entries()) {
 			if (item.source !== void 0 && !member(item.source)) throw new Error("moa/not-member");
@@ -2507,6 +2514,12 @@ var MoAAgents = class {
 		return record;
 	}
 	async startAssignments(agent, tasks, operationId, signal) {
+		const activation = this.host.pendingActivation(agent.id);
+		if (activation) {
+			const control = AbortSignal.any([signal, this.host.closing.signal]);
+			await waitForTurn(activation, control);
+			control.throwIfAborted();
+		}
 		const record = this.validateAssignments(agent, tasks);
 		const rootId = SessionId(record.project.coordinatorSessionId);
 		const batchKey = `moa:task:${operationId}`;
@@ -5097,6 +5110,12 @@ let ProjectMode = (() => {
 				settledJobs: (id) => this.projectJobs.get(id) ?? Promise.resolve(),
 				admitWorkerMessage: (agent, request, operationId, signal, admit) => this.workers.controlForAgent(agent, request, operationId, signal, admit),
 				stopManagedWorker: (agent, request, operationId, signal) => this.stopManagedWorker(agent, request, operationId, signal),
+				pendingActivation: (id) => {
+					const owner = this.owner(id);
+					const worker = owner?.workers.find((w) => w.id === id);
+					if (!owner || worker?.lifecycle !== "provisioning") return;
+					return this.workers.operations.get(JSON.stringify([owner.project.coordinatorSessionId, worker.creationOperationId]));
+				},
 				pendingOperations: (id) => [...this.workers.operations.keys()].filter((key) => JSON.parse(key)[0] === id).length + Number(this.projectJobs.has(id))
 			};
 		}

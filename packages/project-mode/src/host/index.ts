@@ -170,6 +170,14 @@ export default class ProjectMode extends TypertRemoteService {
         this.workers.controlForAgent(agent, request, operationId, signal, admit),
       stopManagedWorker: (agent, request, operationId, signal) =>
         this.stopManagedWorker(agent, request, operationId, signal),
+      pendingActivation: (id) => {
+        const owner = this.owner(id);
+        const worker = owner?.workers.find((w) => w.id === id);
+        if (!owner || worker?.lifecycle !== "provisioning") return;
+        return this.workers.operations.get(
+          JSON.stringify([owner.project.coordinatorSessionId, worker.creationOperationId]),
+        );
+      },
       // Worker views can become idle after a new result was queued for ingestion.
       pendingOperations: (id) =>
         [...this.workers.operations.keys()].filter(

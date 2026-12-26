@@ -20,6 +20,7 @@ export declare class WorkerOperations {
     readonly operations: Map<string, Promise<ControlResult>>;
     private workerQueues;
     constructor(host: HostAccess);
+    requireSpawner(agent: Agent): RecordState;
     /** Reuse the Project admission and receipt path with pre-reserved native inputs. */
     spawnMoA(agent: Agent, options: MoASpawnOptions, operationId: string, signal: AbortSignal): Promise<ControlResult>;
     listWorkers(agent: Agent, signal: AbortSignal): Promise<WorkerView[]>;

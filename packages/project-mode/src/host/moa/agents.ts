@@ -212,23 +212,8 @@ export class MoAAgents {
   private validateAssignments(agent: Agent, tasks: WorkAssignment[]) {
     if (!tasks.length || tasks.length > 20)
       throw new Error("moa/invalid-task-batch-size");
-    const record = this.host.record(agent.id) ?? this.host.owner(agent.id);
-    if (
-      !record ||
-      record.project.mode !== "enabled" ||
-      this.host.ctx.agents.get(agent.id) !== agent
-    )
-      throw new Error("moa/not-member");
+    const record = this.workers.requireSpawner(agent);
     const rootId = SessionId(record.project.coordinatorSessionId);
-    if (
-      agent.id !== rootId &&
-      !(
-        record.operations[`moa:agent:${agent.id}`] as unknown as
-          | AgentDescriptor
-          | undefined
-      )?.nested
-    )
-      throw new Error("moa/nested-disabled");
     const member = (id: string) => id === rootId ||
       record.workers.some(w => w.id === id && w.lifecycle === "active");
     for (const [index, item] of tasks.entries()) {
@@ -248,6 +233,14 @@ export class MoAAgents {
     operationId: string,
     signal: AbortSignal,
   ) {
+    // DSH can start the caller before its creator has committed the activation
+    // receipt. Join that admission only, never the caller's running turn.
+    const activation = this.host.pendingActivation(agent.id);
+    if (activation) {
+      const control = AbortSignal.any([signal, this.host.closing.signal]);
+      await waitForTurn(activation, control);
+      control.throwIfAborted();
+    }
     const record = this.validateAssignments(agent, tasks);
     const rootId = SessionId(record.project.coordinatorSessionId);
     const batchKey = `moa:task:${operationId}`;
