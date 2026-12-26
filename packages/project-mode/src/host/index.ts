@@ -47,7 +47,6 @@ import type {} from "@deepseek-ai/dsh-fs";
 import type {} from "@deepseek-ai/dsh-api-remote-access";
 import type {} from "@deepseek-ai/dsh-working-directory";
 import type {} from "@deepseek-ai/dsh-sandbox-policy";
-import { defineTool } from "@deepseek-ai/dsh-tools";
 import { randomUUID } from "node:crypto";
 import { Config } from "./config.ts";
 import { coordinatorPrompt } from "./prompts/coordinator.ts";
@@ -144,7 +143,6 @@ export default class ProjectMode extends TypertRemoteService {
   private turns!: TurnCoordination;
   private messages!: MoAMessageBroker;
   private moa!: MoAAgents;
-  private moaTools!: ReturnType<typeof defineTool>[];
   private userMessageTool!: ReturnType<typeof createUserMessenger>;
   private messageTool!: ReturnType<typeof createPeerMessenger>;
   private lifecycle!: ProjectLifecycle;
@@ -233,12 +231,6 @@ export default class ProjectMode extends TypertRemoteService {
         ),
     );
     this.messageTool = createPeerMessenger(this.messages);
-    this.moaTools = [
-      createWorkDispatcher(this.moa),
-      createContextBrancher(this.moa),
-      createTeamObserver(this.moa),
-      createWorkStopper(this.moa),
-    ];
     this.lifecycle = new ProjectLifecycle(this.access, {
       put: (id, record) => this.domain.table("projects").put(id, record),
       attach: (agent) => this.prepareAgent(agent),
@@ -633,9 +625,15 @@ export default class ProjectMode extends TypertRemoteService {
           : () => {};
         const tools: (() => void)[] = [];
         try {
-          if (controls)
-            for (const tool of this.moaTools)
-              tools.push(agent.ctx.tools.register(tool));
+          if (controls) {
+            const coordination = [
+              createWorkDispatcher(this.moa),
+              createContextBrancher(this.moa, enabled ? agent.id : undefined),
+              createTeamObserver(this.moa),
+              createWorkStopper(this.moa),
+            ];
+            for (const tool of coordination) tools.push(agent.ctx.tools.register(tool));
+          }
           if (enabled) {
             tools.push(agent.ctx.tools.register(this.userMessageTool));
           }

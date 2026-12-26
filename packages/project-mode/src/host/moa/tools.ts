@@ -205,14 +205,19 @@ export function createWorkDispatcher(agents: MoAAgents): ToolDefinition {
   };
 }
 
-export function createContextBrancher(agents: MoAAgents): ToolDefinition {
+export function createContextBrancher(agents: MoAAgents, coordinatorId?: SessionId): ToolDefinition {
   return {
     name: moaToolNames.branch,
     description:
       "Fork committed conversation and tool results for a new task. Wait for its report or an incoming message.",
     parameters: {
       ...parameterSchemaSpecToJsonSchema({
-        source: { type: "string", required: true, description: "Direct worker ID or your own callerId from moa_observe (coordinator only)." },
+        source: {
+          type: "string", required: true,
+          description: coordinatorId
+            ? `Use ${JSON.stringify(coordinatorId)} for this conversation or a direct worker ID from moa_observe.`
+            : "Direct worker ID from moa_observe.",
+        },
         name: assignmentParameters.name,
         task: assignmentParameters.task,
         access: assignmentParameters.access,

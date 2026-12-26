@@ -400,13 +400,19 @@ it("publishes the required fields of new dispatch and branch calls", async () =>
   }
 });
 
-it("branches from the coordinator's own observed ID before any worker exists", async () => {
+it.each(["first request", "observation"])("branches from the coordinator ID visible in the %s", async mode => {
   const { agent, adapter } = await start();
   let step = 0;
   adapter.handler = request => {
     if (request.sessionId !== agent.id) return response("Verified invoice.");
-    if (++step === 1) return call({}, "moa_observe");
-    if (step === 2) {
+    if (++step === 1 && mode === "first request") {
+      const schema = request.tools!.find(t => t.name === "moa_branch")!.parameters;
+      const source = JSON.parse(schema.properties.source.description.match(/"[^"]+"/)?.[0] ?? "null");
+      expect(source).toBe(agent.id);
+      return call({ source, name: "audit", access: "read_only", task: "Check the invoice." }, "moa_branch");
+    }
+    if (step === 1) return call({}, "moa_observe");
+    if (step === 2 && mode === "observation") {
       const observation = request.messages.findLast(m => m.role === "tool")?.content[0];
       const team = observation?.type === "text" && JSON.parse(observation.text);
       expect(team).toEqual({ callerId: agent.id, children: [] });
@@ -472,6 +478,8 @@ it.each([
     if (!request.tools?.some(t => t.name === "moa_dispatch")) return response("Read.");
     if (leader) return response("Finished.");
     leader = request.sessionId!;
+    const sourceInfo = request.tools.find(t => t.name === "moa_branch")!.parameters.properties.source;
+    expect(JSON.stringify(sourceInfo)).not.toContain(JSON.stringify(agent.id));
     const workers = () => (ctx.projectMode as any).access.record(agent.id).workers;
     await vi.waitFor(() => expect(workers()).toContainEqual(expect.objectContaining({ id: leader, lifecycle: "active" })));
     const peer = workers().find((w: { name: string }) => w.name === "peer");

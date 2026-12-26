@@ -77,7 +77,7 @@ Each new Worker receives its actual ID, role, working directory and reporting ta
 }
 ```
 
-Use a direct child’s `workerId` from `moa_observe` as `source`. The Coordinator can also pass its own `callerId`, including when `children` is empty. A Worker with nested delegation can select only its own direct children. The new Worker inherits the source session’s committed conversation and tool results. DSH still checks file versions and permissions in the receiving session.
+Use a direct child’s `workerId` from `moa_observe` as `source`. The Coordinator’s `source` parameter shows the current session ID on the first request. The same ID is returned by `moa_observe` as `callerId`, including when `children` is empty. A Worker with nested delegation can select only its own direct children. The new Worker inherits the source session’s committed conversation and tool results. DSH still checks file versions and permissions in the receiving session.
 
 The call waits for completion or an incoming message and returns the new Worker’s status with `reason` (`done` or `interrupted`). The report arrives through the native inbox. A report for this assignment ends the branch wait even if a service continues running. In that case `hasPendingBackground` is true and `backgroundJobs` lists the jobs. The Worker can still be busy. Native Stop cancels the wait. A pending admission retains its history snapshot for recovery. Acceptance or definitive rejection releases the temporary snapshot.
 

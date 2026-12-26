@@ -49,7 +49,6 @@ export default class ProjectMode extends TypertRemoteService {
     private turns;
     private messages;
     private moa;
-    private moaTools;
     private userMessageTool;
     private messageTool;
     private lifecycle;

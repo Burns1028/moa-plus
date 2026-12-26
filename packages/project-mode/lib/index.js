@@ -3703,7 +3703,7 @@ function createWorkDispatcher(agents) {
 		}
 	};
 }
-function createContextBrancher(agents) {
+function createContextBrancher(agents, coordinatorId) {
 	return {
 		name: moaToolNames.branch,
 		description: "Fork committed conversation and tool results for a new task. Wait for its report or an incoming message.",
@@ -3712,7 +3712,7 @@ function createContextBrancher(agents) {
 				source: {
 					type: "string",
 					required: true,
-					description: "Direct worker ID or your own callerId from moa_observe (coordinator only)."
+					description: coordinatorId ? `Use ${JSON.stringify(coordinatorId)} for this conversation or a direct worker ID from moa_observe.` : "Direct worker ID from moa_observe."
 				},
 				name: assignmentParameters.name,
 				task: assignmentParameters.task,
@@ -5068,7 +5068,6 @@ let ProjectMode = (() => {
 		turns;
 		messages;
 		moa;
-		moaTools;
 		userMessageTool;
 		messageTool;
 		lifecycle;
@@ -5131,12 +5130,6 @@ let ProjectMode = (() => {
 				description
 			}, signal));
 			this.messageTool = createPeerMessenger(this.messages);
-			this.moaTools = [
-				createWorkDispatcher(this.moa),
-				createContextBrancher(this.moa),
-				createTeamObserver(this.moa),
-				createWorkStopper(this.moa)
-			];
 			this.lifecycle = new ProjectLifecycle(this.access, {
 				put: (id, record) => this.domain.table("projects").put(id, record),
 				attach: (agent) => this.prepareAgent(agent),
@@ -5394,7 +5387,15 @@ let ProjectMode = (() => {
 					const restrictions = deny.length ? agent.ctx.tools.suppress({ deny }) : () => {};
 					const tools = [];
 					try {
-						if (controls) for (const tool of this.moaTools) tools.push(agent.ctx.tools.register(tool));
+						if (controls) {
+							const coordination = [
+								createWorkDispatcher(this.moa),
+								createContextBrancher(this.moa, enabled ? agent.id : void 0),
+								createTeamObserver(this.moa),
+								createWorkStopper(this.moa)
+							];
+							for (const tool of coordination) tools.push(agent.ctx.tools.register(tool));
+						}
 						if (enabled) tools.push(agent.ctx.tools.register(this.userMessageTool));
 						tools.push(agent.ctx.tools.register(this.messageTool));
 						const role = descriptor && applyRoleRestrictions(this.ctx, agent, descriptor.role);
