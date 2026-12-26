@@ -121,6 +121,100 @@ it("continues the existing owner's work with the original report and no extra se
   expect(agent.session.snapshotEvents().filter(e => e.type === "turn/start")).toHaveLength(1);
 });
 
+it("lets a later reviewer reach the idle author and get a fix underway before review ends", async () => {
+  const { ctx, agent, adapter, root } = await start();
+  await ctx.plugin(await import("@deepseek-ai/dsh-tool-fs"));
+  const file = join(root, "receipt.txt");
+  const finishReview = Promise.withResolvers<void>();
+  const reviewing = Promise.withResolvers<void>();
+  let author = "", reviewer = "", target: string | undefined;
+  let assigned = false, checking = false, wrote = false;
+  adapter.handler = async request => {
+    if (request.sessionId === agent.id) {
+      if (!assigned) {
+        assigned = true;
+        return call({ name: "receipts", task: "Generate the receipt.", access: "read_write" });
+      }
+      if (!checking && request.messages.some(m => m.source.kind === "project-mode-result")) {
+        checking = true;
+        return call({ name: "audit", task: "Check the receipt.", access: "read_only" });
+      }
+      if (!checking || !request.messages.some(m =>
+        m.source.kind === "project-mode-result" && m.source.workerId === reviewer))
+        return call({ wait: "all" }, "moa_observe");
+      return response("Delivered.");
+    }
+    if (!author) {
+      author = request.sessionId!;
+      return response("Receipt prepared.");
+    }
+    if (request.sessionId === author) {
+      if (wrote) return response("Saved the missing receipt.");
+      const finding = request.messages.find(m => m.source.kind === "moa-message" && m.source.senderId === reviewer);
+      const invoice = JSON.stringify(finding ?? "").match(/invoice \d+/)?.[0];
+      if (!invoice) return response("No invoice number in the review.");
+      wrote = true;
+      return call({ file_path: file, content: invoice }, "write");
+    }
+    if (!reviewer) {
+      reviewer = request.sessionId!;
+      const input = request.messages.flatMap(m => m.content)
+        .find(b => b.type === "text" && b.text.startsWith("Agent ID:"));
+      const roster = input?.type === "text" && input.text.match(/Shared assignments by agent ID: (\{.*\})/);
+      if (roster) target = Object.entries(JSON.parse(roster[1]!)).find(([, name]) => name === "receipts")?.[0];
+      if (!target) return response("Cannot locate the author.");
+      return call({ target, message: "Missing receipt for invoice 42." }, "moa_message");
+    }
+    reviewing.resolve();
+    await finishReview.promise;
+    return response("Review complete.");
+  };
+  agent.followup(user("Generate and verify a receipt."));
+  try {
+    await Promise.race([reviewing.promise, agent.whenIdle()]);
+    expect(target).toBe(author);
+    await vi.waitFor(async () => expect(await readFile(file, "utf8")).toBe("invoice 42"));
+  } finally {
+    finishReview.resolve();
+    await agent.whenIdle();
+  }
+  const children = await ctx.subagents.listChildren(agent.id);
+  expect(children.map(child => child.id).sort()).toEqual([author, reviewer].sort());
+  using session = await ctx.sessionQuery.observeSession(SessionId(author));
+  expect(session.events.filter(e => e.type === "user/message" && e.data.source.kind === "moa-message"))
+    .toMatchObject([{ data: { source: { senderId: reviewer } } }]);
+  const reports = agent.session.snapshotEvents().filter(e => e.type === "user/message" &&
+    e.data.source.kind === "project-mode-result" && e.data.source.workerId === author);
+  expect(reports).toHaveLength(2);
+  expect(JSON.stringify(reports[1])).toContain("Saved the missing receipt.");
+  const final = adapter.requests.findLast(r => r.sessionId === agent.id);
+  expect(JSON.stringify(final?.messages)).toContain("Saved the missing receipt.");
+  expect(agent.session.snapshotEvents().filter(e => e.type === "turn/end"))
+    .toMatchObject([{ data: { reason: { kind: "completed" } } }]);
+});
+
+it("keeps a previous turn’s contacts out of an unrelated new assignment", async () => {
+  const { agent, adapter } = await start();
+  const workers: string[] = [];
+  for (const name of ["receipts", "travel"]) {
+    let sent = false;
+    adapter.handler = request => {
+      if (request.sessionId !== agent.id) {
+        workers.push(request.sessionId!);
+        return response("Checked.");
+      }
+      if (sent) return response("Done.");
+      sent = true;
+      return call({ name, task: "Review " + name, access: "read_only" });
+    };
+    agent.followup(user("Check " + name));
+    await agent.whenIdle();
+  }
+  expect(workers).toHaveLength(2);
+  const later = adapter.requests.find(req => req.sessionId === workers[1]);
+  expect(JSON.stringify(later!.messages)).not.toContain(workers[0]);
+});
+
 it("rejects a deleted owner without starting a replacement", async () => {
   const { ctx, agent, adapter } = await start();
   const host = ctx.projectMode as any;

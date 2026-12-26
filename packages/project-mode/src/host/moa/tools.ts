@@ -139,6 +139,7 @@ const assignment = {
   workspace: z.enum(["shared", "isolated"]).optional(),
   reportTo: optionalText,
   nested: z.boolean().optional(),
+  // Explicit overrides remain valid for stored calls. New calls use DSH inheritance.
   effort: z.enum(["low", "medium", "high"]).optional(),
   model: optionalText,
 };
@@ -175,11 +176,6 @@ const assignmentParameters = {
     type: "string",
     enum: ["shared", "isolated"],
     description: "Use the shared workspace by default or an isolated Git worktree for separate changes.",
-  },
-  effort: {
-    type: "string",
-    enum: ["low", "medium", "high"],
-    description: "Reasoning effort for this assignment.",
   },
   reportTo: { type: "string", description: "Session ID of the coordinator or active worker to receive the final report. Defaults to the creator." },
   nested: { type: "boolean", description: "Allow this worker to coordinate its own team. Defaults to false." },
@@ -222,7 +218,6 @@ export function createContextBrancher(agents: MoAAgents, coordinatorId?: Session
         task: assignmentParameters.task,
         access: assignmentParameters.access,
         workspace: assignmentParameters.workspace,
-        effort: assignmentParameters.effort,
       }),
       additionalProperties: false,
     },
@@ -272,17 +267,17 @@ export function createPeerMessenger(broker: MoAMessageBroker) {
     name: moaToolNames.message,
     nativeOnly: true,
     description:
-      "Continue work with an existing teammate in their current session. Send a follow-up, share evidence or ask for a reply.",
+      "Send findings or follow-up work directly to the responsible teammate. Delivery can wake their session while you continue.",
     parameters: {
       target: {
         type: "string",
         required: true,
-        description: "Session ID of an existing teammate or the coordinator.",
+        description: "Session ID of a teammate from shared assignments or the coordinator.",
       },
       message: {
         type: "string",
         required: true,
-        description: "Update, follow-up task, question or answer.",
+        description: "Evidence, follow-up task, question or answer.",
       },
       mode: {
         type: "string",

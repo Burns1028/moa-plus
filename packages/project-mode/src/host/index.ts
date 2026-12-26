@@ -525,7 +525,19 @@ export default class ProjectMode extends TypertRemoteService {
   private async applyNativeWorkerModelRouting(agent: Agent): Promise<void> {
     if (!hasNativeModelSelection(agent)) return;
     const descriptor = this.moa.descriptor(agent.id);
-    if (!descriptor || (!descriptor.effort && !descriptor.model)) return;
+    if (!descriptor) return;
+    if (!descriptor.effort && !descriptor.model) {
+      // DSH gives us the caller's route in options. A history branch can
+      // instead project the source's last request until it has its own.
+      if (!descriptor.forkOperation) return;
+      const { session, options: { provider, model, reasoningEffort } } = agent;
+      const hasRoute = session.snapshotEvents().some(event =>
+        event.seq >= session.inheritedEventCount &&
+        ["model/selection", "request/header"].includes(event.type));
+      if (!hasRoute && provider && model)
+        agent.model.select({ provider, model, reasoningEffort });
+      return;
+    }
     const current = agent.model.current();
     if (!current) return;
     const modelId = descriptor.model ?? current.model;

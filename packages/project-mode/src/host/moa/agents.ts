@@ -259,6 +259,23 @@ export class MoAAgents {
     const outcomes = Object.fromEntries(tasks.flatMap((task, index) =>
       task.workspace !== "isolated" ? [[ids[index]!, task.name]] : [],
     ));
+    // A review is often dispatched after the author has already returned.
+    // Include the same shared-workspace contacts as a single batched dispatch.
+    const root = this.host.ctx.agents.get(rootId);
+    const sourceDirectory = this.host.ctx.workingDirectory.get(agent.session);
+    if (root) {
+      const turn = this.host.ctx.sessionProjections.stateOf(root.session, "turnBoundary")!.lastTurn;
+      const participants = new Set(record.assignments
+        .filter(a => a.coordinatorTurn === turn && a.admission === "accepted")
+        .map(a => a.workerId));
+      for (const worker of record.workers) {
+        if (!participants.has(worker.id) || worker.lifecycle !== "active" || worker.reportsPaused) continue;
+        const peer = this.descriptor(SessionId(worker.id));
+        if (peer?.creatorId === agent.id && peer.workspaceMode === "shared" &&
+            peer.sourceDirectory === sourceDirectory)
+          outcomes[worker.id] = worker.name;
+      }
+    }
     const manager = this.workspaceManager(agent);
     const results = [];
     for (let i = 0; i < tasks.length; i++) {
@@ -298,7 +315,7 @@ export class MoAAgents {
           reportTo: item.reportTo ?? agent.id,
           role: item.role,
           nested: item.nested ?? false,
-          sourceDirectory: this.host.ctx.workingDirectory.get(agent.session),
+          sourceDirectory,
           workspaceMode: item.workspace === "isolated" ? "isolated" : "shared",
           ...(item.effort ? { effort: item.effort } : {}),
           ...(item.model ? { model: item.model } : {}),

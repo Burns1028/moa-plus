@@ -2536,6 +2536,17 @@ var MoAAgents = class {
 		}
 		if (ids.length !== tasks.length) throw new Error("moa/task-replay-mismatch");
 		const outcomes = Object.fromEntries(tasks.flatMap((task, index) => task.workspace !== "isolated" ? [[ids[index], task.name]] : []));
+		const root = this.host.ctx.agents.get(rootId);
+		const sourceDirectory = this.host.ctx.workingDirectory.get(agent.session);
+		if (root) {
+			const turn = this.host.ctx.sessionProjections.stateOf(root.session, "turnBoundary").lastTurn;
+			const participants = new Set(record.assignments.filter((a) => a.coordinatorTurn === turn && a.admission === "accepted").map((a) => a.workerId));
+			for (const worker of record.workers) {
+				if (!participants.has(worker.id) || worker.lifecycle !== "active" || worker.reportsPaused) continue;
+				const peer = this.descriptor(SessionId(worker.id));
+				if (peer?.creatorId === agent.id && peer.workspaceMode === "shared" && peer.sourceDirectory === sourceDirectory) outcomes[worker.id] = worker.name;
+			}
+		}
 		const manager = this.workspaceManager(agent);
 		const results = [];
 		for (let i = 0; i < tasks.length; i++) {
@@ -2566,7 +2577,7 @@ var MoAAgents = class {
 					reportTo: item.reportTo ?? agent.id,
 					role: item.role,
 					nested: item.nested ?? false,
-					sourceDirectory: this.host.ctx.workingDirectory.get(agent.session),
+					sourceDirectory,
 					workspaceMode: item.workspace === "isolated" ? "isolated" : "shared",
 					...item.effort ? { effort: item.effort } : {},
 					...item.model ? { model: item.model } : {},
@@ -3680,15 +3691,6 @@ const assignmentParameters = {
 		enum: ["shared", "isolated"],
 		description: "Use the shared workspace by default or an isolated Git worktree for separate changes."
 	},
-	effort: {
-		type: "string",
-		enum: [
-			"low",
-			"medium",
-			"high"
-		],
-		description: "Reasoning effort for this assignment."
-	},
 	reportTo: {
 		type: "string",
 		description: "Session ID of the coordinator or active worker to receive the final report. Defaults to the creator."
@@ -3733,8 +3735,7 @@ function createContextBrancher(agents, coordinatorId) {
 				name: assignmentParameters.name,
 				task: assignmentParameters.task,
 				access: assignmentParameters.access,
-				workspace: assignmentParameters.workspace,
-				effort: assignmentParameters.effort
+				workspace: assignmentParameters.workspace
 			}),
 			additionalProperties: false
 		},
@@ -3784,17 +3785,17 @@ function createPeerMessenger(broker) {
 	return defineTool({
 		name: moaToolNames.message,
 		nativeOnly: true,
-		description: "Continue work with an existing teammate in their current session. Send a follow-up, share evidence or ask for a reply.",
+		description: "Send findings or follow-up work directly to the responsible teammate. Delivery can wake their session while you continue.",
 		parameters: {
 			target: {
 				type: "string",
 				required: true,
-				description: "Session ID of an existing teammate or the coordinator."
+				description: "Session ID of a teammate from shared assignments or the coordinator."
 			},
 			message: {
 				type: "string",
 				required: true,
-				description: "Update, follow-up task, question or answer."
+				description: "Evidence, follow-up task, question or answer."
 			},
 			mode: {
 				type: "string",
@@ -5343,7 +5344,17 @@ let ProjectMode = (() => {
 		async applyNativeWorkerModelRouting(agent) {
 			if (!hasNativeModelSelection(agent)) return;
 			const descriptor = this.moa.descriptor(agent.id);
-			if (!descriptor || !descriptor.effort && !descriptor.model) return;
+			if (!descriptor) return;
+			if (!descriptor.effort && !descriptor.model) {
+				if (!descriptor.forkOperation) return;
+				const { session, options: { provider, model, reasoningEffort } } = agent;
+				if (!session.snapshotEvents().some((event) => event.seq >= session.inheritedEventCount && ["model/selection", "request/header"].includes(event.type)) && provider && model) agent.model.select({
+					provider,
+					model,
+					reasoningEffort
+				});
+				return;
+			}
 			const current = agent.model.current();
 			if (!current) return;
 			const modelId = descriptor.model ?? current.model;

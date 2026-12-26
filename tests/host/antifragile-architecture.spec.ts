@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { SessionId } from "@deepseek-ai/dsh-session";
 import {
   createUserMessage,
+  ReasoningEffortId,
   type GenerateOptions,
   type StreamChunk,
 } from "@deepseek-ai/dsh-llm";
@@ -404,6 +405,39 @@ describe("MoA+ coordination", () => {
           new AbortController().signal,
         ),
       ).rejects.toThrow("project-mode/isolated-requires-git-repository-with-commit");
+    } finally {
+      await f.dispose();
+    }
+  });
+
+  it("uses the caller's native effort for new work, including provider-specific levels", async () => {
+    const f = await fixture();
+    try {
+      const effort = ReasoningEffortId("extended");
+      f.adapter.resolveModel = async (provider, model) => ({
+        provider, id: model, name: model,
+        reasoning: { efforts: [{ id: effort, name: "Extended" }] },
+      });
+      const { agent } = await f.ctx.agents.create({
+        sessionId: SessionId("inherit-effort"), meta: { cwd: f.root },
+        agentOptions: { provider: "test", model: "base-model", reasoningEffort: effort },
+      });
+      await f.ctx.projectMode.setEnabled(agent.id, true, 0, "enable");
+      let sent = false;
+      f.adapter.handler = req => {
+        if (req.sessionId !== agent.id || sent) return response("Done.");
+        sent = true;
+        return call("moa_dispatch", { name: "Read", task: "Read the record.", access: "read_only" });
+      };
+      agent.followup(user("Check the record."));
+      await agent.whenIdle();
+      const [parent] = f.adapter.requests;
+      for (const name of ["moa_dispatch", "moa_branch"]) {
+        const fields = parent!.tools!.find(tool => tool.name === name)!.parameters.properties;
+        expect(fields).not.toHaveProperty("effort");
+      }
+      const worker = f.adapter.requests.find(req => req.sessionId !== agent.id);
+      expect(worker?.reasoningEffort).toBe(effort);
     } finally {
       await f.dispose();
     }

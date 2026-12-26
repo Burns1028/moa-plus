@@ -36,7 +36,6 @@ Supply `name`, `task` and `access`.
 | `access` | Required tool access for the work and its verification. |
 | `task` | Required goal, scope and expected evidence. |
 | `workspace` | `shared` by default. Request `isolated` for a separate Git worktree. |
-| `effort` | Optional reasoning effort (`low`, `medium`, `high`), applied via native `agent.model.select()`. |
 | `reportTo` | Optional Coordinator or active Worker session ID. Omit to report to the creator. |
 | `nested` | Defaults to `false`. Set to `true` to let this Worker manage its own team. |
 
@@ -66,7 +65,7 @@ Each new Worker receives its actual ID, role, working directory and reporting ta
 
 ## moa_branch
 
-`moa_branch` creates a new Worker for a specific follow-up that depends on previously gathered evidence. Supply `source`, `name`, `task` and `access`. `workspace` and `effort` are optional.
+`moa_branch` creates a new Worker for a specific follow-up that depends on previously gathered evidence. Supply `source`, `name`, `task` and `access`. `workspace` is optional. New Workers inherit the calling Agent’s native model and reasoning effort. A branch takes its history from `source` and its initial model settings from the caller. Subsequent messages retain the Worker’s own selection. Explicit settings in existing saved calls remain supported.
 
 ```json
 {
@@ -84,6 +83,8 @@ The call waits for completion or an incoming message and returns the new Worker�
 Saved v0.4.0 branches with `name`, `task`, `role` and an explicit `source` can still use any valid project member as the source. These calls return an admission receipt without waiting for the report.
 
 ## moa_message
+
+Shared assignments identify teammates by session ID and task name within the same turn, creator and working directory. A reviewer can send a finding directly to the original author as soon as it is reproducible. The author can act on it while the review continues.
 
 To continue with the original Worker, set `target` to its `workerId` and send `message` with `delivery: "steer"`. The Worker retains its conversation, workspace, permissions and tool results. Use `mode: "request"` with `timeout_ms` when the sender needs to wait for a reply.
 
